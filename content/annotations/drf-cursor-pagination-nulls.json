@@ -1,0 +1,66 @@
+{
+ "id": "drf-cursor-pagination-nulls",
+ "kind": "bug",
+ "repo": "encode/django-rest-framework",
+ "original": "b1cec517ff33d633d3ebcf5794a5f0f0583fabe6",
+ "fix": "7f18ec1b536a90b1fc194ef6140a6dcd8b605051",
+ "outcome": "revert",
+ "show": [
+  "rest_framework/pagination.py"
+ ],
+ "prompt": "CursorPagination pages through a large table by remembering the last value it showed in the ordering column, say created_at, and asking for rows past it: WHERE created_at < X ORDER BY created_at DESC LIMIT 100. With an index on that column, every page is fast, however deep you go. This change makes sure rows whose ordering value is NULL are not skipped.",
+ "hint": "Write out the WHERE clause this now produces for a descending order on created_at. Can the database still answer it by walking the index from X?",
+ "category": "performance",
+ "difficulty": 3,
+ "answer": [
+  {
+   "path": "rest_framework/pagination.py",
+   "side": "new",
+   "line": 639,
+   "code": "filter_query |= Q(**{order_attr + '__isnull': True})"
+  },
+  {
+   "path": "rest_framework/pagination.py",
+   "side": "new",
+   "line": 638,
+   "code": "if (reverse and not is_reversed) or is_reversed:"
+  }
+ ],
+ "near": [
+  {
+   "path": "rest_framework/pagination.py",
+   "side": "new",
+   "line": 640,
+   "code": "queryset = queryset.filter(filter_query)"
+  },
+  {
+   "path": "rest_framework/pagination.py",
+   "side": "new",
+   "line": 635,
+   "code": "filter_query = Q(**kwargs)"
+  }
+ ],
+ "diagnosis": {
+  "question": "What goes wrong for a typical API paginating on created_at?",
+  "options": [
+   "Django raises a FieldError if created_at is not nullable",
+   "The next link holds a cursor the server can no longer decode",
+   "Each page query stops using the index and gets much slower"
+  ],
+  "correct": 2
+ },
+ "happened": "The change shipped in 3.15. A user reported a serious slowdown on Postgres: page queries became created_at < '...' OR created_at IS NULL, even for columns that are not nullable, and the planner stopped using the b-tree index. The revert's description says this was blocking some users from upgrading to 3.15. It was reverted 385 days after it merged.",
+ "why": "Cursor pagination is fast because 'created_at < X ORDER BY created_at DESC' lets the database jump into the index at X and read the next 100 entries. Adding OR created_at IS NULL turns that into a condition the planner could not serve with one index range, so it fell back to a much slower plan. The OR is added for every descending ordering, including the most common case of a column that can never be NULL.",
+ "quote": "Revert \"Ensure CursorPagination respects nulls in the ordering field (#8912)\"",
+ "lesson": "Small changes to a WHERE clause can change the query plan. For hot paginated queries, check the plan on a big table, and do not pay for an edge case on columns that cannot have it.",
+ "links": [
+  {
+   "label": "DRF issue #9359",
+   "url": "https://github.com/encode/django-rest-framework/issues/9359"
+  },
+  {
+   "label": "DRF pull request #9381",
+   "url": "https://github.com/encode/django-rest-framework/pull/9381"
+  }
+ ]
+}

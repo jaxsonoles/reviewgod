@@ -1,0 +1,177 @@
+import { EmptyState } from '@/components/common/empty-state';
+import { pct } from '@/components/common/stat';
+import { formatDay, plural } from '@/components/game/dates';
+import { reviewHref, useShift } from '@/components/game/progress';
+import { useCountUp } from '@/components/hooks/use-count-up';
+import { useIsClient } from '@/components/hooks/use-is-client';
+import { useLayout } from '@/components/hooks/use-layout';
+import { useToday } from '@/components/hooks/use-today';
+import { TitleText } from '@/components/common/title-text';
+import { PrRow } from '@/components/queue/pr-row';
+import { ShareButton } from '@/components/report/share-button';
+import { ShareCard } from '@/components/report/share-card';
+import { SectionTitle } from '@/components/shell/page';
+import { TopBar } from '@/components/review/top-bar';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Text } from '@/components/ui/text';
+import { getCase } from '@/lib/game/cases';
+import { shiftNumber } from '@/lib/game/daily';
+import { isGood } from '@/lib/game/scoring';
+import { shareText, stats, type Review } from '@/lib/game/stats';
+import { useGame } from '@/lib/game/store';
+import { cn } from '@/lib/utils';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ClipboardList } from 'lucide-react-native';
+import * as React from 'react';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+/** First shift review per case on that day, in the order they were made (array order). Cases removed by an update are left out. */
+function dayReviews(reviews: Review[], day: string): Review[] {
+  const seen = new Set<string>();
+  return reviews
+    .filter((r) => r.mode === 'shift' && r.day === day && getCase(r.caseId))
+    .filter((r) => (seen.has(r.caseId) ? false : (seen.add(r.caseId), true)));
+}
+
+export default function ReportScreen() {
+  const params = useLocalSearchParams<{ day?: string }>();
+  const client = useIsClient();
+  const today = useToday();
+  const day = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : today;
+  const hydrated = useGame((s) => s.hydrated);
+  const reviews = useGame((s) => s.reviews);
+  const insets = useSafeAreaInsets();
+  const { wide } = useLayout();
+
+  const list = React.useMemo(() => dayReviews(reviews, day), [reviews, day]);
+  const st = React.useMemo(() => stats(reviews, today), [reviews, today]);
+  const shift = useShift();
+  const isToday = day === today;
+  const unfinished = isToday && !shift.complete && shift.next >= 0;
+  const points = list.reduce((n, r) => n + r.points, 0);
+  const shownPoints = useCountUp(points, { duration: 900, delay: 300 });
+  const gotThrough = list.filter((r) => r.verdict === 'got-through');
+
+  let body: React.ReactNode;
+  if (!hydrated) {
+    body = (
+      <View className="gap-4">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-48 w-full" />
+      </View>
+    );
+  } else if (list.length === 0) {
+    body = (
+      <EmptyState
+        icon={ClipboardList}
+        title="No report for this day"
+        body={isToday ? 'Review today’s pull requests and the report writes itself.' : 'There was no shift that day.'}
+        action={
+          <Button onPress={() => router.dismissTo('/')}>
+            <Text>Go to the queue</Text>
+          </Button>
+        }
+      />
+    );
+  } else {
+    body = (
+      <View className="gap-10">
+        <View className={cn('gap-6', wide && 'flex-row items-start')}>
+          <View className={cn('gap-4', wide && 'flex-1 pt-2')}>
+            <Text className="text-muted-foreground text-sm">
+              {unfinished ? `${shift.done} of ${shift.total} reviewed so far` : 'Shift complete'}
+            </Text>
+            <Text
+              className="font-mono-semibold text-5xl leading-[56px] tracking-tight"
+              accessibilityLabel={`${points} points this shift`}>
+              {shownPoints.toLocaleString('en-US')}
+            </Text>
+            <Text className="text-muted-foreground -mt-3 text-sm">points this shift</Text>
+            <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-2">
+              <Fact label="Went well" value={`${list.filter((r) => isGood(r.verdict)).length} of ${list.length}`} />
+              <Fact label="Got through" value={String(gotThrough.length)} />
+              <Fact label="Streak" value={plural(st.streak, 'day')} />
+            </View>
+          </View>
+          <View className={cn('gap-3', wide ? 'w-[360px]' : 'w-full max-w-[440px]')}>
+            <ShareCard shiftNo={shiftNumber(day)} date={formatDay(day, { weekday: true, year: true })} reviews={list} uptime={pct(st.uptime) ?? 'No'} />
+            <ShareButton text={shareText(day, reviews)} />
+          </View>
+        </View>
+
+        <View>
+          <SectionTitle>Pull requests</SectionTitle>
+          <View className="border-border overflow-hidden rounded-lg border border-b-0">
+            {list.map((r) => {
+              const c = getCase(r.caseId);
+              return c ? (
+                <PrRow key={r.caseId} item={c} review={r} onPress={() => router.push(reviewHref(c.id, isToday ? 'shift' : 'practice'))} />
+              ) : null;
+            })}
+          </View>
+        </View>
+
+        {gotThrough.length ? (
+          <View>
+            <SectionTitle>What got through</SectionTitle>
+            <View className="gap-3">
+              {gotThrough.map((r) => {
+                const c = getCase(r.caseId);
+                return c ? (
+                  <View key={r.caseId} className="bg-bad-subtle gap-1 rounded-lg px-4 py-3">
+                    <TitleText title={c.title} codeClassName="text-xs" className="font-sans-medium text-sm" numberOfLines={2} />
+                    <Text className="text-[13px] leading-5">{c.lesson}</Text>
+                  </View>
+                ) : null;
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        <View className="flex-row gap-2">
+          <Button variant="outline" className="flex-1" onPress={() => router.dismissTo('/')}>
+            <Text>Queue</Text>
+          </Button>
+          <Button
+            className="flex-1"
+            onPress={() =>
+              unfinished
+                ? router.replace(reviewHref(shift.entries[shift.next].case.id, 'shift', { pos: shift.next + 1 }))
+                : router.dismissTo('/practice')
+            }>
+            <Text>{unfinished ? 'Continue the shift' : 'Practice'}</Text>
+          </Button>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View className="bg-background flex-1">
+      <TopBar backLabel="Queue" backHref="/" title="" />
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
+        <View className="w-full max-w-[880px] gap-8 self-center px-5 pt-8">
+          <View className="gap-1">
+            {/* The static page is built on another day: name the shift once the real date is known. */}
+            <Text role="heading" aria-level={1} className="font-sans-semibold text-2xl tracking-tight">
+              {client ? `Shift ${shiftNumber(day)} report` : 'Shift report'}
+            </Text>
+            <Text className="text-muted-foreground text-sm">{client ? formatDay(day, { weekday: true, year: true }) : ' '}</Text>
+          </View>
+          {body}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="gap-0.5">
+      <Text className="text-muted-foreground text-xs">{label}</Text>
+      <Text className="font-mono-semibold text-base">{value}</Text>
+    </View>
+  );
+}

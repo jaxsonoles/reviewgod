@@ -1,0 +1,37 @@
+{
+ "id": "pytest-windows-samefile",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "8d9b95dcdb131716b72b300abe969d4bf5209bd9",
+ "fix": "8248946a552635f5751a58c7a6dfd24e98db7404",
+ "outcome": "hotfix",
+ "show": ["src/_pytest/main.py"],
+ "prompt": "During test collection, pytest walks collected directory and file nodes and checks whether each node.path matches the path argument passed on the command line (matchparts[0]). On Windows, a caller can pass an 8.3 short path like RUNNER~1 that does not equal the full Path string, so this change adds a fallback check.",
+ "hint": "Besides Windows short and long paths, what other pair of distinct paths causes os.path.samefile() to return True?",
+ "category": "edge-case",
+ "difficulty": 3,
+ "answer": [
+  {"path": "src/_pytest/main.py", "side": "new", "line": 912, "code": "is_match = os.path.samefile(node.path, matchparts[0])"}
+ ],
+ "near": [
+  {"path": "src/_pytest/main.py", "side": "new", "line": 909, "code": "if sys.platform == \"win32\" and not is_match:"},
+  {"path": "src/_pytest/main.py", "side": "new", "line": 908, "code": "is_match = node.path == matchparts[0]"}
+ ],
+ "diagnosis": {
+  "question": "What happens during collection on Windows when symlinks exist alongside test paths?",
+  "options": [
+   "os.path.samefile follows symlinks, so symlinked test directories get matched and collected again",
+   "os.path.samefile raises FileNotFoundError whenever matchparts[0] uses an 8.3 short path",
+   "os.path.samefile returns False for directories, so no tests inside subdirectories are collected"
+  ],
+  "correct": 0
+ },
+ "happened": "After pytest 8.0.2 shipped, a plugin test on Windows CI that should collect 6 tests from a temporary directory collected 24. The same tests were found again under linked paths that point to the same folder. Nine days after merge, pytest added an os.path.islink() check, which fixed the CI run.",
+ "why": "os.path.samefile() compares the files the two paths point to, not the path text. A symlink and the folder it points to count as the same file. So while pytest walked the entries next to the real test folder, a link to that folder also matched matchparts[0], and pytest collected the same tests again through it.",
+ "quote": "The check for short paths under Windows via os.path.samefile, introduced in #11936, also found similar tests in symlinked tests",
+ "lesson": "Before using os.path.samefile() to normalize paths, consider whether symlinks or hardlinks should count as equal.",
+ "links": [
+  {"label": "pytest issue #12039", "url": "https://github.com/pytest-dev/pytest/issues/12039"},
+  {"label": "pytest PR #12050", "url": "https://github.com/pytest-dev/pytest/pull/12050"}
+ ]
+}

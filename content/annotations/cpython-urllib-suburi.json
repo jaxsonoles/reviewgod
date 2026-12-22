@@ -1,0 +1,21 @@
+{
+ "id": "cpython-urllib-suburi",
+ "kind": "clean",
+ "repo": "python/cpython",
+ "original": "e2e72567a1c94c548868f6ee5329363e6036057a",
+ "show": [
+  "Lib/urllib/request.py"
+ ],
+ "prompt": "urllib.request can remember a password for a URL and send it to any URL below it, so a login for example.org/docs also covers /docs/page. is_suburi(base, test) decides that for (authority, path) pairs such as ('example.org', '/docs'), both made by reduce_uri(), which turns an empty path into '/'. This change drops the commonprefix test and checks that test's path starts with base's path plus '/'.",
+ "hint": "Try base '/foo' against '/foo/bar', '/foobar' and '/foo'. Then try a base that already ends in '/', such as '/' itself.",
+ "difficulty": 1,
+ "happened": "Merged on 25 February 2022 as a security fix (bpo-46756). The pull request says the old check allowed access to \"example.org/foobar\" when the user was only authorized for \"example.org/foo\". The new comparison is still on the main branch today.",
+ "why": "The old code asked whether the two paths share a prefix as long as base. That is a character test, so '/foobar' counted as below '/foo' and got the password. The new code compares whole path segments: it makes sure the prefix ends in '/' and then uses startswith, so '/foo/bar' matches and '/foobar' does not. A base of '/' is left as it is and still covers the whole site. An exact match like '/foo' against '/foo' is still caught by the base == test check above.",
+ "lesson": "Before blocking a rewrite of a security check, run the near misses through the old and new code. For paths, '/foo' against '/foobar' is the classic one.",
+ "links": [
+  {
+   "label": "CPython PR #31353",
+   "url": "https://github.com/python/cpython/pull/31353"
+  }
+ ]
+}

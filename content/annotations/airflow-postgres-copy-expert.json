@@ -1,0 +1,36 @@
+{
+ "id": "airflow-postgres-copy-expert",
+ "kind": "bug",
+ "repo": "apache/airflow",
+ "original": "dabf1b962dcd4323a6ea723076afcd2a20fcb354",
+ "fix": "e5fb9c7998e67be40cb285971fb941ed4e81273a",
+ "outcome": "hotfix",
+ "show": ["airflow/hooks/postgres_hook.py"],
+ "prompt": "Airflow's PostgresHook.copy_expert(sql, filename) runs PostgreSQL's COPY command via psycopg2. It supports both COPY TO STDOUT (writing query results into filename) and COPY FROM STDIN (reading rows out of filename into a table). Previously it opened the file with 'w' and did not commit, so COPY FROM failed. This change switches the mode so one helper handles both directions.",
+ "hint": "Run both directions in your head, starting from a file that already holds data. Does each one see what it expects?",
+ "category": "state-mutation",
+ "difficulty": 1,
+ "answer": [
+  {"path": "airflow/hooks/postgres_hook.py", "side": "new", "line": 67, "code": "with open(filename, 'w+') as f:"}
+ ],
+ "near": [
+  {"path": "airflow/hooks/postgres_hook.py", "side": "old", "line": 67, "code": "f = open(filename, 'w')"},
+  {"path": "airflow/hooks/postgres_hook.py", "side": "new", "line": 70, "code": "cur.copy_expert(sql, f)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a user runs copy_expert('COPY tbl FROM STDIN', '/tmp/data.csv')?",
+  "options": [
+   "The existing input file is wiped empty before PostgreSQL reads a single row",
+   "Python raises io.UnsupportedOperation because 'w+' files cannot be read",
+   "Rows are appended to the end of the file instead of loaded into the database"
+  ],
+  "correct": 0
+ },
+ "happened": "Nine days later the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs.",
+ "why": "'w+' allows both reading and writing, but like 'w' it empties an existing file the moment open() runs. For COPY FROM, psycopg2 then reads an empty file, so no rows are loaded and the input file is wiped. COPY TO still works, which is why the change looks fine if you only test that direction.",
+ "quote": "This PR fixes it by opening a file with 'r+' mode instead of 'w+' to avoid truncating it.",
+ "lesson": "Remember that 'w+' truncates existing files on open, even when you plan to read from them. Use 'r+' when an existing file's contents must survive.",
+ "links": [
+  {"label": "Airflow PR #3423", "url": "https://github.com/apache/airflow/pull/3423"}
+ ]
+}

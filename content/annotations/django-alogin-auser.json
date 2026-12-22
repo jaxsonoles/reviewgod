@@ -1,0 +1,39 @@
+{
+ "id": "django-alogin-auser",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "31a43c571f4d036827d4fd7a5f615591637dc1be",
+ "fix": "a32c7075cf634aee1f4f3deecd27f194097ec0c2",
+ "outcome": "hotfix",
+ "show": ["django/contrib/auth/__init__.py"],
+ "prompt": "Django exposes the logged-in user on each request in two ways: request.user for sync code, and request.auser(), an async function that returns the same user. alogin() and alogout() are the async login and logout helpers. Before, they set request.user. This change makes them set request.auser instead, so async code that awaits request.auser() sees the new user right away.",
+ "hint": "After alogout() runs, would request.user and await request.auser() give the same answer?",
+ "category": "state-mutation",
+ "difficulty": 1,
+ "answer": [
+  {"path": "django/contrib/auth/__init__.py", "side": "old", "line": 275, "code": "request.user = AnonymousUser()"},
+  {"path": "django/contrib/auth/__init__.py", "side": "old", "line": 238, "code": "request.user = user"},
+  {"path": "django/contrib/auth/__init__.py", "side": "new", "line": 276, "code": "if hasattr(request, \"auser\"):"},
+  {"path": "django/contrib/auth/__init__.py", "side": "new", "line": 237, "code": "if hasattr(request, \"auser\"):"}
+ ],
+ "near": [
+  {"path": "django/contrib/auth/__init__.py", "side": "old", "line": 272, "code": "if hasattr(request, \"user\"):"},
+  {"path": "django/contrib/auth/__init__.py", "side": "old", "line": 237, "code": "if hasattr(request, \"user\"):"},
+  {"path": "django/contrib/auth/__init__.py", "side": "new", "line": 282, "code": "request.auser = auser"},
+  {"path": "django/contrib/auth/__init__.py", "side": "new", "line": 242, "code": "request.auser = auser"}
+ ],
+ "diagnosis": {
+  "question": "What goes wrong after this change?",
+  "options": [
+   "Calling alogout() twice in a row raises an AttributeError",
+   "await request.auser() keeps returning the user who logged out",
+   "After alogout(), request.user can still be the logged-out user"
+  ],
+  "correct": 2
+ },
+ "happened": "Django 6.0 shipped with this change. A later report showed that alogout() no longer cleared request.user. If code read request.user before RemoteUserMiddleware logged the user out, request.user stayed stale, and a page behind login could be shown to a logged-out user. The fix sets both request.user and request.auser in alogin() and alogout().",
+ "why": "request.user and request.auser are two ways to read the same logged-in user. The old code kept request.user in step with the session. The new code only replaces auser. Once something has read request.user, it keeps that value until someone overwrites it, so after alogout() it still holds the old user. Any later code that checks request.user, including sync code called from async views, still thinks the person is logged in.",
+ "quote": "Fixed setting or clearing of request.user after alogin/alogout()",
+ "lesson": "When two names expose the same state, every write has to update both. Before you drop a write, search for everyone who still reads it.",
+ "links": [{"label": "Django ticket #37017", "url": "https://code.djangoproject.com/ticket/37017"}]
+}

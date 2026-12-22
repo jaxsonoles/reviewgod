@@ -1,0 +1,40 @@
+{
+ "id": "sympy-replace-equality",
+ "kind": "bug",
+ "repo": "sympy/sympy",
+ "original": "c8d0c541ae554764d44c01dd015f6ca048ed065d",
+ "fix": "92e2b2fbcdeb702c672f0baf9ee358cfc3a0c4bd",
+ "outcome": "revert",
+ "show": ["sympy/core/basic.py", "sympy/simplify/simplify.py"],
+ "prompt": "In SymPy, Basic.replace() and bottom_up() recursively transform an expression tree from leaves to root, rebuilding a parent node only when at least one child changed. SymPy's helper _aresame(a, b) compares values and exact types (distinguishing 0.5 from S.Half) by walking both expression subtrees in preorder. This change replaces != comparisons with _aresame.",
+ "hint": "Picture a deep expression where nothing gets replaced. Follow the work done at each level as the recursion returns.",
+ "category": "performance",
+ "difficulty": 3,
+ "answer": [
+  {"path": "sympy/core/basic.py", "side": "new", "line": 1469, "code": "if not all(_aresame(i, j)"},
+  {"path": "sympy/core/basic.py", "side": "new", "line": 1470, "code": "for i, j in zip(args, newargs)):"},
+  {"path": "sympy/simplify/simplify.py", "side": "new", "line": 1197, "code": "if not all(_aresame(i, j) for i, j in zip(args, rv.args)):"},
+  {"path": "sympy/core/basic.py", "side": "new", "line": 1490, "code": "if v is not None and not _aresame(v, expr):"}
+ ],
+ "near": [
+  {"path": "sympy/core/basic.py", "side": "new", "line": 1477, "code": "if _aresame(rv, e"},
+  {"path": "sympy/core/basic.py", "side": "old", "line": 1469, "code": "if args != newargs:"},
+  {"path": "sympy/simplify/simplify.py", "side": "old", "line": 1196, "code": "if args != rv.args:"}
+ ],
+ "diagnosis": {
+  "question": "What happens when replace() or bottom_up() traverses a large expression tree after this change?",
+  "options": [
+   "Modified subtrees are rebuilt twice because zip() stops early when args changes length",
+   "Equivalent float and Rational nodes trigger infinite recursion inside walk()",
+   "Each level re-walks whole subtrees to compare children, so deep trees take roughly quadratic time"
+  ],
+  "correct": 2
+ },
+ "happened": "Three days after it merged, issue #21521 reported a 20x slowdown in diff(), and a CI build was timing out. A maintainer bisected the slowdown to this commit. A follow-up change got that example to within a factor of 2, but SymPy reverted the commit the same day rather than slow every operation down.",
+ "why": "Tuple != stops early: unchanged children are the very same objects, and Python checks identity first. _aresame() has no such shortcut. It walks every node of both subtrees. walk() and bottom_up() call it on the children of every node as the recursion unwinds, so each node gets walked again once for every ancestor above it. Work that was linear in the tree size now grows with size times depth, which is quadratic for deep trees.",
+ "quote": "Although the previous commit can correct the slow-down to within a factor of 2 for the test differentiation case given in #21521, we don't want to slow down every operation by this factor",
+ "lesson": "Do not call a full subtree walk at every node inside a recursive tree traversal, or a linear pass becomes quadratic.",
+ "links": [
+  {"label": "SymPy issue #21521", "url": "https://github.com/sympy/sympy/issues/21521"}
+ ]
+}

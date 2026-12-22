@@ -1,0 +1,21 @@
+{
+ "id": "httpx-asgi-app-exception",
+ "kind": "clean",
+ "repo": "encode/httpx",
+ "original": "a682f6f1c7f1c5e10c66ae5bef139aea37ef0c4e",
+ "show": [
+  "httpx/_transports/asgi.py"
+ ],
+ "prompt": "httpx can call an ASGI web app in-process, which is handy in tests. With raise_app_exceptions=False an app exception should become a response, as on a real server, but it was still raised if the response was unfinished. status_code and response_headers start as None and are set by the app's 'http.response.start' message. This change swallows the exception whenever the flag is off.",
+ "hint": "Picture the app failing before it sends a status, then halfway through the body. What does the caller get each time?",
+ "difficulty": 2,
+ "happened": "Merged on 21 May 2023 (PR #2669). The pull request says that with raise_app_exceptions=False the exception was still raised when the response was not complete, so the option only worked for non-streaming responses, which is limiting when testing how an app behaves in error states. The new handling is still on the main branch today.",
+ "why": "Dropping 'or not response_complete.is_set()' means the flag is honored in every case, which is what the option promises. The new lines fill in what is missing: if the app failed before sending a status, the caller gets a 500 with no headers, as from a real server. If it failed mid-stream, the status and headers already sent are kept with the body received so far, which is also all a real server can do once headers are out. Setting response_complete keeps the asserts below true. With the default raise_app_exceptions=True nothing changes.",
+ "lesson": "When a condition disappears from an error path, read what replaces it. Here the new lines fill in every value the code below depends on.",
+ "links": [
+  {
+   "label": "httpx PR #2669",
+   "url": "https://github.com/encode/httpx/pull/2669"
+  }
+ ]
+}

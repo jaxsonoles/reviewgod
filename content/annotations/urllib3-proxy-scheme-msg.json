@@ -1,0 +1,21 @@
+{
+ "id": "urllib3-proxy-scheme-msg",
+ "kind": "clean",
+ "repo": "urllib3/urllib3",
+ "original": "2dcfde7bce57d7c0f997dc95d1e2c8fa977595b0",
+ "show": [
+  "src/urllib3/exceptions.py"
+ ],
+ "prompt": "urllib3 raises ProxySchemeUnknown when a proxy URL does not start with http:// or https://. This change replaces its single error message with two: one for a missing scheme and one for an unsupported scheme. urllib3's URL parser reads 'localhost:8080', with no scheme, as a URL whose scheme is 'localhost'.",
+ "hint": "Feed the constructor None, 'localhost' and 'socks5'. What message does each produce, and can any of them fail?",
+ "difficulty": 1,
+ "happened": "Merged on 10 December 2020 in PR #2106, titled 'Improve error message when a proxy is provided without a scheme', which fixed issue #2104. The new messages are still on the main branch today.",
+ "why": "The odd-looking check turns the scheme 'localhost' into None on purpose. As the comment says, the parser reads 'localhost:8080' as scheme 'localhost', so the user really left the scheme out, and the 'no scheme' message is the helpful one. Every other value gets the 'unsupported scheme' message. All branches only build a string, and super().__init__(message) still runs once, so the exception behaves as before. Only its text changed.",
+ "lesson": "A special case with a comment that explains a known quirk is usually deliberate. Check the comment's claim before blocking it as a hack.",
+ "links": [
+  {
+   "label": "urllib3 PR #2106",
+   "url": "https://github.com/urllib3/urllib3/pull/2106"
+  }
+ ]
+}

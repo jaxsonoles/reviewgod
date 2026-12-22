@@ -1,0 +1,41 @@
+{
+ "id": "mypy-missing-stubs-cache",
+ "kind": "bug",
+ "repo": "python/mypy",
+ "original": "e402c1316cf7f31e1ffa37b32fb8b932d79de07c",
+ "fix": "d77e1c23aae899dde9925e62891efc246e95b838",
+ "outcome": "hotfix",
+ "show": ["mypy/build.py"],
+ "prompt": "In mypy's incremental mode, State loads cached metadata for unchanged modules. A module's suppressed list records imported modules that were not followed on the previous run, either because the module was missing on disk or because the user configured follow_imports = skip. This change checks for previously missing packages that now exist on disk so mypy recomputes dependencies.",
+ "hint": "Run mypy twice in a row with no edits at all. What does the new code do on the second run?",
+ "category": "performance",
+ "difficulty": 3,
+ "answer": [
+  {"path": "mypy/build.py", "side": "new", "line": 1901, "code": "if path and '__init__.py' in path:"},
+  {"path": "mypy/build.py", "side": "new", "line": 1898, "code": "for dep in self.suppressed:"},
+  {"path": "mypy/build.py", "side": "new", "line": 1904, "code": "self.parse_file()  # This is safe because the cache is anyway stale."}
+ ],
+ "near": [
+  {"path": "mypy/build.py", "side": "new", "line": 1899, "code": "path = manager.find_module_cache.find_module(dep, manager.search_paths,"},
+  {"path": "mypy/build.py", "side": "new", "line": 1902, "code": "new_packages = True"},
+  {"path": "mypy/build.py", "side": "new", "line": 2718, "code": "added = [dep for dep in st.suppressed"},
+  {"path": "mypy/build.py", "side": "new", "line": 2719, "code": "if manager.find_module_cache.find_module(dep, manager.search_paths,"},
+  {"path": "mypy/build.py", "side": "new", "line": 2726, "code": "if ignored and dep not in added:"}
+ ],
+ "diagnosis": {
+  "question": "What happens during incremental builds when a codebase uses follow_imports = skip on packages that exist on disk?",
+  "options": [
+   "Mypy raises ModuleNotFoundError because skipped packages are missing from entry_points",
+   "Cached modules importing those packages are treated as having newly added dependencies and re-parsed on every run",
+   "Mypy stops checking newly created modules because suppressed entries are never cleared"
+  ],
+  "correct": 1
+ },
+ "happened": "Three weeks after it merged, a follow-up titled 'Fix performance regression caused by #5465' changed the State.__init__ check to skip modules suppressed by follow_imports = skip. In one timing its author posted, a run took 5m03s before the fix and 2m09s after.",
+ "why": "self.suppressed holds both missing imports and imports skipped on purpose with follow_imports = skip. A skipped package exists on disk, so find_module() finds its __init__.py on every run, not only the run after it was installed. Each cached module that imports one is then parsed again and its dependencies recomputed, which throws away much of the benefit of the cache.",
+ "quote": "assumes that all modules that are in `st.suppressed` that now exist in file system are newly added, while in fact they can be not new if one uses `follow_imports = skip`.",
+ "lesson": "When a collection holds items for more than one reason, do not treat a filesystem presence check as proof that an item changed state since the last run.",
+ "links": [
+  {"label": "mypy PR #5544", "url": "https://github.com/python/mypy/pull/5544"}
+ ]
+}

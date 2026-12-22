@@ -1,0 +1,35 @@
+{
+ "id": "requests-no-proxy-arg",
+ "kind": "bug",
+ "repo": "psf/requests",
+ "original": "85400d8d6751071ef78f042d1efa72bdcf76cc0e",
+ "fix": "a9470fe31f0c9590dafeac4b53f91fbf11fd6677",
+ "outcome": "hotfix",
+ "show": ["requests/sessions.py", "requests/utils.py"],
+ "prompt": "Requests reads proxy settings from environment variables such as HTTP_PROXY and NO_PROXY, and exposes helpers in requests.utils to check them. This change lets callers also pass a 'no_proxy' entry inside the per-request proxies dictionary and threads that value down into the utility helpers.",
+ "hint": "Look at the module docstring of requests/utils.py and check how existing callers invoke the changed function signatures.",
+ "category": "api-contract",
+ "difficulty": 2,
+ "answer": [
+  {"path": "requests/utils.py", "side": "new", "line": 637, "code": "def get_environ_proxies(url, no_proxy):"}
+ ],
+ "near": [
+  {"path": "requests/utils.py", "side": "new", "line": 580, "code": "def should_bypass_proxies(url, no_proxy):"},
+  {"path": "requests/utils.py", "side": "old", "line": 611, "code": "def get_environ_proxies(url):"},
+  {"path": "requests/utils.py", "side": "new", "line": 591, "code": "if no_proxy is None:"}
+ ],
+ "diagnosis": {
+  "question": "What breaks for downstream packages using requests.utils?",
+  "options": [
+   "set_environ mutates os.environ without a lock and clears HTTP_PROXY permanently",
+   "Calling get_environ_proxies(url) with None raises KeyError inside should_bypass_proxies",
+   "Calling get_environ_proxies(url) with one argument now fails with a TypeError"
+  ],
+  "correct": 2
+ },
+ "happened": "After 102 days, a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. Requests merged PR #4052 to give no_proxy a default of None in get_environ_proxies.",
+ "why": "get_environ_proxies used to take only (url), and the body already treated no_proxy=None as falling back to the environment variable. Adding no_proxy without a default value turned an optional parameter into a required one, breaking every existing one-argument caller.",
+ "quote": "The added optional parameter changes API and should default to None",
+ "lesson": "When adding an optional parameter to an existing function, give it a default value so existing callers keep working.",
+ "links": [{"label": "Requests PR #4052", "url": "https://github.com/psf/requests/pull/4052"}]
+}

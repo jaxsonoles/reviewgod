@@ -1,0 +1,74 @@
+{
+ "id": "black-nested-stub-class",
+ "kind": "bug",
+ "repo": "psf/black",
+ "original": "d7a28dd78631fb962da95fb2d2de0e18ca6754a4",
+ "fix": "dba3c2695c59fdb11825dbdf8f3b0ab6e0b368b2",
+ "outcome": "hotfix",
+ "show": [
+  "src/black/lines.py",
+  "src/black/mode.py"
+ ],
+ "prompt": "In Black, EmptyLineTracker decides how many blank lines go before each line. It keeps the enclosing def and class headers in previous_defs. A Line holds the tokens of one logical line and its indentation level in .depth, which is 0 at module level. This change makes previous_defs store whole Line objects instead of depths, so a new preview rule for stub classes can ask whether a def is a class.",
+ "hint": "previous_defs changed what it holds. Does every line that reads it still mean what it did before?",
+ "category": "type-mismatch",
+ "difficulty": 3,
+ "answer": [
+  {
+   "path": "src/black/lines.py",
+   "side": "new",
+   "line": 601,
+   "code": "and self.previous_defs[-1]"
+  }
+ ],
+ "near": [
+  {
+   "path": "src/black/lines.py",
+   "side": "new",
+   "line": 524,
+   "code": "previous_defs: List[Line] = field(default_factory=list)"
+  },
+  {
+   "path": "src/black/lines.py",
+   "side": "new",
+   "line": 580,
+   "code": "while self.previous_defs and self.previous_defs[-1].depth >= depth:"
+  },
+  {
+   "path": "src/black/lines.py",
+   "side": "new",
+   "line": 646,
+   "code": "self.previous_defs.append(current_line)"
+  },
+  {
+   "path": "src/black/lines.py",
+   "side": "new",
+   "line": 600,
+   "code": "not depth"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens in the else branch of _maybe_empty_lines after a top-level def or class ends?",
+  "options": [
+   "Comparing self.previous_defs[-1] in the elif condition raises TypeError because Line cannot be converted to bool",
+   "A Line is always truthy, so the check meant for indented defs now also passes after a top-level def",
+   "self.previous_defs is never popped at module level, leaking memory across files"
+  ],
+  "correct": 1
+ },
+ "happened": "The next day, PR #3615 fixed the check, saying it was 'missed in #3564' and that previous_defs[-1] is now a Line, not the int depth. Black's automated run over popular projects found no formatting change between the two versions.",
+ "why": "When previous_defs held depths, 'and self.previous_defs[-1]' was true only for an indented def, since depth 0 is falsy. A Line with tokens is always truthy, so the test now passes after top-level defs too. Running both versions shows the output only changes for a top-level 'async with' or 'async for' right after a top-level function: it gets one blank line instead of two. Real code rarely has that, which fits the check finding no change.",
+ "quote": "Fix bug introduced in #3564. (#3615)",
+ "lesson": "When a list changes from numbers to objects, check truthiness tests as well as comparisons. 'if x' meant 'x is not 0' before and means something else now.",
+ "links": [
+  {
+   "label": "Black PR #3564",
+   "url": "https://github.com/psf/black/pull/3564"
+  },
+  {
+   "label": "Black PR #3615",
+   "url": "https://github.com/psf/black/pull/3615"
+  }
+ ],
+ "rejected": "Real bug, but the fix PR found zero formatting changes in practice. Not worth a player's time."
+}

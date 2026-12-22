@@ -1,0 +1,37 @@
+{
+ "id": "django-sqlite-add-field-alter",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "2f73e5406d54cb8945e187eff302a3a3373350be",
+ "fix": "7b0e9ea53ca99de2f485ec582f3a79be34b531d4",
+ "outcome": "hotfix",
+ "show": ["django/db/backends/sqlite3/schema.py"],
+ "prompt": "SQLite can't change much of a table in place, so Django's _remake_table rebuilds it: create a new table, copy every row over, drop the old one, rename. A plain ALTER TABLE ADD COLUMN (super().add_field) is much faster. This change uses ADD COLUMN when a field is nullable with no default (fields default to null=False). A many-to-many field adds no column: its data lives in a separate join table.",
+ "hint": "The old add_field handled more than one kind of field. Run each kind through the new version and see which branch it takes.",
+ "category": "performance",
+ "difficulty": 3,
+ "answer": [
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "old", "line": 330, "code": "if field.many_to_many and field.remote_field.through._meta.auto_created:"},
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "old", "line": 331, "code": "return self.create_model(field.remote_field.through)"},
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "new", "line": 330, "code": "if not field.null or self.effective_default(field) is not None:"}
+ ],
+ "near": [
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "new", "line": 331, "code": "self._remake_table(model, create_field=field)"},
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "old", "line": 329, "code": "# Special-case implicit M2M tables"},
+  {"path": "django/db/backends/sqlite3/schema.py", "side": "old", "line": 332, "code": "self._remake_table(model, create_field=field)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a migration adds a ManyToManyField on SQLite now?",
+  "options": [
+   "SQLite runs ALTER TABLE ADD COLUMN to add a column on the model's table",
+   "The model's whole table is copied and rebuilt even though no column is added",
+   "The migration skips the field completely and makes no database changes"
+  ],
+  "correct": 1
+ },
+ "happened": "The change shipped in Django 4.1. A developer updating django-migration-linter for 4.1 noticed that adding a ManyToManyField on SQLite now rebuilt the model's table: sqlmigrate showed a new__ table, a full INSERT ... SELECT copy, a DROP and a RENAME, where Django 4.0 only created the join table. They bisected it to this commit and pointed at the removed special case. The fix puts it back.",
+ "why": "A ManyToManyField adds no column to the model's table. It only needs its own join table, which the removed lines created directly. Now every field goes through the new null/default test. Fields are null=False unless you say otherwise, and M2M fields are too, so they take the _remake_table branch. That copies every row of the model's table into a new table to add nothing to it. The schema ends up the same, but the migration is slow on a big table. The same test had a second gap: nullable unique fields now took ADD COLUMN, which SQLite rejects for UNIQUE columns. Ticket #33408 fixed that separately.",
+ "quote": "Avoided table rebuild when adding inline m2m fields on SQLite.",
+ "lesson": "When you replace a function's branches with one new rule, list every case the old branches handled. Each special case was there for a reason.",
+ "links": [{"label": "Django ticket #34138", "url": "https://code.djangoproject.com/ticket/34138"}]
+}

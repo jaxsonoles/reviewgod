@@ -1,0 +1,173 @@
+import { CASES } from './cases';
+import { compareIds, hash32, mulberry32, shuffle } from './rng';
+import { isGood } from './scoring';
+import { firstAttempts, type Review } from './stats';
+import type { GameCase } from './types';
+
+export const ERROR_BUDGET = 3;
+
+const WARM_SLOTS = 5;
+
+export interface OnCallRun {
+  id: string;
+  startedAt: number;
+  order: string[];
+}
+
+export interface OnCallState {
+  handled: number;
+  good: number;
+  misses: number;
+  budgetLeft: number;
+  points: number;
+  nextId: string | null;
+  over: boolean;
+  cleared: boolean;
+}
+
+type Kind = GameCase['kind'];
+
+function longestRun(seq: readonly Kind[], kind: Kind): number {
+  let best = 0;
+  let run = 0;
+  for (const k of seq) {
+    run = k === kind ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+  return best;
+}
+
+const MAX_MIXING_TRIES = 200;
+
+/** Sorts the opening pages easiest first, keeping the shuffled order among equals. */
+function warmUp(order: GameCase[]): GameCase[] {
+  const warm = order
+    .slice(0, WARM_SLOTS)
+    .map((item, idx) => ({ item, idx }))
+    .sort((x, y) => x.item.difficulty - y.item.difficulty || x.idx - y.idx)
+    .map((x) => x.item);
+  return [...warm, ...order.slice(WARM_SLOTS)];
+}
+
+/**
+ * Lays two decks (bugs, cleans) out in a uniform random bug/clean pattern, so no position and no
+ * streak so far says anything about the next page. Orders with a freak streak are redrawn so the
+ * run still feels mixed; the caps are loose enough that reaching one is rare, so a streak is not
+ * a tell. (A stratified "one clean in every few" pattern looks tidier but a player who watches the
+ * verdicts can predict it: right after a clean, another was 6% likely instead of 25%, and after
+ * six bugs a clean was certain.)
+ */
+function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): GameCase[] {
+  const kinds: Kind[] = [
+    ...bugs.map((): Kind => 'bug'),
+    ...cleans.map((): Kind => 'clean'),
+  ];
+  const layOut = (pattern: Kind[]): GameCase[] => {
+    let b = 0;
+    let c = 0;
+    return warmUp(pattern.map((k) => (k === 'bug' ? bugs[b++] : cleans[c++])));
+  };
+  if (bugs.length === 0 || cleans.length === 0) return layOut(kinds);
+
+  const minority: Kind = cleans.length <= bugs.length ? 'clean' : 'bug';
+  const majority: Kind = minority === 'clean' ? 'bug' : 'clean';
+  const ratio = Math.ceil(Math.max(bugs.length, cleans.length) / Math.min(bugs.length, cleans.length));
+  const maxMinority = 3;
+  const maxMajority = 5 * ratio;
+
+  let order = layOut(shuffle(kinds, rng));
+  for (let i = 1; i < MAX_MIXING_TRIES; i++) {
+    const final = order.map((x) => x.kind);
+    if (longestRun(final, minority) <= maxMinority && longestRun(final, majority) <= maxMajority) break;
+    order = layOut(shuffle(kinds, rng));
+  }
+  return order;
+}
+
+/**
+ * Every case once, in a fresh random order.
+ *
+ * Never-reviewed cases come first within each kind, but the bug/clean pattern is drawn over the
+ * whole pool. Putting every unseen case first regardless of kind leaks the answer whenever the
+ * unseen ones are mostly one kind: when clean cases ship after a player has reviewed every bug,
+ * the run would open with all of them, and approving everything would win.
+ *
+ * The first few pages are sorted easiest first, like a daily shift. They are chosen without
+ * looking at difficulty, so difficulty says no more about bug or clean there than anywhere else.
+ */
+export function newRun(seed: number, reviews: Review[], all: GameCase[] = CASES): OnCallRun {
+  const canonical = all.slice().sort(compareIds);
+  const reviewedIds = new Set(reviews.map((r) => r.caseId));
+  const rng = mulberry32(hash32(`oncall:${seed}`));
+
+  const deck = (kind: Kind): GameCase[] => {
+    const ofKind = canonical.filter((c) => c.kind === kind);
+    const fresh = ofKind.filter((c) => !reviewedIds.has(c.id));
+    const seen = ofKind.filter((c) => reviewedIds.has(c.id));
+    return [...shuffle(fresh, rng), ...shuffle(seen, rng)];
+  };
+  const bugs = deck('bug');
+  const cleans = deck('clean');
+
+  return {
+    id: `run-${seed}`,
+    startedAt: seed,
+    order: mixDecks(bugs, cleans, rng).map((c) => c.id),
+  };
+}
+
+/**
+ * The run's first review of each case, in recorded order, up to the miss that used up the error
+ * budget. Anything recorded after that (a second tab, a stale screen) is not part of the run.
+ */
+function runReviewsFor(runId: string, reviews: readonly Review[]): Review[] {
+  const seen = new Set<string>();
+  const out: Review[] = [];
+  let misses = 0;
+  for (const r of reviews) {
+    if (misses >= ERROR_BUDGET) break;
+    if (r.mode !== 'oncall' || r.run !== runId || seen.has(r.caseId)) continue;
+    seen.add(r.caseId);
+    out.push(r);
+    if (!isGood(r.verdict)) misses += 1;
+  }
+  return out;
+}
+
+export function onCallState(
+  run: OnCallRun,
+  reviews: Review[],
+  all: GameCase[] = CASES,
+): OnCallState {
+  const knownIds = new Set(all.map((c) => c.id));
+  const runReviews = runReviewsFor(run.id, reviews);
+
+  const handled = runReviews.length;
+  const good = runReviews.filter((r) => isGood(r.verdict)).length;
+  const misses = handled - good;
+  const budgetLeft = Math.max(0, ERROR_BUDGET - misses);
+  // Like practice, a page earns points only on the player's first ever attempt at that case.
+  const firsts = new Set(firstAttempts(reviews));
+  const points = runReviews.reduce((sum, r) => sum + (firsts.has(r) ? r.points : 0), 0);
+
+  const doneIds = new Set(runReviews.map((r) => r.caseId));
+  const budgetGone = misses >= ERROR_BUDGET;
+  const nextId = budgetGone
+    ? null
+    : (run.order.find((id) => knownIds.has(id) && !doneIds.has(id)) ?? null);
+
+  const hasPlayable = handled > 0 || run.order.some((id) => knownIds.has(id));
+  const cleared = !budgetGone && nextId === null && hasPlayable;
+  const over = budgetGone || nextId === null;
+
+  return {
+    handled,
+    good,
+    misses,
+    budgetLeft,
+    points,
+    nextId,
+    over,
+    cleared,
+  };
+}

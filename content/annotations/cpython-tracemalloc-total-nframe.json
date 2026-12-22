@@ -1,0 +1,34 @@
+{
+ "id": "cpython-tracemalloc-total-nframe",
+ "kind": "bug",
+ "repo": "python/cpython",
+ "original": "8d59eb1b66c51b2b918da9881c57d07d08df43b7",
+ "fix": "051b9818671625d125dee8198e0d2af5ad4c85b8",
+ "outcome": "hotfix",
+ "show": ["Lib/tracemalloc.py"],
+ "prompt": "tracemalloc records where Python allocated memory. A Traceback is the list of stack frames behind one allocation. Long tracebacks get cut to a limit, so this change adds total_nframe: how many frames there were before the cut. The Python Traceback class stores the new value and shows it in repr(), and the code that unpacks trace tuples is updated for the extra item.",
+ "hint": "repr() gets called on tracebacks of every length. Walk through it for one with three frames.",
+ "category": "type-mismatch",
+ "difficulty": 1,
+ "answer": [{"path": "Lib/tracemalloc.py", "side": "new", "line": 229, "code": "s = \"<Traceback %r\" % tuple(self)"}],
+ "near": [
+  {"path": "Lib/tracemalloc.py", "side": "old", "line": 224, "code": "return \"<Traceback %r>\" % (tuple(self),)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when you call repr() on a Traceback?",
+  "options": [
+   "It lists the frames newest first instead of oldest first",
+   "It raises TypeError unless the traceback has exactly one frame",
+   "It always ends with total_nframe=None, even when it is known"
+  ],
+  "correct": 1
+ },
+ "happened": "The change went into Python 3.9. About fourteen months after it merged, a fix landed for a regression in Traceback.__repr__. Its news entry calls it a crash. The new test checks tracebacks with zero frames and with two frames, and the fix replaced the % formatting with an f-string.",
+ "why": "With the % operator, a tuple on the right is not one value: its items become the arguments. The old code wrapped the frames as (tuple(self),), a tuple holding one tuple, so %r received all frames as a single value. The new code passes tuple(self) directly. With exactly one frame, %r formats that frame. With zero frames Python raises \"not enough arguments\", and with two or more it raises \"not all arguments converted\".",
+ "quote": "Fix regression in tracemalloc.Traceback.__repr__",
+ "lesson": "With % formatting, wrap a single value in a one-item tuple, or use an f-string. A bare tuple on the right gets unpacked into separate arguments.",
+ "links": [
+  {"label": "CPython issue 82142 (bpo-37961)", "url": "https://github.com/python/cpython/issues/82142"},
+  {"label": "Fix pull request #23805", "url": "https://github.com/python/cpython/pull/23805"}
+ ]
+}

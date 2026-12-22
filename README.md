@@ -1,5 +1,37 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# ReviewGod
+# Got Through
 
-Created in [T3 Code](https://t3.codes).
+A phone game for code review. You see a real merged change from an open-source Python project. Some were later reverted or hotfixed, some were fine. Tap the line you would block on, or approve. Then you see what actually happened.
+
+Works offline, needs no account, and makes no model calls. The answers come from git history.
+
+## Play
+
+You need [Bun](https://bun.sh).
+
+```sh
+bun install
+bun run build:web
+bun run play
+```
+
+Open http://localhost:4173, or the address it prints for your phone on the same Wi-Fi. For the native app, run `bun run dev` and scan the code with Expo Go.
+
+## How cases are made
+
+1. `python tools/mine.py bugs` searches permissively licensed repositories for commits that name the change they repair ("Regression in `<sha>`", "This reverts commit `<sha>`"). `python tools/mine.py clean` finds small logic changes that are still on the main branch years later.
+2. Someone writes the explanation and points at the faulty lines, following [docs/CURATION.md](docs/CURATION.md).
+3. Someone else plays the case blind, then checks every claim, following [docs/CASE_REVIEW.md](docs/CASE_REVIEW.md).
+4. `bun run cases` fetches the code, dates and messages from the real commits and rejects any case that does not match them.
+
+The miner uses the GitHub CLI's login, or `GITHUB_TOKEN`.
+
+## Layout
+
+- `app/`, `components/`: the Expo app. UI is [React Native Reusables](https://reactnativereusables.com) on Uniwind.
+- `lib/game/`: scoring, daily shift, on call, stats, saving. `bun run test`.
+- `content/annotations/`: the hand-written part of each case. `content/cases.json` is generated.
+- `tools/`: miner, case builder, offline support, local server.
+
+[docs/SPEC.md](docs/SPEC.md) is the product spec. Code shown in the game belongs to its projects and keeps their licences, listed in the app under You, Licences.

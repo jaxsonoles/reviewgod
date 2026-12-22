@@ -1,0 +1,56 @@
+{
+ "id": "drf-boolean-html-default",
+ "kind": "bug",
+ "repo": "encode/django-rest-framework",
+ "original": "28ff6fb1ec02b7a04c4a0db54885f3735b6dd43f",
+ "fix": "90edcbf938ed8d6f3b783372c17e60bbf0761b61",
+ "outcome": "hotfix",
+ "show": [
+  "rest_framework/fields.py"
+ ],
+ "prompt": "In Django REST framework, a serializer field turns request data into Python values. A field's default is used when the client leaves the field out; for most fields it is None, meaning 'no default'. An unticked HTML checkbox is not sent at all, so BooleanField used default = False for everyone. This change applies that False only to HTML form data, which arrives as a QueryDict.",
+ "hint": "A model has enabled = BooleanField(default=True) and the serializer copies that default. What does the field fall back to when a form omits it?",
+ "category": "wrong-condition",
+ "difficulty": 2,
+ "answer": [
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 406,
+   "code": "if isinstance(data, QueryDict):"
+  },
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 407,
+   "code": "self.default = False"
+  }
+ ],
+ "near": [
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 403,
+   "code": "def field_from_native(self, data, files, field_name, into):"
+  }
+ ],
+ "diagnosis": {
+  "question": "What goes wrong for a boolean field declared with default=True?",
+  "options": [
+   "JSON requests that omit it now fail validation as missing",
+   "Form requests that omit it save False instead of True",
+   "Ticked checkboxes in forms are now read as False"
+  ],
+  "correct": 1
+ },
+ "happened": "A user reported that after upgrading to 2.3.8, a model field declared BooleanField(default=True) was saved as False when the request left it out. Another saw the same in tests and in the browsable API. 115 days after the change, a fix made the False fallback apply only when the field's default is None.",
+ "why": "The old class attribute default = False only filled the gap when nobody had set a default. The new code assigns self.default = False whenever the data is a QueryDict, so it overwrites a default the developer set on purpose, such as True copied from the model. The missing checkbox then becomes False instead of the intended default.",
+ "quote": "This had the unintended side effect of overriding any default set on the boolean field.",
+ "lesson": "When code assigns a fallback, check whether a real value is already there. 'Use X if nothing was set' needs an is None test, not an unconditional assignment.",
+ "links": [
+  {
+   "label": "DRF issue #1101",
+   "url": "https://github.com/encode/django-rest-framework/issues/1101"
+  }
+ ]
+}

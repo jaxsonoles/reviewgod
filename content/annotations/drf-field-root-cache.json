@@ -1,0 +1,72 @@
+{
+ "id": "drf-field-root-cache",
+ "kind": "bug",
+ "repo": "encode/django-rest-framework",
+ "original": "792005806b50f8aad086a76ff5a742c66a98428e",
+ "fix": "26ebb88306abf2da0840d424772fbc3020e2e832",
+ "outcome": "revert",
+ "show": [
+  "rest_framework/fields.py"
+ ],
+ "prompt": "In Django REST framework, serializers contain fields, and serializers can be nested. A field is created first with parent set to None. Later, bind() attaches it to its parent serializer. root walks up the parents to the top serializer, and context returns the dict the top serializer was given. Both are read a lot, so this change caches them with Django's cached_property, which computes once and then remembers.",
+ "hint": "Is there any moment when root could be read before the field has its final parent?",
+ "category": "state-mutation",
+ "difficulty": 2,
+ "answer": [
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 526,
+   "code": "@cached_property"
+  },
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 536,
+   "code": "@cached_property"
+  }
+ ],
+ "near": [
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 527,
+   "code": "def root(self):"
+  },
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 537,
+   "code": "def context(self):"
+  },
+  {
+   "path": "rest_framework/fields.py",
+   "side": "new",
+   "line": 532,
+   "code": "while root.parent is not None:"
+  }
+ ],
+ "diagnosis": {
+  "question": "What can go wrong once root is cached?",
+  "options": [
+   "Two requests running at once share one cached context and mix up users",
+   "A field read before bind() keeps itself as root and gets the wrong context",
+   "Changing a field's parent raises an error because root is read-only"
+  ],
+  "correct": 1
+ },
+ "happened": "The caching stayed in for about two years. An issue reported that reading field.root or field.context before bind() left both pointing at the wrong object afterwards. The change was reverted, with regression tests, because accessing root before the parent was bound cached the incorrect object, and the speed gain was judged not worth it.",
+ "why": "cached_property stores the first answer on the object and never recomputes it. If anything reads root before bind() sets the parent, root is the field itself, and that answer sticks. context is computed from root, so it sticks too, usually as an empty dict. After binding, the field still reports the old root and context, so code that needs the request or other context values does not find them.",
+ "quote": "Revert \"Cached the field's root and context property.\"",
+ "lesson": "Only cache a value whose inputs cannot change after the first read. If an object is built in steps, a cache filled halfway through will keep the halfway answer.",
+ "links": [
+  {
+   "label": "DRF issue #5087",
+   "url": "https://github.com/encode/django-rest-framework/issues/5087"
+  },
+  {
+   "label": "DRF pull request #5313",
+   "url": "https://github.com/encode/django-rest-framework/pull/5313"
+  }
+ ]
+}

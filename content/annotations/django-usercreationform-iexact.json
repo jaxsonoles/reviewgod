@@ -1,0 +1,32 @@
+{
+ "id": "django-usercreationform-iexact",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "298d02a77a69321af8c0023df3250663e9d1362d",
+ "fix": "fcc7dc5781667932bf0bf8bec76df458836e5e95",
+ "outcome": "hotfix",
+ "show": ["django/contrib/auth/forms.py"],
+ "prompt": "UserCreationForm is the sign-up form in django.contrib.auth. User, imported at the top of this file, is Django's built-in user model. Many projects swap in their own user model and subclass this form, setting its Meta.model to that model. This change splits the form in two and makes UserCreationForm reject a username that matches an existing one except for letter case.",
+ "hint": "A project has its own user model and a sign-up form that subclasses UserCreationForm. Which model does clean_username ask?",
+ "category": "api-contract",
+ "difficulty": 1,
+ "answer": [{"path": "django/contrib/auth/forms.py", "side": "new", "line": 158, "code": "if username and User.objects.filter(username__iexact=username).exists():"}],
+ "near": [
+  {"path": "django/contrib/auth/forms.py", "side": "new", "line": 159, "code": "raise forms.ValidationError(self.error_messages[\"unique\"], code=\"unique\")"},
+  {"path": "django/contrib/auth/forms.py", "side": "new", "line": 155, "code": "def clean_username(self):"}
+ ],
+ "diagnosis": {
+  "question": "What happens in a project with its own user model?",
+  "options": [
+   "Two people can still sign up with names that differ only in case",
+   "Validating the form crashes, because it queries the swapped-out User",
+   "The duplicate-name error shows in English, not the user's language"
+  ],
+  "correct": 1
+ },
+ "happened": "A user testing Django 4.2rc1 reported that their project, which sets AUTH_USER_MODEL to its own model, now failed when validating the sign-up form: \"Manager isn't available; 'auth.User' has been swapped\". It had worked in Django 4.1. The fix queries self._meta.model, the model the form is built for, and reports the duplicate with that model's own unique error message.",
+ "why": "User always means Django's built-in auth.User. When a project sets AUTH_USER_MODEL to its own model, auth.User is swapped out and its manager is turned off, so User.objects raises AttributeError the moment clean_username runs. Even without the crash, it would search the wrong table. The rest of the form already reads the model from self._meta.model, which subclasses can change.",
+ "quote": "Reallowed extending UserCreationForm.",
+ "lesson": "In code meant to be subclassed, ask for the configured model (here self._meta.model) instead of a hardcoded class.",
+ "links": [{"label": "Django ticket #34438", "url": "https://code.djangoproject.com/ticket/34438"}]
+}

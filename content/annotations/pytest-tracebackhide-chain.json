@@ -1,0 +1,40 @@
+{
+ "id": "pytest-tracebackhide-chain",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "431ec6d34ef99d80f90b330876ed6231144a3ce7",
+ "fix": "90412827c3c87ceb1a903743110f0b892f13feec",
+ "outcome": "revert",
+ "show": ["src/_pytest/_code/code.py", "src/_pytest/reports.py"],
+ "prompt": "Functions can set a local variable __tracebackhide__ = True so pytest omits their stack frames from failure reports. getcrashentry() locates the last non-hidden frame for an exception, and repr_excinfo() builds repr_chain for the exception and any chained __cause__ or __context__. This change hides chained exceptions whose frames are all hidden.",
+ "hint": "Trace what ends up inside repr_chain when a test fails and every single frame in its traceback has __tracebackhide__ = True.",
+ "category": "none-handling",
+ "difficulty": 3,
+ "answer": [
+  {"path": "src/_pytest/_code/code.py", "side": "new", "line": 420, "code": "return None"},
+  {"path": "src/_pytest/_code/code.py", "side": "new", "line": 950, "code": "if reprcrash:"}
+ ],
+ "near": [
+  {"path": "src/_pytest/_code/code.py", "side": "old", "line": 420, "code": "return self[-1]"},
+  {"path": "src/_pytest/_code/code.py", "side": "new", "line": 949, "code": "reprcrash: Optional[ReprFileLocation] = excinfo_._getreprcrash()"},
+  {"path": "src/_pytest/_code/code.py", "side": "old", "line": 956, "code": "repr_chain += [(reprtraceback, reprcrash, descr)]"},
+  {"path": "src/_pytest/reports.py", "side": "new", "line": 351, "code": "raise ValueError("}
+ ],
+ "diagnosis": {
+  "question": "What happens when an exception has __tracebackhide__ = True on every frame?",
+  "options": [
+   "Pytest prints the hidden frames twice because descr is appended in an infinite loop",
+   "reprcrash is None so nothing is appended to repr_chain, crashing pytest with IndexError",
+   "getcrashentry raises AttributeError when calling entry.ishidden() on an empty traceback"
+  ],
+  "correct": 1
+ },
+ "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 28 days after merge.",
+ "why": "Before, getcrashentry() fell back to self[-1], so every exception in the chain got a crash entry and an item in repr_chain. Now it returns None when all frames are hidden, and if reprcrash: skips the append. If that is the main exception and nothing is chained, repr_chain stays empty, and ExceptionChainRepr then reads chain[-1], which raises IndexError.",
+ "quote": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\"",
+ "lesson": "When changing a helper from returning a fallback value to returning None, check whether callers assume a collection built from it stays non-empty.",
+ "links": [
+  {"label": "pytest issue #10903", "url": "https://github.com/pytest-dev/pytest/issues/10903"},
+  {"label": "pytest PR #10904", "url": "https://github.com/pytest-dev/pytest/pull/10904"}
+ ]
+}

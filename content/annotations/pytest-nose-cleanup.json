@@ -1,0 +1,39 @@
+{
+ "id": "pytest-nose-cleanup",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "a620d24376eb2c4bc964f2b6efcc694a4adbbe21",
+ "fix": "6a47389c7813ec7ed395c0279c4b7685fde9f95a",
+ "outcome": "revert",
+ "show": ["src/_pytest/unittest.py"],
+ "prompt": "pytest_runtest_makereport converts exceptions raised during a test into pytest outcomes such as pass, fail, or skip. Pytest runs both plain Python test functions and unittest.TestCase classes. Support for the old nose test runner was removed in pytest 8.0, so this change cleans up code thought to be leftover nose compatibility.",
+ "hint": "Re-read the comment on the deleted block: does it cover every kind of test that can raise unittest.SkipTest?",
+ "category": "error-handling",
+ "difficulty": 2,
+ "answer": [
+  {"path": "src/_pytest/unittest.py", "side": "old", "line": 380, "code": "if unittest and call.excinfo and isinstance(call.excinfo.value, unittest.SkipTest):"},
+  {"path": "src/_pytest/unittest.py", "side": "old", "line": 379, "code": "unittest = sys.modules.get(\"unittest\")"}
+ ],
+ "near": [
+  {"path": "src/_pytest/unittest.py", "side": "old", "line": 376, "code": "# This is actually only needed for nose, which reuses unittest.SkipTest for"},
+  {"path": "src/_pytest/unittest.py", "side": "old", "line": 383, "code": "lambda: pytest.skip(str(excinfo.value)), call.when"},
+  {"path": "src/_pytest/unittest.py", "side": "old", "line": 385, "code": "call.excinfo = call2.excinfo"}
+ ],
+ "diagnosis": {
+  "question": "What breaks when this block is removed?",
+  "options": [
+   "unittest.TestCase methods decorated with @unittest.skip start failing instead of skipping",
+   "Tests that import unittest raise AttributeError during report creation",
+   "Plain pytest test functions that raise unittest.SkipTest fail instead of being skipped"
+  ],
+  "correct": 2
+ },
+ "happened": "The removal shipped in pytest 9.0.0. After 146 days, a user reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler and added tests for it.",
+ "why": "The old comment claimed only nose needed the conversion because unittest.TestCase handles SkipTest internally. It overlooked plain pytest test functions and shared helpers that raise unittest.SkipTest directly without subclassing TestCase.",
+ "quote": "Restore skipping tests via `raise unittest.SkipTest` (#13912)",
+ "lesson": "Do not trust a stale comment claiming code is dead; verify every caller and code path before deleting a fallback handler.",
+ "links": [
+  {"label": "pytest issue #13895", "url": "https://github.com/pytest-dev/pytest/issues/13895"},
+  {"label": "pytest PR #13912", "url": "https://github.com/pytest-dev/pytest/pull/13912"}
+ ]
+}

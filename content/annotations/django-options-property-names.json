@@ -1,0 +1,36 @@
+{
+ "id": "django-options-property-names",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "faeb92ea13f0c1b2cc83f45b512f2c41cfb4f02d",
+ "fix": "7646b9023da7e1f6f3a871959db027b3ea36eebb",
+ "outcome": "hotfix",
+ "show": ["django/db/models/options.py"],
+ "prompt": "_property_names returns the names of the @property attributes a model class has, inherited ones included. A system check uses it to reject a relation field whose name matches a property (error models.E025). The old version ran inspect.getattr_static() on every name in dir(), which was slow. This change instead reads each class's __dict__ along the model's __mro__: the class itself, then its parents in order.",
+ "hint": "A subclass can replace something its parent defined under the same name. Does the new loop notice that?",
+ "category": "edge-case",
+ "difficulty": 3,
+ "answer": [{"path": "django/db/models/options.py", "side": "new", "line": 976, "code": "if isinstance(value, property)"}],
+ "near": [
+  {"path": "django/db/models/options.py", "side": "new", "line": 975, "code": "for name, value in klass.__dict__.items()"},
+  {"path": "django/db/models/options.py", "side": "new", "line": 972, "code": "for klass in self.model.__mro__:"},
+  {"path": "django/db/models/options.py", "side": "new", "line": 973, "code": "names |= {"}
+ ],
+ "diagnosis": {
+  "question": "Which model now gets a wrong answer?",
+  "options": [
+   "A child that replaces a parent's @property with a field of the same name",
+   "A model with a property whose getter raises an exception when it runs",
+   "A model that inherits one property from two different parent classes"
+  ],
+  "correct": 0
+ },
+ "happened": "Within a week of the merge, a developer working on Wagtail reported that models overriding a @property from an abstract parent with a GenericRelation of the same name now failed the system checks with models.E025. The old code had not raised it. The ticket was marked a release blocker. The fix tracks names already defined in more specific classes and ignores them in the parents.",
+ "why": "Python looks an attribute up along the MRO and stops at the first class that defines the name. dir() plus getattr_static followed that rule, so it saw what the model really has. The new loop collects properties from every class in the MRO, even when a more specific class has replaced that name. A @property generics in an abstract parent still lands in the set after the child defines generics = GenericRelation(...), so the check reports a clash that does not exist.",
+ "quote": "Fixed Options._property_names for overriden properties.",
+ "lesson": "If you rebuild attribute lookup by walking __mro__, the first match wins. A name defined lower down hides the same name further up.",
+ "links": [
+  {"label": "Django ticket #35301", "url": "https://code.djangoproject.com/ticket/35301"},
+  {"label": "Django ticket #35270", "url": "https://code.djangoproject.com/ticket/35270"}
+ ]
+}

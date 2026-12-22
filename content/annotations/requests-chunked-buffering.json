@@ -1,0 +1,36 @@
+{
+ "id": "requests-chunked-buffering",
+ "kind": "bug",
+ "repo": "psf/requests",
+ "original": "8f591682e6a901baf0cc8a0393b5930252f0318a",
+ "fix": "e67cd15bc81943cba10786cb3f5de0473d9e8550",
+ "outcome": "hotfix",
+ "show": ["requests/adapters.py"],
+ "prompt": "HTTPAdapter.send handles streaming chunked HTTP uploads by writing chunks directly to low_conn, the low-level HTTP connection taken from urllib3's connection pool (conn). Non-chunked requests buffer the response body instead of reading one byte at a time, so this change adds buffering here too.",
+ "hint": "Compare the new response call with the line it replaced. Did anything change besides the buffering argument?",
+ "category": "type-mismatch",
+ "difficulty": 1,
+ "answer": [
+  {"path": "requests/adapters.py", "side": "new", "line": 401, "code": "r = conn.getresponse(buffering=True)"},
+  {"path": "requests/adapters.py", "side": "new", "line": 404, "code": "r = conn.getresponse()"}
+ ],
+ "near": [
+  {"path": "requests/adapters.py", "side": "old", "line": 397, "code": "r = low_conn.getresponse()"},
+  {"path": "requests/adapters.py", "side": "new", "line": 408, "code": "pool=conn,"},
+  {"path": "requests/adapters.py", "side": "new", "line": 409, "code": "connection=low_conn,"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a caller sends a chunked upload?",
+  "options": [
+   "It crashes with AttributeError because conn is a connection pool, not the low-level connection",
+   "The response hangs forever because buffering=True waits for a Content-Length header",
+   "The except TypeError block swallows a socket error and retries on a closed socket"
+  ],
+  "correct": 0
+ },
+ "happened": "Chunked uploads were broken on the main branch for 21 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
+ "why": "In HTTPAdapter.send, conn is a urllib3 connection pool and low_conn is the individual HTTP connection checked out from it. Calling conn.getresponse() fails with AttributeError because pools do not have a getresponse method; only low_conn does.",
+ "quote": "Fix breakage introduced by 8f591682",
+ "lesson": "When refactoring a single line into a try/except block, double-check that every variable name stayed the same as the original line.",
+ "links": [{"label": "Requests PR #2861", "url": "https://github.com/psf/requests/pull/2861"}]
+}

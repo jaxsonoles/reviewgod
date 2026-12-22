@@ -1,0 +1,76 @@
+import { CASES } from '@/lib/game/cases';
+import { dayKey, resolveShift, type SavedShift } from '@/lib/game/daily';
+import type { Review } from '@/lib/game/stats';
+import { useGame } from '@/lib/game/store';
+import type { GameCase } from '@/lib/game/types';
+import { useToday } from '@/components/hooks/use-today';
+import * as React from 'react';
+
+// The store keeps reviews in the order they were made, so array order (not the clock) decides what came first.
+
+/** The review that counts for a case: the player's first one. */
+export function firstReview(reviews: readonly Review[], caseId: string): Review | null {
+  return reviews.find((r) => r.caseId === caseId) ?? null;
+}
+
+export function firstReviewMap(reviews: readonly Review[]): Map<string, Review> {
+  const map = new Map<string, Review>();
+  for (const r of reviews) {
+    if (!map.has(r.caseId)) map.set(r.caseId, r);
+  }
+  return map;
+}
+
+export interface ShiftEntry {
+  case: GameCase;
+  /** today's shift review of this case, if any */
+  review: Review | null;
+}
+
+export interface Shift {
+  day: string;
+  entries: ShiftEntry[];
+  done: number;
+  total: number;
+  /** index of the next case to review, or -1 when the shift is complete */
+  next: number;
+  complete: boolean;
+}
+
+/** A shift counts the first shift review per case on that day, nothing from practice. */
+export function shiftReview(reviews: readonly Review[], caseId: string, day: string): Review | null {
+  return reviews.find((r) => r.caseId === caseId && r.mode === 'shift' && r.day === day) ?? null;
+}
+
+/** Today's pack comes from the saved shift, so a content update cannot swap cases mid-day. */
+export function shiftFor(reviews: readonly Review[], saved: SavedShift | null, day: string = dayKey()): Shift {
+  const entries = resolveShift(day, saved, CASES).map(
+    (c): ShiftEntry => ({ case: c, review: shiftReview(reviews, c.id, day) })
+  );
+  const done = entries.filter((e) => e.review).length;
+  const next = entries.findIndex((e) => !e.review);
+  return { day, entries, done, total: entries.length, next, complete: entries.length > 0 && next === -1 };
+}
+
+/** Today's shift, saved on first sight so it stays the same all day. */
+export function useShift(): Shift {
+  const hydrated = useGame((s) => s.hydrated);
+  const reviews = useGame((s) => s.reviews);
+  const saved = useGame((s) => s.shift);
+  const openShift = useGame((s) => s.openShift);
+  const today = useToday();
+  React.useEffect(() => {
+    if (hydrated) openShift(today);
+  }, [hydrated, openShift, today]);
+  return React.useMemo(() => shiftFor(reviews, saved, today), [reviews, saved, today]);
+}
+
+export type ReviewMode = Review['mode'];
+
+export function reviewHref(id: string, mode: ReviewMode, extra?: { pos?: number; retry?: boolean; run?: string }) {
+  const params: { id: string; mode: ReviewMode; pos?: string; retry?: string; run?: string } = { id, mode };
+  if (extra?.pos) params.pos = String(extra.pos);
+  if (extra?.retry) params.retry = '1';
+  if (extra?.run) params.run = extra.run;
+  return { pathname: '/review/[id]' as const, params };
+}

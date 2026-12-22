@@ -1,0 +1,63 @@
+import { SubPage } from '@/components/shell/sub-page';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Text } from '@/components/ui/text';
+import licenses from '@/content/licenses.json';
+import { CASES } from '@/lib/game/cases';
+import { Linking, ScrollView, View } from 'react-native';
+
+interface Licence {
+  spdx: string;
+  url: string;
+  text: string;
+}
+
+const LICENCES = Object.entries(licenses as Record<string, Licence>).sort(([a], [b]) => a.localeCompare(b));
+
+export default function LicensesScreen() {
+  return (
+    <SubPage title="Licences" backLabel="You" backHref="/you">
+      <Text className="text-muted-foreground text-[15px] leading-6">
+        The code in each case is quoted from these projects under their open-source licences. Each licence is reproduced in full.
+      </Text>
+      <View className="border-border overflow-hidden rounded-lg border">
+        {LICENCES.map(([repo, lic], i) => {
+          const count = CASES.filter((c) => c.repo === repo).length;
+          return (
+            <View key={repo} className={i > 0 ? 'border-border flex-row items-center gap-3 border-t px-4 py-3' : 'flex-row items-center gap-3 px-4 py-3'}>
+              <View className="min-w-0 flex-1">
+                <Text className="font-mono-medium text-[13px]" numberOfLines={1}>
+                  {repo}
+                </Text>
+                <Text className="text-muted-foreground text-xs">
+                  {lic.spdx} · {count} {count === 1 ? 'case' : 'cases'}
+                </Text>
+              </View>
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="outline" size="sm" accessibilityLabel={`View the ${repo} licence`}>
+                    <Text>View</Text>
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-h-[85%] sm:max-w-2xl">
+                  <DialogHeader>
+                    <DialogTitle>{repo}</DialogTitle>
+                    <Text className="text-muted-foreground text-sm">{lic.spdx}</Text>
+                  </DialogHeader>
+                  <ScrollView className="border-border bg-muted max-h-[60vh] rounded-md border" contentContainerClassName="p-3">
+                    <Text className="font-mono text-xs leading-[18px]" selectable>
+                      {lic.text}
+                    </Text>
+                  </ScrollView>
+                  <Button variant="ghost" onPress={() => Linking.openURL(lic.url).catch(() => {})}>
+                    <Text>Open the original</Text>
+                  </Button>
+                </DialogContent>
+              </Dialog>
+            </View>
+          );
+        })}
+      </View>
+    </SubPage>
+  );
+}

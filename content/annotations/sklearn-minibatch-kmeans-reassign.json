@@ -1,0 +1,68 @@
+{
+ "id": "sklearn-minibatch-kmeans-reassign",
+ "kind": "bug",
+ "repo": "scikit-learn/scikit-learn",
+ "original": "e3583daa2f196b5822f784c7e53f081668ecef6d",
+ "fix": "2a40a4efe0a9b7c0308ca1e1784e10dcb7a2286c",
+ "outcome": "revert",
+ "show": [
+  "sklearn/cluster/k_means_.py"
+ ],
+ "prompt": "MiniBatchKMeans groups data into clusters, updating the cluster centers from one small random batch of rows at a time (X here is that batch). Centers that attract almost no points are reassigned: each one is moved onto a row of the batch picked at random. to_reassign is a True/False mask over the centers. This tidy-up computes the number of reassignments once.",
+ "hint": "Picture 250 clusters and a batch of 100 rows. Count how many new positions get picked, and how many centers the final assignment tries to overwrite.",
+ "category": "edge-case",
+ "difficulty": 3,
+ "answer": [
+  {
+   "path": "sklearn/cluster/k_means_.py",
+   "side": "new",
+   "line": 856,
+   "code": "n_reassigns = min(to_reassign.sum(), X.shape[0])"
+  }
+ ],
+ "near": [
+  {
+   "path": "sklearn/cluster/k_means_.py",
+   "side": "new",
+   "line": 863,
+   "code": "rand_vals = random_state.rand(n_reassigns)"
+  },
+  {
+   "path": "sklearn/cluster/k_means_.py",
+   "side": "new",
+   "line": 872,
+   "code": "assign_rows_csr(X, new_centers, np.where(to_reassign)[0],"
+  },
+  {
+   "path": "sklearn/cluster/k_means_.py",
+   "side": "new",
+   "line": 875,
+   "code": "centers[to_reassign] = X[new_centers]"
+  },
+  {
+   "path": "sklearn/cluster/k_means_.py",
+   "side": "new",
+   "line": 865,
+   "code": "new_centers = np.searchsorted(distances.cumsum(),"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens when more centers need reassigning than there are rows in the batch?",
+  "options": [
+   "Some centers are moved onto the same row and become duplicates",
+   "The extra centers are skipped and keep their old positions",
+   "Fitting stops with a shape mismatch error in the assignment"
+  ],
+  "correct": 2
+ },
+ "happened": "About seven months after the change merged, a user reported that MiniBatchKMeans.fit crashed for some settings, for example 250 clusters on 500 rows, with ValueError: shape mismatch (100 new rows for 119 centers to fill). Another user traced it to the min() line, and the commit was reverted 256 days after it merged, except for a typo fix in a comment.",
+ "why": "min() caps the number of random picks at the batch size, but the mask to_reassign still marks every center that needs moving. When 119 centers need moving and the batch has 100 rows, X[new_centers] has 100 rows while centers[to_reassign] has 119 slots, and NumPy refuses to assign one to the other. The cap looks like a safety check, but it makes the two sides of the assignment disagree.",
+ "quote": "except for a typo fix. Fixes #3039.",
+ "lesson": "When you cap or trim one side of an operation, find everything else that was sized from the same value. Counts and masks that used to agree must still agree.",
+ "links": [
+  {
+   "label": "scikit-learn issue #3039",
+   "url": "https://github.com/scikit-learn/scikit-learn/issues/3039"
+  }
+ ]
+}

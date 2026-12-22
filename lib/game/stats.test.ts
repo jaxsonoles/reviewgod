@@ -1,0 +1,328 @@
+/// <reference types="bun" />
+import { describe, expect, it } from 'bun:test';
+import type { Verdict } from './scoring';
+import {
+  isShiftFinished,
+  RANKS,
+  rankFor,
+  shareText,
+  stats,
+  uptimeStrip,
+  type Review,
+} from './stats';
+import type { Category, GameCase } from './types';
+
+function makeCase(id: string, kind: 'bug' | 'clean', category: Category | null = 'edge-case'): GameCase {
+  return {
+    id,
+    kind,
+    repo: 'secret-org/secret-repo',
+    license: 'MIT',
+    title: `Case ${id}`,
+    pr: null,
+    original: { sha: 'a', url: 'https://example.com', date: '2024-01-01', subject: 's' },
+    files: [],
+    hiddenFiles: 0,
+    prompt: 'p',
+    hint: 'h',
+    category: kind === 'clean' ? null : category,
+    difficulty: 1,
+    answer: kind === 'clean' ? [] : [{ path: 'a.py', side: 'new', line: 1 }],
+    near: [],
+    diagnosis: null,
+    outcome: { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 },
+    happened: 'h',
+    why: 'w',
+    lesson: 'l',
+    links: [],
+  };
+}
+
+function makeReview(overrides: Partial<Review> & { caseId: string; day: string }): Review {
+  return {
+    mode: 'shift',
+    at: 1000,
+    seconds: null,
+    decision: { type: 'request-changes', at: { path: 'a.py', side: 'new', line: 1 } },
+    verdict: 'caught',
+    hintUsed: false,
+    diagnosisCorrect: true,
+    points: 150,
+    ...overrides,
+  };
+}
+
+function makeShiftReviews(
+  day: string,
+  prefix: string,
+  verdicts: Verdict[],
+  baseAt = 1000,
+): Review[] {
+  return verdicts.map((verdict, i) =>
+    makeReview({
+      caseId: `${prefix}-${i}`,
+      day,
+      at: baseAt + i * 10,
+      verdict,
+      points: verdict === 'caught' || verdict === 'clean-approve' ? 100 : verdict === 'close' ? 60 : 0,
+    }),
+  );
+}
+
+const FIXTURE_POOL: GameCase[] = [
+  makeCase('a-0', 'bug', 'none-handling'),
+  makeCase('a-1', 'bug', 'none-handling'),
+  makeCase('a-2', 'bug', 'state-mutation'),
+  makeCase('a-3', 'bug', 'wrong-condition'),
+  makeCase('a-4', 'clean', null),
+  makeCase('b-0', 'bug', 'state-mutation'),
+];
+
+describe('stats', () => {
+  it('returns clean empty stats when there are no reviews', () => {
+    const s = stats([], '2026-12-16', FIXTURE_POOL);
+    expect(s).toEqual({
+      reviewed: 0,
+      caught: 0,
+      gotThrough: 0,
+      falseAlarms: 0,
+      uptime: null,
+      catchRate: null,
+      totalPoints: 0,
+      streak: 0,
+      bestStreak: 0,
+      byCategory: [],
+    });
+  });
+
+  it('counts only first attempts, calculates uptime/catchRate/byCategory, and ignores deleted case ids', () => {
+    const reviews: Review[] = [
+      // First attempts:
+      makeReview({ caseId: 'a-0', day: '2026-12-16', at: 100, verdict: 'got-through', points: 0 }),
+      makeReview({ caseId: 'a-1', day: '2026-12-16', at: 200, verdict: 'caught', points: 150 }),
+      makeReview({ caseId: 'a-2', day: '2026-12-16', at: 300, verdict: 'close', points: 110 }),
+      makeReview({ caseId: 'a-3', day: '2026-12-16', at: 400, verdict: 'wrong-line', points: 20 }),
+      makeReview({ caseId: 'a-4', day: '2026-12-16', at: 500, verdict: 'false-alarm', points: 0 }),
+      // Deleted case id (not in FIXTURE_POOL) must never crash
+      makeReview({ caseId: 'removed-case', day: '2026-12-16', mode: 'practice', at: 600, verdict: 'clean-approve', points: 100 }),
+      // A later practice retry must be ignored
+      makeReview({ caseId: 'a-0', day: '2026-12-17', mode: 'practice', at: 5000, verdict: 'caught', points: 250 }),
+    ];
+
+    const s = stats(reviews, '2026-12-16', FIXTURE_POOL);
+    expect(s.reviewed).toBe(6);
+    expect(s.caught).toBe(2); // caught + close
+    expect(s.gotThrough).toBe(1);
+    expect(s.falseAlarms).toBe(1);
+    expect(s.uptime).toBeCloseTo(4 / 6); // 6 reviewed - 1 gotThrough - 1 falseAlarm
+    expect(s.catchRate).toBeCloseTo(2 / 4); // 2 caught out of 4 bugs
+    expect(s.totalPoints).toBe(380);
+    expect(s.streak).toBe(1);
+    expect(s.bestStreak).toBe(1);
+    expect(s.byCategory).toEqual([
+      { category: 'none-handling', seen: 2, caught: 1 },
+      { category: 'state-mutation', seen: 1, caught: 1 },
+      { category: 'wrong-condition', seen: 1, caught: 0 },
+    ]);
+  });
+
+  it('decides first attempts by the order reviews were recorded, so setting the clock back farms nothing', () => {
+    // A shift miss, then the device clock is set back and the case retried in practice.
+    const miss = makeReview({ caseId: 'a-0', day: '2026-12-16', at: 5000, verdict: 'got-through', points: 0 });
+    const retry = makeReview({ caseId: 'a-0', day: '2026-12-15', mode: 'practice', at: 1000, verdict: 'caught', points: 250 });
+
+    const s = stats([miss, retry], '2026-12-16', FIXTURE_POOL);
+    expect(s.totalPoints).toBe(0);
+    expect(s.caught).toBe(0);
+    expect(s.gotThrough).toBe(1);
+    expect(s.catchRate).toBe(0);
+    expect(s.uptime).toBe(0);
+  });
+
+  it('keeps streak alive when today is not finished yet, and handles DST transitions', () => {
+    const ok5: Verdict[] = ['caught', 'caught', 'close', 'clean-approve', 'caught'];
+
+    // Across US spring-forward DST (2026-03-07, 08, 09)
+    const reviews = [
+      ...makeShiftReviews('2026-03-07', 'd1', ok5, 100),
+      ...makeShiftReviews('2026-03-08', 'd2', ok5, 200),
+      ...makeShiftReviews('2026-03-09', 'd3', ok5, 300),
+    ];
+
+    // On 2026-03-10 before doing today's shift, streak is still 3
+    expect(stats(reviews, '2026-03-10', FIXTURE_POOL).streak).toBe(3);
+    expect(stats(reviews, '2026-03-10', FIXTURE_POOL).bestStreak).toBe(3);
+
+    // On 2026-03-11 (missed 03-10), current streak resets to 0 but bestStreak stays 3
+    const broken = stats(reviews, '2026-03-11', FIXTURE_POOL);
+    expect(broken.streak).toBe(0);
+    expect(broken.bestStreak).toBe(3);
+
+    // Across US fall-back DST (2026-10-31, 11-01, 11-02)
+    const fallBack = [
+      ...makeShiftReviews('2026-10-31', 'f1', ok5, 100),
+      ...makeShiftReviews('2026-11-01', 'f2', ok5, 200),
+      ...makeShiftReviews('2026-11-02', 'f3', ok5, 300),
+    ];
+    expect(stats(fallBack, '2026-11-02', FIXTURE_POOL).streak).toBe(3);
+  });
+
+  it('respects small pool size for finished shifts', () => {
+    const smallPool = FIXTURE_POOL.slice(0, 3);
+    const two = makeShiftReviews('2026-12-16', 's', ['caught', 'caught']);
+    const three = makeShiftReviews('2026-12-16', 's', ['caught', 'caught', 'clean-approve']);
+
+    expect(isShiftFinished(two, smallPool.length)).toBe(false);
+    expect(isShiftFinished(three, smallPool.length)).toBe(true);
+    expect(stats(two, '2026-12-16', smallPool).streak).toBe(0);
+    expect(stats(three, '2026-12-16', smallPool).streak).toBe(1);
+  });
+});
+
+describe('cases coming back after the pool runs out', () => {
+  const good: Verdict[] = ['caught', 'caught', 'close', 'clean-approve', 'caught'];
+  const day1 = makeShiftReviews('2026-12-16', 'a', good, 100);
+  const day2 = makeShiftReviews('2026-12-17', 'a', good, 1000);
+
+  it('still counts the shift for streak, points, strip and sharing', () => {
+    const both = [...day1, ...day2];
+    const once = stats(day1, '2026-12-16', FIXTURE_POOL);
+    const twice = stats(both, '2026-12-17', FIXTURE_POOL);
+    expect(twice.streak).toBe(2);
+    expect(twice.totalPoints).toBe(once.totalPoints * 2);
+    expect(twice.reviewed).toBe(once.reviewed); // accuracy still uses first attempts only
+    expect(uptimeStrip(both, '2026-12-17', 1, FIXTURE_POOL)[0].state).toBe('ok');
+    expect(shareText('2026-12-17', both)).toContain('5/5');
+  });
+
+  it('counts a shift whose cases were already seen in practice', () => {
+    const practice = day1.map((r) => ({ ...r, mode: 'practice' as const, day: '2026-12-15', at: 1 }));
+    expect(stats([...practice, ...day1], '2026-12-16', FIXTURE_POOL).streak).toBe(1);
+  });
+
+  it('gives no points for practice retries', () => {
+    const retry = { ...day1[0], mode: 'practice' as const, day: '2026-12-18', at: 9999 };
+    expect(stats([...day1, retry], '2026-12-18', FIXTURE_POOL).totalPoints).toBe(
+      stats(day1, '2026-12-18', FIXTURE_POOL).totalPoints,
+    );
+  });
+
+  it('counts on-call reviews only on first attempt and excludes them from shifts', () => {
+    const firstOnCall = makeReview({
+      caseId: 'a-0',
+      day: '2026-12-16',
+      mode: 'oncall',
+      run: 'run-1',
+      at: 100,
+      seconds: 35,
+      verdict: 'caught',
+      points: 150,
+    });
+    const retryOnCall = makeReview({
+      caseId: 'a-0',
+      day: '2026-12-16',
+      mode: 'oncall',
+      run: 'run-2',
+      at: 200,
+      seconds: 20,
+      verdict: 'caught',
+      points: 200,
+    });
+
+    const s = stats([firstOnCall, retryOnCall], '2026-12-16', FIXTURE_POOL);
+    expect(s.reviewed).toBe(1);
+    expect(s.caught).toBe(1);
+    expect(s.totalPoints).toBe(150);
+    expect(s.uptime).toBe(1);
+    expect(s.streak).toBe(0);
+    expect(uptimeStrip([firstOnCall], '2026-12-16', 1, FIXTURE_POOL)[0].state).toBe('none');
+  });
+});
+
+describe('uptimeStrip', () => {
+  it('returns oldest-first statuses for none, partial, ok, degraded, and down', () => {
+    const reviews: Review[] = [
+      // 2026-12-16: ok (all 5 good)
+      ...makeShiftReviews('2026-12-16', 'd1', ['caught', 'close', 'clean-approve', 'caught', 'caught']),
+      // 2026-12-17: degraded (1 bad: wrong-line)
+      ...makeShiftReviews('2026-12-17', 'd2', ['caught', 'caught', 'caught', 'clean-approve', 'wrong-line']),
+      // 2026-12-18: down (2 bad: got-through + false-alarm)
+      ...makeShiftReviews('2026-12-18', 'd3', ['caught', 'caught', 'clean-approve', 'got-through', 'false-alarm']),
+      // 2026-12-19: none (only practice review, should not count)
+      makeReview({ caseId: 'p-1', day: '2026-12-19', mode: 'practice', verdict: 'caught' }),
+      // 2026-12-20: partial (3/5)
+      ...makeShiftReviews('2026-12-20', 'd5', ['caught', 'got-through', 'clean-approve']),
+    ];
+
+    const strip = uptimeStrip(reviews, '2026-12-20', 5, FIXTURE_POOL);
+    expect(strip).toEqual([
+      { day: '2026-12-16', state: 'ok', good: 5, total: 5 },
+      { day: '2026-12-17', state: 'degraded', good: 4, total: 5 },
+      { day: '2026-12-18', state: 'down', good: 3, total: 5 },
+      { day: '2026-12-19', state: 'none', good: 0, total: 0 },
+      { day: '2026-12-20', state: 'partial', good: 2, total: 3 },
+    ]);
+  });
+
+  it('handles zero or negative days cleanly', () => {
+    expect(uptimeStrip([], '2026-12-16', 0, FIXTURE_POOL)).toEqual([]);
+    expect(uptimeStrip([], '2026-12-16', -3, FIXTURE_POOL)).toEqual([]);
+  });
+});
+
+describe('RANKS and rankFor', () => {
+  it('defines 7 ranks from Intern to ReviewGod with dry student blurbs and no em dashes', () => {
+    expect(RANKS).toHaveLength(7);
+    expect(RANKS[0].title).toBe('Intern');
+    expect(RANKS[0].min).toBe(0);
+    expect(RANKS[0].blurb.toLowerCase()).not.toContain('green button');
+    expect(RANKS[6].title).toBe('ReviewGod');
+
+    for (let i = 0; i < RANKS.length; i++) {
+      if (i > 0) expect(RANKS[i].min).toBeGreaterThan(RANKS[i - 1].min);
+      expect(RANKS[i].blurb.length).toBeGreaterThan(0);
+      expect(RANKS[i].blurb).not.toContain('\n');
+      expect(RANKS[i].blurb).not.toContain('—');
+      expect(RANKS[i].blurb).not.toContain('–');
+      expect(RANKS[i].blurb).not.toContain('--');
+    }
+
+    // Good first shift (~700 pts) reaches second rank
+    expect(rankFor(700).rank.id).toBe(RANKS[1].id);
+  });
+
+  it('computes rank, next, and bounded progress accurately', () => {
+    expect(rankFor(-10)).toEqual({ rank: RANKS[0], next: RANKS[1], progress: 0 });
+    expect(rankFor(0)).toEqual({ rank: RANKS[0], next: RANKS[1], progress: 0 });
+    expect(rankFor(RANKS[1].min / 2)).toEqual({ rank: RANKS[0], next: RANKS[1], progress: 0.5 });
+    expect(rankFor(RANKS[1].min)).toEqual({ rank: RANKS[1], next: RANKS[2], progress: 0 });
+    expect(rankFor(RANKS[6].min)).toEqual({ rank: RANKS[6], next: null, progress: 1 });
+    expect(rankFor(999999)).toEqual({ rank: RANKS[6], next: null, progress: 1 });
+  });
+});
+
+describe('shareText', () => {
+  it('formats spoiler-free Wordle-style output in review order without repo names', () => {
+    const reviews: Review[] = [
+      // Other days' reviews are interleaved and must not appear
+      makeReview({ caseId: 'c9', day: '2026-12-26', at: 50, verdict: 'got-through', points: 0 }),
+      makeReview({ caseId: 'c1', day: '2026-12-27', at: 100, verdict: 'caught', points: 150 }),
+      makeReview({ caseId: 'c2', day: '2026-12-27', at: 200, verdict: 'close', points: 90 }),
+      makeReview({ caseId: 'c3', day: '2026-12-27', at: 300, verdict: 'got-through', points: 0 }),
+      makeReview({ caseId: 'c4', day: '2026-12-27', at: 400, verdict: 'caught', points: 150 }),
+      makeReview({ caseId: 'c5', day: '2026-12-27', at: 500, verdict: 'clean-approve', points: 100 }),
+    ];
+
+    const wrongLine = reviews.map((r) => ({ ...r, verdict: 'wrong-line' as const }));
+    expect(shareText('2026-12-27', wrongLine)).toContain('🟨🟨🟨🟨🟨\n0/5 · 100% uptime');
+
+    const text = shareText('2026-12-27', reviews);
+    expect(text).toBe('Got Through #12\n🟩🟩🟥🟩🟩\n4/5 · 67% uptime');
+    expect(text).not.toContain('secret-org');
+    expect(text).not.toContain('c1');
+  });
+
+  it('handles empty reviews without NaN', () => {
+    expect(shareText('2026-12-16', [])).toBe('Got Through #1\n0/0');
+  });
+});

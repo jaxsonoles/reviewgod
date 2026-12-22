@@ -1,0 +1,359 @@
+import { CASES } from './cases';
+import { addDays, DAILY_PACK_SIZE, dayIndex, shiftNumber } from './daily';
+import { isGood, type Decision, type Verdict } from './scoring';
+import type { Category, GameCase } from './types';
+
+export interface Review {
+  caseId: string;
+  day: string;
+  mode: 'shift' | 'practice' | 'oncall';
+  at: number;
+  seconds: number | null;
+  run?: string;
+  decision: Decision;
+  verdict: Verdict;
+  hintUsed: boolean;
+  diagnosisCorrect: boolean | null;
+  points: number;
+}
+
+export interface Stats {
+  reviewed: number;
+  caught: number;
+  gotThrough: number;
+  falseAlarms: number;
+  /** Ratio in [0, 1], or null when no first-attempt reviews exist. */
+  uptime: number | null;
+  /** Ratio in [0, 1], or null when no bug cases have been reviewed. */
+  catchRate: number | null;
+  totalPoints: number;
+  streak: number;
+  bestStreak: number;
+  byCategory: { category: Category; seen: number; caught: number }[];
+}
+
+export interface DayStatus {
+  day: string;
+  state: 'none' | 'partial' | 'ok' | 'degraded' | 'down';
+  good: number;
+  total: number;
+}
+
+export interface Rank {
+  id: string;
+  title: string;
+  min: number;
+  blurb: string;
+}
+
+export const RANKS: Rank[] = [
+  {
+    id: 'intern',
+    title: 'Intern',
+    min: 0,
+    blurb: 'You just got repo access. Read the diff twice before tapping Approve.',
+  },
+  {
+    id: 'junior',
+    title: 'Junior Engineer',
+    min: 500,
+    blurb: 'People have started tagging you without apologising first. Good start.',
+  },
+  {
+    id: 'engineer',
+    title: 'Engineer',
+    min: 1800,
+    blurb: 'You stopped trusting PR titles and started reading the lines underneath.',
+  },
+  {
+    id: 'senior',
+    title: 'Senior Engineer',
+    min: 4000,
+    blurb: 'People tag you on the changes they are slightly nervous about.',
+  },
+  {
+    id: 'staff',
+    title: 'Staff Engineer',
+    min: 7500,
+    blurb: 'You leave two-sentence comments that save everyone a Friday rollback.',
+  },
+  {
+    id: 'principal',
+    title: 'Principal Engineer',
+    min: 12500,
+    blurb: 'You can spot a shared mutable reference from across the bus.',
+  },
+  {
+    id: 'reviewgod',
+    title: 'ReviewGod',
+    min: 20000,
+    blurb: 'Nothing gets through. Prod is quiet and your coffee is still hot.',
+  },
+];
+
+function isBugVerdict(v: Verdict): boolean {
+  return v === 'caught' || v === 'close' || v === 'wrong-line' || v === 'got-through';
+}
+
+export function isBugCaught(v: Verdict): boolean {
+  return v === 'caught' || v === 'close';
+}
+
+function isIncident(v: Verdict): boolean {
+  return v === 'got-through' || v === 'false-alarm';
+}
+
+/**
+ * Earliest review for each key, in the order reviews were recorded.
+ *
+ * The store only ever appends, so array order is the true history. `at` is wall-clock time and
+ * goes backwards when the device clock is changed; trusting it would let a retry made after
+ * setting the clock back replace the real first attempt (and earn its points).
+ */
+function earliestBy(reviews: readonly Review[], key: (r: Review) => string): Review[] {
+  const seen = new Set<string>();
+  return reviews.filter((r) => {
+    const k = key(r);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** What you knew going in: your first ever attempt at each case. Retries do not count. */
+export function firstAttempts(reviews: readonly Review[]): Review[] {
+  return earliestBy(reviews, (r) => r.caseId);
+}
+
+/**
+ * Shift reviews are deduplicated per day, not globally. Cases come back once the
+ * pool runs out, and a shift made of familiar cases is still a shift.
+ */
+function shiftAttempts(reviews: readonly Review[]): Review[] {
+  return earliestBy(
+    reviews.filter((r) => r.mode === 'shift'),
+    (r) => `${r.day}/${r.caseId}`,
+  );
+}
+
+/** Reviews that earn points and affect uptime: first attempts plus every shift, in recorded order. */
+export function countedReviews(reviews: readonly Review[]): Review[] {
+  const counted = new Set([...firstAttempts(reviews), ...shiftAttempts(reviews)]);
+  // delete() is true only the first time, so a review object listed twice counts once.
+  return reviews.filter((r) => counted.delete(r));
+}
+
+function uptimeOf(counted: readonly Review[]): number | null {
+  if (counted.length === 0) return null;
+  return counted.filter((r) => !isIncident(r.verdict)).length / counted.length;
+}
+
+function shiftPackTarget(poolSize: number): number {
+  return poolSize > 0 ? Math.min(DAILY_PACK_SIZE, poolSize) : DAILY_PACK_SIZE;
+}
+
+export function shiftReviewsByDay(reviews: readonly Review[]): Map<string, Review[]> {
+  const byDay = new Map<string, Review[]>();
+  for (const r of shiftAttempts(reviews)) {
+    let list = byDay.get(r.day);
+    if (!list) {
+      list = [];
+      byDay.set(r.day, list);
+    }
+    list.push(r);
+  }
+  return byDay;
+}
+
+/** Single source of truth for whether a day's shift reviews finish the shift. */
+export function isShiftFinished(
+  dayShiftReviews: readonly Review[],
+  poolSize: number = CASES.length,
+): boolean {
+  return dayShiftReviews.length >= shiftPackTarget(poolSize);
+}
+
+function computeStreaks(
+  byDay: Map<string, Review[]>,
+  today: string,
+  poolSize: number,
+): { streak: number; bestStreak: number } {
+  const finishedIndices: number[] = [];
+  const finishedSet = new Set<number>();
+
+  for (const [day, list] of byDay) {
+    if (!isShiftFinished(list, poolSize)) continue;
+    const idx = dayIndex(day);
+    if (!finishedSet.has(idx)) {
+      finishedSet.add(idx);
+      finishedIndices.push(idx);
+    }
+  }
+
+  if (finishedIndices.length === 0) {
+    return { streak: 0, bestStreak: 0 };
+  }
+
+  finishedIndices.sort((a, b) => a - b);
+
+  let bestStreak = 0;
+  let run = 0;
+  let prev = -Infinity;
+  for (const idx of finishedIndices) {
+    run = idx === prev + 1 ? run + 1 : 1;
+    if (run > bestStreak) bestStreak = run;
+    prev = idx;
+  }
+
+  const todayIdx = dayIndex(today);
+  // Not finishing today's shift yet does not break an active streak through yesterday.
+  let cursor = finishedSet.has(todayIdx)
+    ? todayIdx
+    : finishedSet.has(todayIdx - 1)
+      ? todayIdx - 1
+      : null;
+
+  let streak = 0;
+  while (cursor !== null && finishedSet.has(cursor)) {
+    streak += 1;
+    cursor -= 1;
+  }
+
+  return { streak, bestStreak };
+}
+
+export function stats(reviews: Review[], today: string, all: GameCase[] = CASES): Stats {
+  const first = firstAttempts(reviews);
+  const caseById = new Map<string, GameCase>(all.map((c) => [c.id, c]));
+
+  let caught = 0;
+  let bugsSeen = 0;
+  let gotThrough = 0;
+  let falseAlarms = 0;
+  const counted = countedReviews(reviews);
+  const totalPoints = counted.reduce((sum, r) => sum + r.points, 0);
+  const catCounts = new Map<Category, { seen: number; caught: number }>();
+
+  for (const r of first) {
+    if (r.verdict === 'got-through') gotThrough += 1;
+    if (r.verdict === 'false-alarm') falseAlarms += 1;
+    if (isBugVerdict(r.verdict)) {
+      bugsSeen += 1;
+      if (isBugCaught(r.verdict)) caught += 1;
+    }
+
+    const c = caseById.get(r.caseId);
+    if (c && c.category !== null) {
+      let entry = catCounts.get(c.category);
+      if (!entry) {
+        entry = { seen: 0, caught: 0 };
+        catCounts.set(c.category, entry);
+      }
+      entry.seen += 1;
+      if (isBugCaught(r.verdict)) entry.caught += 1;
+    }
+  }
+
+  const reviewed = first.length;
+  const uptime = uptimeOf(counted);
+  const catchRate = bugsSeen > 0 ? caught / bugsSeen : null;
+
+  const byDay = shiftReviewsByDay(reviews);
+  const { streak, bestStreak } = computeStreaks(byDay, today, all.length);
+
+  const byCategory = Array.from(catCounts.entries())
+    .map(([category, counts]) => ({ category, ...counts }))
+    .sort((a, b) =>
+      b.seen !== a.seen
+        ? b.seen - a.seen
+        : a.category < b.category
+          ? -1
+          : a.category > b.category
+            ? 1
+            : 0,
+    );
+
+  return {
+    reviewed,
+    caught,
+    gotThrough,
+    falseAlarms,
+    uptime,
+    catchRate,
+    totalPoints,
+    streak,
+    bestStreak,
+    byCategory,
+  };
+}
+
+export function uptimeStrip(
+  reviews: Review[],
+  today: string,
+  days: number,
+  all: GameCase[] = CASES,
+): DayStatus[] {
+  if (days <= 0) return [];
+  const byDay = shiftReviewsByDay(reviews);
+  const out: DayStatus[] = [];
+
+  for (let i = days - 1; i >= 0; i--) {
+    const day = addDays(today, -i);
+    const list = byDay.get(day) ?? [];
+    const total = list.length;
+    const good = list.filter((r) => isGood(r.verdict)).length;
+
+    let state: DayStatus['state'];
+    if (total === 0) {
+      state = 'none';
+    } else if (!isShiftFinished(list, all.length)) {
+      state = 'partial';
+    } else {
+      const incidents = list.filter((r) => isIncident(r.verdict)).length;
+      state = good === total ? 'ok' : incidents >= 2 ? 'down' : 'degraded';
+    }
+
+    out.push({ day, state, good, total });
+  }
+
+  return out;
+}
+
+export function rankFor(points: number): { rank: Rank; next: Rank | null; progress: number } {
+  const score = Math.max(0, points);
+  let idx = 0;
+  for (let i = RANKS.length - 1; i >= 0; i--) {
+    if (score >= RANKS[i].min) {
+      idx = i;
+      break;
+    }
+  }
+
+  const rank = RANKS[idx];
+  const next = idx + 1 < RANKS.length ? RANKS[idx + 1] : null;
+  if (!next) {
+    return { rank, next: null, progress: 1 };
+  }
+
+  const span = next.min - rank.min;
+  const progress = span > 0 ? Math.min(1, Math.max(0, (score - rank.min) / span)) : 1;
+  return { rank, next, progress };
+}
+
+function square(v: Verdict): string {
+  if (isGood(v)) return '🟩';
+  return isIncident(v) ? '🟥' : '🟨';
+}
+
+export function shareText(day: string, reviews: Review[]): string {
+  const shift = shiftReviewsByDay(reviews).get(day) ?? [];
+  const uptime = uptimeOf(countedReviews(reviews));
+  const score = `${shift.filter((r) => isGood(r.verdict)).length}/${shift.length}`;
+  return [
+    `Got Through #${shiftNumber(day)}`,
+    shift.map((r) => square(r.verdict)).join(''),
+    uptime === null ? score : `${score} · ${Math.round(uptime * 100)}% uptime`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

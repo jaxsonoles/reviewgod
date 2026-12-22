@@ -1,0 +1,96 @@
+import { NotFoundView } from '@/components/common/not-found-view';
+import { firstReview, shiftReview, useShift, type ReviewMode } from '@/components/game/progress';
+import { ReviewFlow } from '@/components/review/review-flow';
+import { Skeleton } from '@/components/ui/skeleton';
+import { CASES, getCase } from '@/lib/game/cases';
+import { dayKey } from '@/lib/game/daily';
+import { onCallState } from '@/lib/game/oncall';
+import type { Review } from '@/lib/game/stats';
+import { useGame } from '@/lib/game/store';
+import { useLocalSearchParams } from 'expo-router';
+import * as React from 'react';
+import { View } from 'react-native';
+
+export function generateStaticParams(): { id: string }[] {
+  return CASES.map((c) => ({ id: c.id }));
+}
+
+interface Resolved {
+  key: string;
+  mode: ReviewMode;
+  pos: number | null;
+  total: number;
+  run: string | null;
+  existing: Review | null;
+}
+
+export default function ReviewScreen() {
+  const params = useLocalSearchParams<{ id: string; mode?: string; pos?: string; retry?: string; run?: string }>();
+  const hydrated = useGame((s) => s.hydrated);
+  const reviews = useGame((s) => s.reviews);
+  const run = useGame((s) => s.onCall.run);
+  const shift = useShift();
+  const item = getCase(String(params.id ?? ''));
+  const retry = params.retry === '1';
+
+  // Decide the mode once per link. A shift link only stays a shift if the case is in today's shift;
+  // an on-call link only if it belongs to the current run. Anything else is practice.
+  const key = `${params.id}|${params.mode}|${retry}|${params.run ?? ''}`;
+  const [resolved, setResolved] = React.useState<Resolved | null>(null);
+
+  React.useEffect(() => {
+    if (!hydrated || !item || resolved?.key === key) return;
+    const idx = shift.entries.findIndex((e) => e.case.id === item.id);
+
+    if (params.mode === 'oncall' && run && params.run === run.id && !retry) {
+      const runReviews = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
+      const doneAt = runReviews.findIndex((r) => r.caseId === item.id);
+      const state = onCallState(run, reviews);
+      if (doneAt >= 0 || state.nextId === item.id) {
+        const pos = doneAt >= 0 ? doneAt + 1 : state.handled + 1;
+        setResolved({ key, mode: 'oncall', pos, total: 0, run: run.id, existing: doneAt >= 0 ? runReviews[doneAt] : null });
+        return;
+      }
+    }
+
+    if (params.mode === 'shift' && idx >= 0 && !retry) {
+      setResolved({ key, mode: 'shift', pos: idx + 1, total: shift.total, run: null, existing: shiftReview(reviews, item.id, dayKey()) });
+      return;
+    }
+
+    setResolved({ key, mode: 'practice', pos: null, total: 0, run: null, existing: retry ? null : firstReview(reviews, item.id) });
+  }, [hydrated, item, reviews, resolved, params.mode, params.run, retry, key, shift, run]);
+
+  if (!item) {
+    return (
+      <NotFoundView
+        title="No pull request here"
+        body="We could not find that pull request. It may have been removed in a content update."
+      />
+    );
+  }
+
+  if (!resolved || resolved.key !== key) {
+    return (
+      <View className="bg-background flex-1 gap-4 p-6" accessibilityLabel="Loading" aria-busy>
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-6 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="mt-6 h-64 w-full" />
+      </View>
+    );
+  }
+
+  return (
+    <ReviewFlow
+      key={key}
+      item={item}
+      mode={resolved.mode}
+      pos={resolved.pos}
+      total={resolved.total}
+      run={resolved.run}
+      retry={retry}
+      existing={resolved.existing}
+    />
+  );
+}

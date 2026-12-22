@@ -1,0 +1,21 @@
+{
+ "id": "django-m2m-deconstruct-to",
+ "kind": "clean",
+ "repo": "django/django",
+ "original": "1e2e1be02bdf0fe4add0d0279dbca1d74ae28ad7",
+ "show": [
+  "django/db/models/fields/related.py"
+ ],
+ "prompt": "Django writes migrations by comparing each field's deconstruct() output with the last migration; any difference means a new migration. A related field's target is a model class or a string like 'accounts.User'. This change makes ManyToManyField report that 'to' target with the model name in lowercase. A string target can also be a bare model name, or 'self' for a field that points at its own model.",
+ "hint": "The code splits a model reference on '.' and unpacks two parts. What shapes can that string take?",
+ "difficulty": 2,
+ "happened": "Ticket #33515: a ManyToManyField to a custom user model, set through a lowercased swappable setting, made makemigrations write the same AlterField migration again and again. The commit message calls it a regression from commit 4328970 and refers to ticket #23916. The fix (PR #15433, merged 16 February 2022) is still on the main branch today.",
+ "why": "Django treats model names as case-insensitive, so 'accounts.User' and 'accounts.user' are the same model. If deconstruct() reports one spelling and the migration holds the other, the autodetector sees a change that is not there. ForeignObject.deconstruct(), used by ForeignKey, already lowercases 'to' with this same code, so both now agree. The split is safe: a reference is 'app_label.ModelName' with exactly one dot, because app labels must be Python identifiers, or a bare name such as 'self'. Only the model name is lowercased, matching _meta.label_lower.",
+ "lesson": "Unpacking a split string looks fragile. Before blocking, find out what format the string is guaranteed to have, and whether similar code nearby already does the same.",
+ "links": [
+  {
+   "label": "Django ticket #33515",
+   "url": "https://code.djangoproject.com/ticket/33515"
+  }
+ ]
+}

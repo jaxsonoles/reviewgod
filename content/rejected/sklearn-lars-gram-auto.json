@@ -1,0 +1,35 @@
+{
+ "rejected": "Second real bug in the same shown diff. In LARS.fit (lines 403-410 of scikits/learn/linear_model/least_angle.py), replacing `elif precompute == True or (precompute == 'auto' and X.shape[0] > X.shape[1]):` with `elif precompute == 'auto':` drops `precompute == True` completely, even though `precompute : True | False | 'auto' | array-like` is a documented option on LARS. Passing `LARS(precompute=True)` now falls into `else: Gram = None` and silently skips precomputing the Gram matrix. Because that deleted branch is visually prominent in the 14-line diff, a careful player can rightly block on it instead of the `Gram == 'auto'` branch in `lars_path`, making the single-bug diagnosis unfair.",
+ "id": "sklearn-lars-gram-auto",
+ "kind": "bug",
+ "repo": "scikit-learn/scikit-learn",
+ "original": "83cf11c398d13cb19921a3f4442b0169927fdf74",
+ "fix": "e5d19f8b35cfb7f1c0150d3e868a4221963bb9d2",
+ "outcome": "hotfix",
+ "show": ["scikits/learn/linear_model/least_angle.py"],
+ "prompt": "lars_path fits a LARS or Lasso model step by step. It can use a precomputed Gram matrix (X transposed times X), which speeds things up when X has more rows (samples) than columns (features). Gram=None means 'do not use one'. This refactor lets callers pass Gram='auto' so lars_path decides itself, and LARS.fit now forwards 'auto' instead of deciding.",
+ "hint": "Take a wide X, with fewer rows than columns, and Gram='auto'. Which branch of the if/elif/else runs, and what is Gram after it?",
+ "category": "wrong-condition",
+ "difficulty": 2,
+ "answer": [{"path": "scikits/learn/linear_model/least_angle.py", "side": "new", "line": 101, "code": "elif Gram == 'auto' and X.shape[0] > X.shape[1]:"}],
+ "near": [
+  {"path": "scikits/learn/linear_model/least_angle.py", "side": "new", "line": 105, "code": "Gram = Gram.copy()"},
+  {"path": "scikits/learn/linear_model/least_angle.py", "side": "new", "line": 103, "code": "else:"},
+  {"path": "scikits/learn/linear_model/least_angle.py", "side": "new", "line": 102, "code": "Gram = np.dot(X.T, X)"},
+  {"path": "scikits/learn/linear_model/least_angle.py", "side": "new", "line": 408, "code": "Gram = 'auto'"}
+ ],
+ "diagnosis": {
+  "question": "What happens when Gram='auto' and X has fewer rows than columns?",
+  "options": [
+   "The Gram matrix is computed anyway, so the fit is slower",
+   "The string 'auto' is treated as if it were the Gram matrix",
+   "The Gram matrix is skipped and the fit is less accurate"
+  ],
+  "correct": 1
+ },
+ "happened": "Five hours after the refactor, a commit titled \"BUG: Fix bug introduced in 83cf11c\" split the check: when Gram is 'auto' it is first set to None, and it only becomes X'X when there are more samples than features.",
+ "why": "The elif joins two questions: 'is it auto?' and 'is X tall?'. When X is wide the whole condition is False, so 'auto' falls through to the else branch meant for real matrices. There it is either copied with .copy(), which strings do not have, or kept as is, and the code further down then indexes into Gram as if it were a matrix. The 'auto' case needs its own branch that also handles the 'no' answer.",
+ "quote": "BUG: Fix bug introduced in 83cf11c",
+ "lesson": "When a special value like 'auto' shares an elif with another test, ask where it goes if the other test fails. Each special value should be fully handled in its own branch.",
+ "links": []
+}

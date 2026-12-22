@@ -1,0 +1,37 @@
+{
+ "rejected": "The bug is not in the shown diff. At the original commit, _import_module_using_spec passed module_location equal to module_path for namespace directories, so [location, path] searched the same folder as before and the result was filtered by spec_matches_module_path (checked with PathFinder: cow.moo resolves to moo.py with and without the change). The ImportError only appeared after a later refactor passed parent_module_path.parent as the location and added namespace handling. A player cannot reach the diagnosis from this diff.",
+ "id": "pytest-importlib-find-spec",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "9a444d113658be6ccb8dc9f57ed118a1ef17c94c",
+ "fix": "28e1e25a6782513db8a2963bd5ed5a9d66682f86",
+ "outcome": "hotfix",
+ "show": ["src/_pytest/assertion/rewrite.py", "src/_pytest/pathlib.py"],
+ "prompt": "In --import-mode=importlib, pytest imports test files using sys.meta_path importers without editing sys.path. Each meta_importer.find_spec(fullname, path) takes a module name and a list of search directories. To make pytest's AssertionRewritingHook find test files in this mode, this change passes module_path alongside module_location and adds a file-path fallback in rewrite.py.",
+ "hint": "Look at which importers receive the new second entry in path, and what Python's standard PathFinder expects each entry in path to be.",
+ "category": "api-contract",
+ "difficulty": 3,
+ "answer": [
+  {"path": "src/_pytest/pathlib.py", "side": "new", "line": 625, "code": "module_name, [str(module_location), str(module_path)]"},
+  {"path": "src/_pytest/pathlib.py", "side": "new", "line": 624, "code": "spec = meta_importer.find_spec("}
+ ],
+ "near": [
+  {"path": "src/_pytest/pathlib.py", "side": "new", "line": 623, "code": "for meta_importer in sys.meta_path:"},
+  {"path": "src/_pytest/assertion/rewrite.py", "side": "new", "line": 109, "code": "for _path_str in path:"},
+  {"path": "src/_pytest/assertion/rewrite.py", "side": "new", "line": 110, "code": "spec = importlib.util.spec_from_file_location(name, _path_str)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a directory and a Python file share the same name (like /cow/moo/moo.py)?",
+  "options": [
+   "spec_from_file_location imports every file in sys.path and rewrites standard library modules",
+   "AssertionRewritingHook returns None before checking path because spec.origin is already set",
+   "PathFinder treats module_path as a search directory and loads the wrong module, crashing with ImportError"
+  ],
+  "correct": 2
+ },
+ "happened": "After 104 days, users hit an ImportError crash under --import-mode=importlib whenever a directory contained a module with the same name (such as /cow/moo/moo.py alongside test_moo.py). Pytest fixed _import_module_using_spec to pass module_path only to its own assertion rewrite hook.",
+ "why": "Standard sys.meta_path importers like PathFinder expect find_spec's second argument to be package search directories, not a direct file or target path. Passing [str(module_location), str(module_path)] to every importer made PathFinder search inside /cow/moo when resolving cow.moo and load moo.py instead of a namespace.",
+ "quote": "In short: `PathFinder.find_spec` received the argument `/cow/moo` but loaded `/cow/moo/moo.py` instead.",
+ "lesson": "Do not smuggle custom arguments into a standard protocol loop; restrict non-standard inputs to the specific hook that expects them.",
+ "links": [{"label": "pytest PR #13053", "url": "https://github.com/pytest-dev/pytest/pull/13053"}]
+}

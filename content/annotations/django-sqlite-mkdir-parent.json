@@ -1,0 +1,38 @@
+{
+ "id": "django-sqlite-mkdir-parent",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "2f7f30c320b6517d31fb8852db1875ad3a6a774f",
+ "fix": "53155300b4967a7adff142b73b32add8ade44563",
+ "outcome": "hotfix",
+ "show": ["django/db/backends/sqlite3/base.py"],
+ "prompt": "Django's SQLite backend opens the database named in the NAME setting, passed here as conn_params[\"database\"]. It always connects with uri=True, so NAME can be a plain path like db/app.sqlite3 or a SQLite URI like file:/srv/app.db?mode=ro. This change makes sure the folders holding the database file exist, creating missing parents before connecting. In-memory databases are skipped.",
+ "hint": "NAME comes in more than one shape. For each shape, what does Path(NAME).parent turn out to be?",
+ "category": "wrong-condition",
+ "difficulty": 2,
+ "answer": [
+  {"path": "django/db/backends/sqlite3/base.py", "side": "new", "line": 206, "code": "if not self.is_in_memory_db():"},
+  {"path": "django/db/backends/sqlite3/base.py", "side": "new", "line": 208, "code": "Path(conn_params[\"database\"]).parent.mkdir(exist_ok=True, parents=True)"}
+ ],
+ "near": [
+  {"path": "django/db/backends/sqlite3/base.py", "side": "new", "line": 207, "code": "try:"},
+  {"path": "django/db/backends/sqlite3/base.py", "side": "new", "line": 210, "code": "raise InterfaceError(f\"Error creating path to SQLite database: {e}.\")"}
+ ],
+ "diagnosis": {
+  "question": "What happens with NAME = \"file:/srv/data/app.sqlite3?mode=ro\"?",
+  "options": [
+   "SQLite opens the file read-write and ignores mode=ro",
+   "Django creates /srv/data, and crashes if it already exists",
+   "Django creates a folder tree named file: in the current folder"
+  ],
+  "correct": 2
+ },
+ "happened": "A ticket reported that for a NAME starting with file:, the backend created a file: folder tree in the current working directory. If that directory was read-only, connecting failed with InterfaceError: Error creating path to SQLite database: [Errno 13] Permission denied: 'file:'. Only the main branch was affected. The fix skips folder creation when NAME is a string that starts with file:.",
+ "why": "Because Django connects with uri=True, a NAME that starts with file: is a URI, not a path. The new guard only excludes in-memory databases. Path(\"file:/srv/data/app.sqlite3?mode=ro\").parent is file:/srv/data, which is a relative path, so mkdir builds folders named file:, srv and data under the current directory. Where that directory is read-only, mkdir fails and takes the connection down with it, even though the database exists.",
+ "quote": "Prevented the SQLite backend from creating directories for URI database names.",
+ "lesson": "When a setting accepts several formats, check how it is used downstream before treating it as one of them. Here uri=True meant NAME was not always a path.",
+ "links": [
+  {"label": "Django ticket #37521", "url": "https://code.djangoproject.com/ticket/37521"},
+  {"label": "Django ticket #36496", "url": "https://code.djangoproject.com/ticket/36496"}
+ ]
+}

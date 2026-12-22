@@ -1,0 +1,21 @@
+{
+ "id": "sklearn-multioutput-available-if",
+ "kind": "clean",
+ "repo": "scikit-learn/scikit-learn",
+ "original": "faf9b1ffe62cbfd83a60731c59addd09c69c3501",
+ "show": [
+  "sklearn/multioutput.py"
+ ],
+ "prompt": "MultiOutputRegressor fits one copy of a base estimator per target. Before fit it has only self.estimator; after fit the copies live in self.estimators_. available_if(check) hides a method such as partial_fit unless check(self) returns True. This change checks estimators_ once they exist, else estimator. partial_fit can be the first call: if estimators_ is missing, it creates the copies.",
+ "hint": "Run the old and new check on an unfitted model whose estimator lacks the method. What does each return or raise?",
+ "difficulty": 3,
+ "happened": "Merged on 5 May 2023 for scikit-learn 1.3 (PR #26333). The changelog says getattr on partial_fit of MultiOutputRegressor and MultiOutputClassifier now correctly raises an AttributeError before fit. The new check is still on the main branch today.",
+ "why": "The new version asks the questions in the right order. Once estimators_ exists, those copies are what partial_fit will call, so they decide. Before that there is no estimators_, and a first partial_fit would clone self.estimator, so asking self.estimator is the right test. The old one-liner reached self.estimators_ on an unfitted model whenever the base estimator lacked the method, so it raised an AttributeError about estimators_ rather than reporting that partial_fit is missing. The separate return True and return False always give a plain bool.",
+ "lesson": "When a check looks at a template before fit and at the fitted copies after, the order of the tests matters. Run both states through it before blocking.",
+ "links": [
+  {
+   "label": "scikit-learn PR #26333",
+   "url": "https://github.com/scikit-learn/scikit-learn/pull/26333"
+  }
+ ]
+}

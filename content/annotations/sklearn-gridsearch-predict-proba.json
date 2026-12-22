@@ -1,0 +1,51 @@
+{
+ "id": "sklearn-gridsearch-predict-proba",
+ "kind": "bug",
+ "repo": "scikit-learn/scikit-learn",
+ "original": "68e6544f5cc77c8f91aba6c1817e3bb3d4e0f703",
+ "fix": "fd79a672ad6aab41fad0c17c62981b1e7f7e77d1",
+ "outcome": "hotfix",
+ "show": [
+  "sklearn/grid_search.py"
+ ],
+ "prompt": "GridSearchCV tries many settings for a model and keeps the best one as best_estimator. After fitting, it copies the best model's methods onto itself, so search.predict(X) works like best_estimator.predict(X). predict returns class labels; predict_proba returns the probability of each class. This change also exposes predict_proba on the search object.",
+ "hint": "After fit, call search.predict(X) on a classifier that has both methods. Which function actually runs?",
+ "category": "api-contract",
+ "difficulty": 1,
+ "answer": [
+  {
+   "path": "sklearn/grid_search.py",
+   "side": "new",
+   "line": 328,
+   "code": "self.predict = best_estimator.predict_proba"
+  }
+ ],
+ "near": [
+  {
+   "path": "sklearn/grid_search.py",
+   "side": "new",
+   "line": 327,
+   "code": "if hasattr(best_estimator, 'predict_proba'):"
+  },
+  {
+   "path": "sklearn/grid_search.py",
+   "side": "new",
+   "line": 326,
+   "code": "self.predict = best_estimator.predict"
+  }
+ ],
+ "diagnosis": {
+  "question": "What does search.predict(X) return after this change?",
+  "options": [
+   "Labels from the first setting tried, not from the best one",
+   "An AttributeError, because predict is no longer defined",
+   "Class probabilities instead of class labels, for most classifiers"
+  ],
+  "correct": 2
+ },
+ "happened": "About an hour and a half after the change landed, a commit titled \"FIX bug introduced in 68e6544\" changed the new line to assign self.predict_proba instead of self.predict.",
+ "why": "The new block has the same shape as the predict block above it, and it still assigns to self.predict. Any model with predict_proba gets its predict overwritten by predict_proba, so predict returns a table of probabilities instead of labels, and search.predict_proba never gets set at all.",
+ "quote": "FIX bug introduced in 68e6544",
+ "lesson": "When you copy a block and edit it, read both sides of every assignment. Copy-paste bugs hide in the part you thought you already checked.",
+ "links": []
+}

@@ -1,0 +1,39 @@
+{
+ "id": "pandas-to-sql-multivalues",
+ "kind": "bug",
+ "repo": "pandas-dev/pandas",
+ "original": "7c7bd569ce8e0f117c618d068e3d2798134dbc73",
+ "fix": "c460710f32193c65e33d366921f9eaf919bc8da4",
+ "outcome": "revert",
+ "show": ["pandas/io/sql.py"],
+ "prompt": "SQLTable writes a pandas DataFrame to a database table using SQLAlchemy. Previously _execute_insert passed the INSERT statement and the row list separately so the driver ran executemany. When a database dialect reports supports_multivalues_insert, this change embeds all rows of a chunk directly into one multi-row INSERT statement.",
+ "hint": "Compare how many rows go into a single SQL statement before and after this change. Is there anything that could limit that number?",
+ "category": "edge-case",
+ "difficulty": 3,
+ "answer": [
+  {"path": "pandas/io/sql.py", "side": "new", "line": 595, "code": "if dialect and getattr(dialect, 'supports_multivalues_insert', False):"},
+  {"path": "pandas/io/sql.py", "side": "new", "line": 596, "code": "return self.table.insert(data),"}
+ ],
+ "near": [
+  {"path": "pandas/io/sql.py", "side": "new", "line": 638, "code": "conn.execute(*self.insert_statement(data, conn))"},
+  {"path": "pandas/io/sql.py", "side": "new", "line": 648, "code": "if chunksize is None:"},
+  {"path": "pandas/io/sql.py", "side": "new", "line": 649, "code": "chunksize = nrows"}
+ ],
+ "diagnosis": {
+  "question": "What fails when writing a DataFrame of a few thousand rows to SQLite?",
+  "options": [
+   "Returning a 1-tuple from insert_statement passes a tuple as the SQL string and raises TypeError",
+   "Packing all rows into one INSERT exceeds the database bind-variable limit and raises OperationalError",
+   "Replacing NaN with None mutates the original DataFrame in place before insertion"
+  ],
+  "correct": 1
+ },
+ "happened": "After pandas 0.23.0 shipped, a user writing 20,000 rows to SQLite with chunksize=1000 got \"OperationalError: too many SQL variables\", which had worked in 0.22. Others reported trouble with MSSQL and slower inserts. Ninety-one days after merge, pandas reverted the change as a regression.",
+ "why": "A multi-row INSERT turns every cell of the chunk into its own bind parameter. With chunksize=None the whole DataFrame is one chunk, and even chunksize=1000 with two columns needs 2,000 parameters. SQLite allows 999 by default, so the statement fails where the old executemany, which sends one row at a time, worked.",
+ "quote": "Revert \"enable multivalues insert (#19664)\" (#21355)",
+ "lesson": "Before batching unbounded data into a single request or SQL query, check the target system's maximum payload or parameter limits.",
+ "links": [
+  {"label": "pandas issue #21103", "url": "https://github.com/pandas-dev/pandas/issues/21103"},
+  {"label": "pandas PR #21355", "url": "https://github.com/pandas-dev/pandas/pull/21355"}
+ ]
+}

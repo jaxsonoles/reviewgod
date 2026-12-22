@@ -1,0 +1,39 @@
+{
+ "id": "airflow-clean-perms-none",
+ "kind": "bug",
+ "repo": "apache/airflow",
+ "original": "65600048b5b8f235d40a08080e5c7b1721d1d7d6",
+ "fix": "b35972fc9c727065097f0654a40a0fe39890b204",
+ "outcome": "revert",
+ "show": ["airflow/www/security.py"],
+ "prompt": "Apache Airflow's web security manager deletes broken permission rows from its database using SQLAlchemy. In SQLAlchemy, model attributes such as PermissionView.permission stand for table columns, and the expressions you pass to .filter() become the SQL WHERE clause. This change updates two None checks inside clean_perms() that a linter flagged.",
+ "hint": "What kind of value does each argument to or_() hold, before and after the change?",
+ "category": "none-handling",
+ "difficulty": 2,
+ "answer": [
+  {"path": "airflow/www/security.py", "side": "new", "line": 343, "code": "sqla_models.PermissionView.permission is None,  # noqa pylint: disable=singleton-comparison"},
+  {"path": "airflow/www/security.py", "side": "new", "line": 344, "code": "sqla_models.PermissionView.view_menu is None,  # noqa pylint: disable=singleton-comparison"}
+ ],
+ "near": [
+  {"path": "airflow/www/security.py", "side": "old", "line": 343, "code": "sqla_models.PermissionView.permission == None,  # noqa pylint: disable=singleton-comparison"},
+  {"path": "airflow/www/security.py", "side": "old", "line": 344, "code": "sqla_models.PermissionView.view_menu == None,  # noqa pylint: disable=singleton-comparison"},
+  {"path": "airflow/www/security.py", "side": "new", "line": 342, "code": ".filter(or_("}
+ ],
+ "diagnosis": {
+  "question": "What does .filter(or_(...)) receive after this change?",
+  "options": [
+   "Two SQL IS NULL expressions, the same as before but without a linter warning",
+   "Two plain Python False values, so the query becomes WHERE false and matches no rows",
+   "A TypeError at query construction time because column objects cannot be compared with is"
+  ],
+  "correct": 1
+ },
+ "happened": "A reviewer asked on the pull request whether this was right, since SQLAlchemy builds a query from these comparisons, but the change merged at almost the same moment. About two weeks later a maintainer showed that 'is None' gives a plain bool and reverted it because 'this breaks the query'.",
+ "why": "Python lets a class override == with __eq__, and SQLAlchemy columns use that to return an IS NULL expression. 'is' cannot be overridden: it asks whether the column object itself is None, which is always False. So or_() receives False, False and SQLAlchemy renders WHERE false. The query finds no rows and broken permissions are never deleted. The pylint disable comment on those lines was there for this reason.",
+ "quote": "Revert \"[AIRFLOW-5490] Fix incorrect None comparison (#6109)\" (#6222)",
+ "lesson": "In query libraries like SQLAlchemy, == None builds SQL while 'is None' is a plain Python check. Read a noqa comment before removing what it protects.",
+ "links": [
+  {"label": "Airflow PR #6109", "url": "https://github.com/apache/airflow/pull/6109"},
+  {"label": "Airflow PR #6222", "url": "https://github.com/apache/airflow/pull/6222"}
+ ]
+}

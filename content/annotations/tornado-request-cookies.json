@@ -1,0 +1,38 @@
+{
+ "id": "tornado-request-cookies",
+ "kind": "bug",
+ "repo": "tornadoweb/tornado",
+ "original": "4a4d87173b07fc5415e278c2afed0caa4a1c0d36",
+ "fix": "756fadac7cd3bb669cc2552a1ef165f2719ba804",
+ "outcome": "hotfix",
+ "show": ["tornado/httpserver.py", "tornado/web.py"],
+ "prompt": "In Tornado, an HTTPRequest holds the parsed data of one incoming request, and a RequestHandler is the class a web app writes to answer it. Cookies are parsed from the Cookie header with Python's Cookie.SimpleCookie the first time they are read. This change moves the cookies property from RequestHandler to HTTPRequest and makes RequestHandler read self.request.cookies instead.",
+ "hint": "Line up the old cookies code with the new. What can callers get back, or fail to find, that they could not before?",
+ "category": "none-handling",
+ "difficulty": 1,
+ "answer": [
+  {"path": "tornado/httpserver.py", "side": "new", "line": 523, "code": "self._cookies = None"},
+  {"path": "tornado/web.py", "side": "old", "line": 320, "code": "def cookies(self):"}
+ ],
+ "near": [
+  {"path": "tornado/httpserver.py", "side": "new", "line": 522, "code": "except Exception:"},
+  {"path": "tornado/httpserver.py", "side": "new", "line": 524, "code": "return self._cookies"},
+  {"path": "tornado/web.py", "side": "new", "line": 321, "code": "if name in self.request.cookies:"},
+  {"path": "tornado/web.py", "side": "new", "line": 367, "code": "for name in self.request.cookies.iterkeys():"},
+  {"path": "tornado/web.py", "side": "old", "line": 319, "code": "@property"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a request carries a malformed Cookie header?",
+  "options": [
+   "Calling get_cookie() or clear_all_cookies() crashes because self.request.cookies is None",
+   "Every request after the bad one fails to parse cookies because the cache is shared",
+   "The Cookie header is re-parsed on every access, slowing down handlers"
+  ],
+  "correct": 0
+ },
+ "happened": "Ten days later Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months after the change, a fix commit noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). It set the cookies to an empty dict instead of None.",
+ "why": "When self._cookies.load() raises, the new code sets self._cookies to None. The attribute now exists, so later reads return None without trying again. get_cookie() then runs 'name in None' and clear_all_cookies() calls None.iterkeys(), and both raise. Separately, deleting RequestHandler.cookies broke any handler that still read self.cookies, which is why the property came back.",
+ "quote": "The bug results in a 'NoneType is not iterable' error when calling RequestHandler.get_cookie() after a cookie parsing exception.",
+ "lesson": "When a property promises a mapping, return an empty one on error, not None. And before moving a public attribute, keep the old name working for code that already uses it.",
+ "links": []
+}

@@ -1,0 +1,35 @@
+{
+ "id": "django-wordwrap-textwrap",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "55d89e25f4115c5674cdd9b9bcba2bb2bb6d820b",
+ "fix": "1e9db35836d42a3c72f3d1015c2f302eb6fee046",
+ "outcome": "hotfix",
+ "show": ["django/utils/text.py"],
+ "prompt": "wrap() backs the wordwrap template filter. It breaks long lines at spaces but must keep the text's own line breaks. The hand-written loop could be made to run for a very long time on crafted input, a denial-of-service report. This change hands each line to Python's textwrap.TextWrapper instead. TextWrapper.wrap(s) returns a list of output lines and drops whitespace at line ends.",
+ "hint": "Feed it two paragraphs with a blank line between them. Follow that blank line through the loop.",
+ "category": "edge-case",
+ "difficulty": 2,
+ "answer": [
+  {"path": "django/utils/text.py", "side": "new", "line": 60, "code": "result.extend(wrapper.wrap(line))"},
+  {"path": "django/utils/text.py", "side": "new", "line": 59, "code": "for line in text.splitlines(True):"}
+ ],
+ "near": [
+  {"path": "django/utils/text.py", "side": "new", "line": 61, "code": "return \"\\n\".join(result)"},
+  {"path": "django/utils/text.py", "side": "new", "line": 53, "code": "wrapper = textwrap.TextWrapper("}
+ ],
+ "diagnosis": {
+  "question": "What does wrap() do to \"First line\\n\\nSecond line\" now?",
+  "options": [
+   "It adds a second blank line after each of the two paragraphs",
+   "It drops the blank line, so the two paragraphs run together",
+   "It joins the whole text into one line and wraps that instead"
+  ],
+  "correct": 1
+ },
+ "happened": "This was the security fix for CVE-2025-26699, released in Django 5.1.7, 5.0.13 and 4.2.20. A few weeks later a ticket reported that wrap() and the wordwrap filter no longer kept empty lines between paragraphs. The fix keeps lines that are empty or only whitespace, tells TextWrapper not to replace whitespace, and keeps a trailing newline.",
+ "why": "TextWrapper is made for reflowing prose, not for keeping layout. By default it turns a newline inside the string into a space, drops whitespace at line ends, and drops a line that is only whitespace. So an empty line \"\\n\" comes back as [], and nothing is added to result for it. When the pieces are joined with \"\\n\", the blank line is gone, and so is the text's final newline. The old loop copied such lines through untouched.",
+ "quote": "ensure that empty lines and lines with whitespace only are kept instead of being dropped",
+ "lesson": "When you swap hand-written code for a library call, read the library's defaults. They encode its idea of normal input, which may not match yours.",
+ "links": [{"label": "Django ticket #36341", "url": "https://code.djangoproject.com/ticket/36341"}]
+}

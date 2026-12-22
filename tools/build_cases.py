@@ -1,0 +1,234 @@
+"""Turn hand-checked annotations into the case bundle the app ships.
+
+People (or models) only write the explanations and point at line numbers. All
+code, dates, messages and links are fetched here from the real commits, and a
+case is rejected if anything it claims does not match them.
+
+    python tools/build_cases.py                 # build everything
+    python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
+    python tools/build_cases.py --check a.json  # validate some annotations
+    python tools/build_cases.py --show a.json   # print the diff with line numbers
+    python tools/build_cases.py --blind a.json  # what the player sees, with no answer
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import gh
+from mine import REPOS, is_source
+
+ROOT = Path(__file__).parent.parent
+ANNOTATIONS = ROOT / "content" / "annotations"
+CATEGORIES = {"none-handling", "edge-case", "wrong-condition", "type-mismatch", "state-mutation",
+              "error-handling", "api-contract", "concurrency", "performance", "encoding-parsing"}
+CONTEXT = 12
+LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220}
+
+
+class Bad(Exception):
+    pass
+
+
+def need(ok: bool, why: str) -> None:
+    if not ok:
+        raise Bad(why)
+
+
+def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
+    try:
+        old, new = gh.raw(repo, old_sha, path), gh.raw(repo, new_sha, path)
+    except gh.NotFound as err:
+        raise Bad(f"{path} must exist before and after the change") from err
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b = Path(tmp, "a.py"), Path(tmp, "b.py")
+        a.write_text(old, encoding="utf-8", newline="\n")
+        b.write_text(new, encoding="utf-8", newline="\n")
+        Path(tmp, ".gitattributes").write_text("*.py diff=python\n")
+        out = subprocess.run(
+            ["git", "-c", "core.autocrlf=false", "diff", "--no-index", "--no-color", "--no-ext-diff",
+             f"-U{CONTEXT}", str(a), str(b)], capture_output=True, cwd=tmp).stdout.decode("utf-8")
+    hunks, o, n = [], 0, 0
+    for raw in out.split("\n"):
+        m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)", raw)
+        if m:
+            o, n = int(m[1]), int(m[2])
+            hunks.append({"scope": m[3].strip(), "lines": []})
+        elif hunks and raw[:1] in ("+", "-", " "):
+            text = raw[1:].rstrip("\r").expandtabs(4)
+            if raw[0] == "+":
+                hunks[-1]["lines"].append({"t": "add", "o": None, "n": n, "s": text}); n += 1
+            elif raw[0] == "-":
+                hunks[-1]["lines"].append({"t": "del", "o": o, "n": None, "s": text}); o += 1
+            else:
+                hunks[-1]["lines"].append({"t": "ctx", "o": o, "n": n, "s": text}); o += 1; n += 1
+    need(bool(hunks), f"{path} is unchanged between {old_sha[:8]} and {new_sha[:8]}")
+    lines = [l for h in hunks for l in h["lines"]]
+    return {"path": path, "add": sum(l["t"] == "add" for l in lines),
+            "del": sum(l["t"] == "del" for l in lines), "hunks": hunks}
+
+
+def ref(repo: str, c: dict) -> dict:
+    return {"sha": c["sha"], "url": f"https://github.com/{repo}/commit/{c['sha']}",
+            "date": c["commit"]["committer"]["date"], "subject": c["commit"]["message"].split("\n")[0]}
+
+
+def find(files: list[dict], a: dict) -> dict:
+    need(a.get("side") in ("new", "old"), f"side must be new or old: {a}")
+    key = "n" if a["side"] == "new" else "o"
+    for f in files:
+        for h in f["hunks"]:
+            for l in h["lines"]:
+                if f["path"] == a["path"] and l[key] == a["line"]:
+                    need(a["side"] == "new" or l["t"] == "del", f"use side new for unchanged line {a['line']}")
+                    need(l["s"].strip() == a["code"].expandtabs(4).strip(),
+                         f"{a['path']}:{a['line']} is {l['s'].strip()!r}, annotation says {a['code'].strip()!r}")
+                    return l
+    raise Bad(f"{a['path']}:{a['line']} ({a['side']}) is not visible in the diff")
+
+
+def pull(repo: str, c: dict) -> dict | None:
+    try:
+        prs = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if p.get("merged_at")]
+    except gh.NotFound:
+        return None
+    prs = [p for p in prs if p["base"]["repo"]["full_name"].lower() == repo.lower()]
+    return {"number": prs[0]["number"], "url": prs[0]["html_url"], "base": prs[0]["base"]["ref"]} if prs else None
+
+
+def build(a: dict) -> dict:
+    repo = a["repo"]
+    need(repo in REPOS, f"{repo} is not on the permissive licence list")
+    need(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
+    for field, limit in LIMITS.items():
+        need(bool(a.get(field, "").strip()), f"{field} is missing")
+        need(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
+    need(a.get("difficulty") in (1, 2, 3), "difficulty must be 1, 2 or 3")
+    orig = gh.commit(repo, a["original"])
+    need(len(orig["parents"]) == 1, "original must have one parent")
+    parent = orig["parents"][0]["sha"]
+    src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
+    need(set(a["show"]) <= set(src), f"show must be a subset of {src}")
+    files = [diff_file(repo, parent, orig["sha"], p) for p in a["show"]]
+    # Say so when real source files are left out, so the player is not misled.
+    hidden = len(orig["files"]) - len(files)
+    left_out = sorted(set(src) - set(a["show"]))
+    if left_out:
+        print(f"  note {a['id']}: source files not shown: {left_out}")
+    subject = orig["commit"]["message"].split("\n")[0]
+    case = {
+        "id": a["id"], "kind": a["kind"], "repo": repo, "license": REPOS[repo],
+        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject), "pr": pull(repo, orig), "original": ref(repo, orig),
+        "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
+        "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
+        "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
+        "links": a.get("links", []),
+    }
+    for link in case["links"]:
+        need(link["url"].startswith("https://"), f"bad link {link}")
+    start = dt.datetime.fromisoformat(orig["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    if a["kind"] == "clean":
+        need(not a.get("answer"), "clean cases have no answer line")
+        head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        for f in files:
+            now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
+            for h in f["hunks"]:
+                for l in h["lines"]:
+                    need(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
+        years = (dt.datetime.now(dt.timezone.utc) - start).days / 365.25
+        need(years >= 2, "clean cases must have survived two years")
+        case["outcome"] = {"type": "held", "checked": dt.date.today().isoformat(), "headSha": head,
+                           "yearsLive": round(years, 1)}
+        return case
+    need(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
+    need(1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines")
+    for key in ("answer", "near"):
+        for x in a.get(key, []):
+            find(files, x)
+            case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+    d = a["diagnosis"]
+    need(len(d["options"]) == 3 and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
+    need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
+    lengths = [len(x) for x in d["options"]]
+    need(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1], "correct option is much longer than the others, which gives it away")
+    case["diagnosis"] = d
+    fix = gh.commit(repo, a["fix"])
+    msg = re.sub(r"\s+", " ", fix["commit"]["message"])
+    need(len(a["quote"]) >= 15 and re.sub(r"\s+", " ", a["quote"]).strip() in msg, "quote is not in the fix commit message")
+    fix_parent = fix["parents"][0]["sha"]
+    fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
+    shown = [p for p in fix_src if p in a["show"]] or fix_src
+    need(bool(shown), "fix touches no source file")
+    end = dt.datetime.fromisoformat(fix["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    need(end >= start, "fix is older than the original")
+    case["outcome"] = {"type": a["outcome"], "fix": ref(repo, fix), "daysLive": (end - start).days,
+                       "quote": re.sub(r"\s+", " ", a["quote"]).strip(),
+                       "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
+    need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
+    return case
+
+
+def show(case: dict, blind: bool = False) -> None:
+    print(f"\n== {case['id']}  {case['repo']}  {case['title']}")
+    sides = [("CHANGE", case["files"])]
+    if blind:
+        print(f"{case['prompt']}\n({case['hiddenFiles']} other files, such as tests, are not shown)")
+    else:
+        print(case["original"]["url"])
+        sides.append(("FIX", case["outcome"].get("files", [])))
+    for label, files in sides:
+        for f in files:
+            print(f"--- {label} {f['path']} +{f['add']} -{f['del']}")
+            for h in f["hunks"]:
+                print(f"@@ {h['scope']}")
+                for l in h["lines"]:
+                    print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
+
+
+def licences(repos: list[str]) -> None:
+    out = {}
+    for repo in sorted(set(repos)):
+        res = gh.api(f"repos/{repo}/license")
+        text = gh.raw(repo, gh.api(f"repos/{repo}/commits/HEAD")["sha"], res["path"])
+        out[repo] = {"spdx": REPOS[repo], "url": res["html_url"], "text": text.replace("\r\n", "\n")}
+    (ROOT / "content" / "licenses.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    sys.stdout.reconfigure(encoding="utf-8")
+    mode = args.pop(0) if args and args[0].startswith("--") else "--all"
+    if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind"):
+        print(__doc__)
+        return 2
+    paths = [Path(p) for p in args] or sorted(ANNOTATIONS.glob("*.json"))
+    good, bad, ids = [], 0, set()
+    for p in paths:
+        try:
+            a = json.loads(p.read_text(encoding="utf-8"))
+            need(a["id"] == p.stem, "id must match the file name")
+            need(a["id"] not in ids, "duplicate id")
+            ids.add(a["id"])
+            case = build(a)
+            good.append(case)
+            if mode in ("--show", "--blind"):
+                show(case, blind=mode == "--blind")
+        except (Bad, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
+            bad += 1
+            print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
+    print(f"{len(good)} ok, {bad} rejected")
+    if mode == "--skip-bad" or (mode == "--all" and not bad):
+        bundle = {"builtAt": dt.date.today().isoformat(), "cases": good}
+        (ROOT / "content" / "cases.json").write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+        licences([c["repo"] for c in good])
+        print("wrote content/cases.json and content/licenses.json")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

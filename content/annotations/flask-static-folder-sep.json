@@ -1,0 +1,56 @@
+{
+ "id": "flask-static-folder-sep",
+ "kind": "bug",
+ "repo": "pallets/flask",
+ "original": "e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
+ "fix": "7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
+ "outcome": "hotfix",
+ "show": [
+  "src/flask/helpers.py"
+ ],
+ "prompt": "A Flask app serves files like CSS and images from its static folder, set with Flask(__name__, static_folder=...). The folder can be given as a string or as a pathlib.Path. The URL prefix for those files comes from the folder's last name. This change strips trailing slashes and backslashes when the folder is set, so a Windows path ending in a backslash gives the same prefix.",
+ "hint": "The setter now does work on the raw value before storing it. What kinds of value can arrive there?",
+ "category": "type-mismatch",
+ "difficulty": 1,
+ "answer": [
+  {
+   "path": "src/flask/helpers.py",
+   "side": "new",
+   "line": 1004,
+   "code": "value = value.rstrip(\"/\\\\\")"
+  }
+ ],
+ "near": [
+  {
+   "path": "src/flask/helpers.py",
+   "side": "new",
+   "line": 1003,
+   "code": "if value is not None:"
+  },
+  {
+   "path": "src/flask/helpers.py",
+   "side": "new",
+   "line": 1018,
+   "code": "basename = os.path.basename(self.static_folder)"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens to an app created with static_folder=Path('ui/public')?",
+  "options": [
+   "The app fails to start with an AttributeError",
+   "Static files are served from the app's root folder",
+   "The static URL prefix becomes /ui/public instead of /public"
+  ],
+  "correct": 0
+ },
+ "happened": "The change shipped in Flask 1.1.2. A user reported that an app passing a pathlib.Path as static_folder, which worked before 1.1.2, no longer started. The fix converts the value with os.fspath() before stripping it and adds a regression test.",
+ "why": "rstrip is a string method. A pathlib.Path object does not have it, so setting static_folder to a Path raises AttributeError while the app is being created. Before this change the value was stored as given and only passed to os.path.join in the getter, which accepts both strings and Path objects and returns a string.",
+ "quote": "No longer causes AttributeError: 'PosixPath' object has no attribute 'rstrip'.",
+ "lesson": "Before calling a string method on an input, ask whether every caller really passes a string. Path-like values often travel through code that only joins them.",
+ "links": [
+  {
+   "label": "Flask issue #3557",
+   "url": "https://github.com/pallets/flask/issues/3557"
+  }
+ ]
+}

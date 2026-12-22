@@ -1,0 +1,33 @@
+{
+ "id": "django-shallow-where-clone",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "e441847ecae99dd1ccd0d9ce76dbcff51afa863c",
+ "fix": "903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4",
+ "outcome": "revert",
+ "show": ["django/db/models/sql/where.py"],
+ "prompt": "A WhereNode is one node in the tree Django builds for a SQL WHERE clause. Its children can be plain conditions or more WhereNodes. Django clones this tree every time you chain a queryset, so this change makes cloning cheaper.",
+ "hint": "Compare clone() with relabel_aliases() above it and relabeled_clone() below it. Which objects are copied and which stay shared?",
+ "category": "state-mutation",
+ "difficulty": 2,
+ "answer": [{"path": "django/db/models/sql/where.py", "side": "new", "line": 151, "code": "clone.children = self.children[:]"}],
+ "near": [
+  {"path": "django/db/models/sql/where.py", "side": "old", "line": 152, "code": "clone.children.append(child.clone())"},
+  {"path": "django/db/models/sql/where.py", "side": "old", "line": 151, "code": "if hasattr(child, 'clone'):"},
+  {"path": "django/db/models/sql/where.py", "side": "old", "line": 150, "code": "for child in self.children:"}
+ ],
+ "diagnosis": {
+  "question": "What breaks?",
+  "options": [
+   "Cloning a node with no children raises a TypeError",
+   "Running one query can rewrite the aliases inside another one",
+   "Conditions come out in a different order in the final SQL"
+  ],
+  "correct": 1
+ },
+ "happened": "Ten days after it merged, a user reported that reusing a queryset inside nested queries gave wrong JOIN aliases. Django reverted the change and went back to cloning every child.",
+ "why": "self.children[:] makes a new list, but the WhereNodes inside it are the same objects. Evaluating one queryset relabels table aliases on its nodes in place, so any other queryset holding those nodes gets changed too.",
+ "quote": "A shallow copy is not enough because querysets can be reused and evaluated in nested nodes, which shouldn't mutate JOIN aliases.",
+ "lesson": "When a deep copy becomes a shallow one, ask who mutates the inner objects. A new list does not mean new contents.",
+ "links": [{"label": "Django ticket #33159", "url": "https://code.djangoproject.com/ticket/33159"}]
+}
