@@ -17,7 +17,7 @@ import type { Category } from '@/lib/game/types';
 import { router } from 'expo-router';
 import { ArrowRight, SearchX } from 'lucide-react-native';
 import * as React from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 const ANY = 'any';
 
@@ -55,7 +55,22 @@ export default function PracticeScreen() {
     return true;
   });
 
-  const filtered = status !== ANY || difficulty !== ANY || repo !== ANY || category !== ANY;
+  const statusOptions: FilterOption[] = [
+    { value: ANY, label: 'All' },
+    { value: 'open', label: 'Not reviewed' },
+    { value: 'done', label: 'Reviewed' },
+  ];
+  const difficultyOptions: FilterOption[] = [
+    { value: ANY, label: 'Any difficulty' },
+    ...([1, 2, 3] as const).map((d) => ({ value: String(d), label: DIFFICULTY_LABEL[d] })),
+  ];
+  const activeFilters = [
+    status !== ANY && `Status: ${statusOptions.find((o) => o.value === status)?.label ?? status}`,
+    difficulty !== ANY && `Difficulty: ${difficultyOptions.find((o) => o.value === difficulty)?.label ?? difficulty}`,
+    repo !== ANY && `Repository: ${repo}`,
+    category !== ANY && `Category: ${categoryOptions.find((o) => o.value === category)?.label ?? category}`,
+  ].filter((x): x is string => Boolean(x));
+  const filtered = activeFilters.length > 0;
   const clear = () => {
     setStatus(ANY);
     setDifficulty(ANY);
@@ -80,23 +95,9 @@ export default function PracticeScreen() {
       ) : (
         <View className="gap-4">
           <OnCallRow />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-4 wide:mx-0" contentContainerClassName="items-center gap-2 px-4 wide:px-0">
-            <FilterMenu
-              label="Status"
-              value={status}
-              onChange={setStatus}
-              options={[
-                { value: ANY, label: 'All' },
-                { value: 'open', label: 'Not reviewed' },
-                { value: 'done', label: 'Reviewed' },
-              ]}
-            />
-            <FilterMenu
-              label="Difficulty"
-              value={difficulty}
-              onChange={setDifficulty}
-              options={[{ value: ANY, label: 'Any difficulty' }, ...([1, 2, 3] as const).map((d) => ({ value: String(d), label: DIFFICULTY_LABEL[d] }))]}
-            />
+          <View className="flex-row flex-wrap items-center gap-2">
+            <FilterMenu label="Status" value={status} onChange={setStatus} options={statusOptions} />
+            <FilterMenu label="Difficulty" value={difficulty} onChange={setDifficulty} options={difficultyOptions} />
             <FilterMenu label="Repository" value={repo} onChange={setRepo} options={repoOptions} />
             <FilterMenu
               label="Category"
@@ -110,7 +111,7 @@ export default function PracticeScreen() {
                 <Text className="text-muted-foreground">Clear</Text>
               </Button>
             ) : null}
-          </ScrollView>
+          </View>
 
           <Text className="text-muted-foreground text-xs">
             {filtered ? `${list.length} of ${CASES.length} cases` : `${CASES.length} cases`}
@@ -120,7 +121,13 @@ export default function PracticeScreen() {
             <EmptyState
               icon={SearchX}
               title={CASES.length === 0 ? 'The library is empty' : 'No cases match'}
-              body={CASES.length === 0 ? 'Cases arrive with content updates.' : 'Try a different filter, or clear them all.'}
+              body={
+                CASES.length === 0
+                  ? 'Cases arrive with content updates.'
+                  : activeFilters.length > 0
+                    ? `Active filters: ${activeFilters.join(', ')}. Try changing one, or clear them all.`
+                    : 'Try a different filter, or clear them all.'
+              }
               action={
                 filtered ? (
                   <Button variant="outline" onPress={clear}>
