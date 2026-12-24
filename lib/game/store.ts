@@ -24,25 +24,30 @@ export interface OnCallStore {
   best: OnCallBest | null;
 }
 
-export interface GameState {
-  hydrated: boolean;
-  reviews: Review[];
-  settings: GameSettings;
-  shift: SavedShift | null;
-  onCall: OnCallStore;
-  addReview: (review: Review) => void;
-  setSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
-  openShift: (day: string) => void;
-  startOnCall: () => void;
-  finishOnCall: () => void;
-  reset: () => void;
-}
+/** Values where the last change wins when two tabs disagree. */
+export type EditKey = keyof GameSettings | 'shift';
+
+export type EditTimes = Partial<Record<EditKey, number>>;
 
 interface PersistedGameState {
   reviews: Review[];
   settings: GameSettings;
   shift: SavedShift | null;
   onCall: OnCallStore;
+  /** When all progress was last replaced on purpose (a reset or an import), 0 if never. */
+  replacedAt: number;
+  /** When each setting and the shift last changed. A missing key has not changed since `replacedAt`. */
+  editedAt: EditTimes;
+}
+
+export interface GameState extends PersistedGameState {
+  hydrated: boolean;
+  addReview: (review: Review) => void;
+  setSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
+  openShift: (day: string) => void;
+  startOnCall: () => void;
+  finishOnCall: () => void;
+  reset: () => void;
 }
 
 const STORE_NAME = 'got-through-game';
@@ -59,6 +64,8 @@ const EMPTY_ON_CALL: OnCallStore = {
   run: null,
   best: null,
 };
+
+const EDIT_KEYS: readonly EditKey[] = ['haptics', 'theme', 'onboarded', 'shift'];
 
 const VALID_VERDICTS = new Set<Verdict>([
   'caught',
@@ -200,6 +207,16 @@ function sanitizeOnCall(raw: unknown): OnCallStore {
   };
 }
 
+function sanitizeEditedAt(raw: unknown): EditTimes {
+  const times: EditTimes = {};
+  if (!isRecord(raw)) return times;
+  for (const key of EDIT_KEYS) {
+    const at = raw[key];
+    if (typeof at === 'number' && Number.isFinite(at)) times[key] = at;
+  }
+  return times;
+}
+
 function sanitizePersisted(raw: unknown): PersistedGameState {
   if (!isRecord(raw)) {
     return {
@@ -207,6 +224,8 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
       settings: { ...DEFAULT_SETTINGS },
       shift: null,
       onCall: { ...EMPTY_ON_CALL },
+      replacedAt: 0,
+      editedAt: {},
     };
   }
   return {
@@ -214,6 +233,108 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
     settings: sanitizeSettings(raw.settings),
     shift: sanitizeShift(raw.shift),
     onCall: sanitizeOnCall(raw.onCall),
+    replacedAt:
+      typeof raw.replacedAt === 'number' && Number.isFinite(raw.replacedAt) ? raw.replacedAt : 0,
+    editedAt: sanitizeEditedAt(raw.editedAt),
+  };
+}
+
+/** Turns a stored state of any version into a current one, on load and again before every write. */
+function migrateSave(raw: unknown, _version: number): PersistedGameState {
+  return sanitizePersisted(raw);
+}
+
+/** The part of the store that is saved. */
+function toSave(state: PersistedGameState): PersistedGameState {
+  return {
+    reviews: state.reviews,
+    settings: state.settings,
+    shift: state.shift,
+    onCall: state.onCall,
+    replacedAt: state.replacedAt,
+    editedAt: state.editedAt,
+  };
+}
+
+function editTime(save: PersistedGameState, key: EditKey): number {
+  return save.editedAt[key] ?? save.replacedAt;
+}
+
+/** The `editedAt` for a change to `key` made now. Always moves forward, even if the clock went back. */
+function edited(state: PersistedGameState, key: EditKey): { editedAt: EditTimes } {
+  return { editedAt: { ...state.editedAt, [key]: Math.max(Date.now(), editTime(state, key) + 1) } };
+}
+
+/** The `replacedAt` for a reset or import made now: later than everything it replaces. */
+function replacementTime(state: PersistedGameState): number {
+  return state.reviews.reduce(
+    (latest, r) => Math.max(latest, r.at + 1),
+    Math.max(Date.now(), state.replacedAt + 1),
+  );
+}
+
+function betterBest(a: OnCallBest | null, b: OnCallBest | null): OnCallBest | null {
+  if (!a || !b) return a ?? b;
+  return b.good > a.good || (b.good === a.good && b.points > a.points) ? b : a;
+}
+
+/** Stored reviews in their order, with the ones only `mine` has slotted in by time after what `mine` had before them. */
+function mergeReviews(stored: Review[], mine: Review[]): Review[] {
+  const place = new Map(stored.map((r, i) => [reviewKey(r), i]));
+  const out: Review[] = [];
+  let next = 0;
+  for (const r of mine) {
+    const at = place.get(reviewKey(r));
+    if (at !== undefined) {
+      while (next <= at) out.push(stored[next++]);
+    } else {
+      while (next < stored.length && stored[next].at <= r.at) out.push(stored[next++]);
+      out.push(r);
+    }
+  }
+  return [...out, ...stored.slice(next)];
+}
+
+/** What a reset or import at `cutoff` leaves of an older save: only what was made after it. */
+function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'onCall'> {
+  if (save.replacedAt >= cutoff) return save;
+  const { run } = save.onCall;
+  return {
+    reviews: save.reviews.filter((r) => r.at > cutoff),
+    onCall: { run: run && run.startedAt > cutoff ? run : null, best: null },
+  };
+}
+
+/**
+ * Combines this tab's progress with what is in storage, which another tab may have written since.
+ * Each field has its own rule. A new field that only grows should be read through `madeAfter`, so that a
+ * tab that slept through a reset cannot bring old progress back; one where the last change wins needs an EditKey.
+ */
+export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState): PersistedGameState {
+  const replacedAt = Math.max(stored.replacedAt, mine.replacedAt);
+  const a = madeAfter(stored, replacedAt);
+  const b = madeAfter(mine, replacedAt);
+  const latest = (key: EditKey) => (editTime(mine, key) > editTime(stored, key) ? mine : stored);
+
+  const editedAt: EditTimes = {};
+  for (const key of EDIT_KEYS) {
+    const at = latest(key).editedAt[key];
+    if (at !== undefined) editedAt[key] = at;
+  }
+  return {
+    reviews: mergeReviews(a.reviews, b.reviews),
+    settings: {
+      haptics: latest('haptics').settings.haptics,
+      theme: latest('theme').settings.theme,
+      onboarded: latest('onboarded').settings.onboarded,
+    },
+    shift: latest('shift').shift,
+    onCall: {
+      run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
+      best: betterBest(a.onCall.best, b.onCall.best),
+    },
+    replacedAt,
+    editedAt,
   };
 }
 
@@ -260,30 +381,71 @@ const safeAsyncStorage: StateStorage = {
   },
 };
 
+function parseSave(text: string): StorageValue<PersistedGameState> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isRecord(parsed) || !('state' in parsed)) return null;
+    return {
+      state: parsed.state as PersistedGameState,
+      version: typeof parsed.version === 'number' ? parsed.version : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Storage that never throws and never overwrites another tab's progress: every write first reads what is
+ * there and merges it in. `onBehind` runs when a write found progress that this tab does not have yet.
+ */
 export function createSafePersistStorage(
   raw: StateStorage = safeAsyncStorage,
+  onBehind?: () => void,
 ): PersistStorage<PersistedGameState> {
+  let queued: StorageValue<PersistedGameState> | null = null;
+  let writing = false;
+
+  const writeQueued = async (name: string): Promise<void> => {
+    const text = await raw.getItem(name);
+    // Taken after the read, so changes made while it ran are saved in the same write.
+    const value = queued!;
+    queued = null;
+    const stored = text === null ? null : parseSave(text);
+    let state = value.state;
+    if (stored) {
+      // An old tab must not downgrade a save from a newer build. The two would also migrate it back and forth.
+      const version = stored.version ?? STORE_VERSION;
+      if (version > STORE_VERSION) return;
+      state = mergeSaves(migrateSave(stored.state, version), value.state);
+    }
+    const next = JSON.stringify({ ...value, state });
+    // Writing the same text again would wake the other tabs for nothing.
+    if (next !== text) await raw.setItem(name, next);
+    if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) onBehind?.();
+  };
+
   return {
     getItem: async (name): Promise<StorageValue<PersistedGameState> | null> => {
       try {
         const text = await raw.getItem(name);
-        if (text === null) return null;
-        const parsed: unknown = JSON.parse(text);
-        if (!isRecord(parsed) || !('state' in parsed)) return null;
-        return {
-          state: parsed.state as PersistedGameState,
-          version: typeof parsed.version === 'number' ? parsed.version : undefined,
-        };
+        return text === null ? null : parseSave(text);
       } catch {
         return null;
       }
     },
     setItem: async (name, value) => {
-      try {
-        await raw.setItem(name, JSON.stringify(value));
-      } catch {
-        // Ignore storage write errors.
+      queued = value;
+      if (writing) return;
+      writing = true;
+      while (queued) {
+        try {
+          await writeQueued(name);
+        } catch {
+          // Ignore storage errors. The next change saves everything again.
+          queued = null;
+        }
       }
+      writing = false;
     },
     removeItem: async (name) => {
       try {
@@ -295,18 +457,27 @@ export function createSafePersistStorage(
   };
 }
 
-let markHydrated: (() => void) | undefined;
+interface StoreLink {
+  markHydrated?: () => void;
+}
 
-export const useGame = create<GameState>()(
+const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink) => create<GameState>()(
   persist(
-    (set) => {
-      markHydrated = () => set({ hydrated: true });
+    (write, get) => {
+      // `persist` saves after every set(), so a change that returns the same state must not reach it.
+      const set = (change: (state: GameState) => Partial<GameState>) => {
+        const next = change(get());
+        if (next !== get()) return write(next);
+      };
+      link.markHydrated = () => write({ hydrated: true });
       return {
         hydrated: false,
         reviews: [],
         settings: { ...DEFAULT_SETTINGS },
         shift: null,
         onCall: { ...EMPTY_ON_CALL },
+        replacedAt: 0,
+        editedAt: {},
         addReview: (review) =>
           set((state) => {
             const clean = sanitizeReview(review);
@@ -327,9 +498,10 @@ export const useGame = create<GameState>()(
             return { reviews: [...state.reviews, clean] };
           }),
         setSetting: (key, value) =>
-          set((state) => ({
-            settings: { ...state.settings, [key]: value },
-          })),
+          set((state) => {
+            if (state.settings[key] === value) return state;
+            return { settings: { ...state.settings, [key]: value }, ...edited(state, key) };
+          }),
         openShift: (day) =>
           set((state) => {
             if (!DAY_RE.test(day)) return state;
@@ -338,7 +510,7 @@ export const useGame = create<GameState>()(
             if (state.shift && state.shift.day === day && sameIds(state.shift.ids, ids)) {
               return state;
             }
-            return { shift: { day, ids } };
+            return { shift: { day, ids }, ...edited(state, 'shift') };
           }),
         startOnCall: () =>
           set((state) => {
@@ -351,18 +523,9 @@ export const useGame = create<GameState>()(
             if (!state.onCall.run) return state;
             const current = onCallState(state.onCall.run, state.reviews);
             if (current.handled === 0) return state;
-            const prev = state.onCall.best;
-            const beats =
-              prev === null ||
-              current.good > prev.good ||
-              (current.good === prev.good && current.points > prev.points);
-            if (!beats) return state;
-            return {
-              onCall: {
-                run: state.onCall.run,
-                best: { good: current.good, points: current.points },
-              },
-            };
+            const best = betterBest(state.onCall.best, { good: current.good, points: current.points });
+            if (best === state.onCall.best) return state;
+            return { onCall: { run: state.onCall.run, best } };
           }),
         reset: () =>
           set((state) => ({
@@ -371,39 +534,32 @@ export const useGame = create<GameState>()(
             settings: { ...DEFAULT_SETTINGS },
             shift: null,
             onCall: { ...EMPTY_ON_CALL },
+            replacedAt: replacementTime(state),
+            editedAt: {},
           })),
       };
     },
     {
       name: STORE_NAME,
       version: STORE_VERSION,
-      storage: createSafePersistStorage(),
-      partialize: (state): PersistedGameState => ({
-        reviews: state.reviews,
-        settings: state.settings,
-        shift: state.shift,
-        onCall: state.onCall,
-      }),
-      migrate: (persistedState: unknown, _version: number): PersistedGameState =>
-        sanitizePersisted(persistedState),
+      storage,
+      partialize: (state): PersistedGameState => toSave(state),
+      migrate: migrateSave,
       merge: (persistedState, currentState): GameState => {
         if (persistedState === undefined || persistedState === null) {
           return { ...currentState, hydrated: true };
         }
-        const clean = sanitizePersisted(persistedState);
+        // A reload can run while this tab has changes that are not written yet, so merge here too.
         return {
           ...currentState,
-          reviews: clean.reviews,
-          settings: clean.settings,
-          shift: clean.shift,
-          onCall: clean.onCall,
+          ...mergeSaves(sanitizePersisted(persistedState), toSave(currentState)),
           hydrated: true,
         };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error || !state?.hydrated) {
           try {
-            Promise.resolve(markHydrated?.()).catch(() => {});
+            Promise.resolve(link.markHydrated?.()).catch(() => {});
           } catch {
             // Storage write failures must never prevent hydration.
           }
@@ -412,3 +568,30 @@ export const useGame = create<GameState>()(
     },
   ),
 );
+
+export type GameStore = ReturnType<typeof buildStore>;
+
+export function createGameStore(raw?: StateStorage): GameStore {
+  const store: GameStore = buildStore(
+    createSafePersistStorage(raw, () => void store.persist.rehydrate()),
+    {},
+  );
+  return store;
+}
+
+/**
+ * Loads what another tab saved as soon as it is saved. Loading never writes, so tabs cannot wake each
+ * other in a loop.
+ */
+export function syncTabs(store: GameStore, target: Pick<EventTarget, 'addEventListener'>): void {
+  target.addEventListener('storage', (event) => {
+    if ((event as StorageEvent).key === STORE_NAME) void store.persist.rehydrate();
+  });
+}
+
+export const useGame = createGameStore();
+
+// Web only: React Native has a `window` too, but without events.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  syncTabs(useGame, window);
+}
