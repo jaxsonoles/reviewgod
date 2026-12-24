@@ -10,6 +10,7 @@ case is rejected if anything it claims does not match them.
     python tools/build_cases.py --check a.json  # validate some annotations
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
+    python tools/build_cases.py --split         # bug and clean counts of the bundle as it is, without building
 """
 from __future__ import annotations
 
@@ -216,6 +217,30 @@ def licences(repos: list[str]) -> None:
     (ROOT / "content" / "licenses.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def split(cases: list[dict]) -> list[str]:
+    """Bug and clean counts for each thing a player could learn to read as a sign of a bug."""
+    signs = {
+        "repo": lambda c: c["repo"],
+        "source (hidden until reviewed)": lambda c: "pull request" if c["pr"] else "commit only",
+        "base branch (hidden until reviewed)": lambda c: c["pr"]["base"] if c["pr"] else "none",
+        "difficulty badge": lambda c: str(c["difficulty"]),
+        "files shown": lambda c: str(len(c["files"])),
+        "files not shown": lambda c: str(c["hiddenFiles"]),
+    }
+    out = []
+    for name, value_of in signs.items():
+        counts: dict[str, list[int]] = {}
+        for c in cases:
+            counts.setdefault(value_of(c), [0, 0])[c["kind"] == "clean"] += 1
+        out += ["", f"{name:<40} bug clean"]
+        for value, (bug, clean) in sorted(counts.items(), key=lambda x: (-sum(x[1]), x[0])):
+            total = bug + clean
+            flag = f"  ONE-SIDED: {max(bug, clean) / total:.0%} {'bug' if bug > clean else 'clean'}" \
+                if total >= 4 and max(bug, clean) / total > 0.85 else ""
+            out.append(f"  {value:<38} {bug:>3} {clean:>5}{flag}")
+    return out
+
+
 def current_season() -> int:
     """The season being played today, worked out as in lib/game/daily.ts."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
@@ -249,9 +274,12 @@ def main() -> int:
     args = [a for a in args if a != "--reshuffle"]
     sys.stdout.reconfigure(encoding="utf-8")
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
-    if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind"):
+    if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind", "--split"):
         print(__doc__)
         return 2
+    if mode == "--split":
+        print("\n".join(split(json.loads((ROOT / "content" / "cases.json").read_text(encoding="utf-8"))["cases"])))
+        return 0
     paths = [Path(p) for p in args] or sorted(ANNOTATIONS.glob("*.json"))
     good, bad, ids = [], 0, set()
     for p in paths:
@@ -281,6 +309,7 @@ def main() -> int:
         path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
         licences([c["repo"] for c in good])
         print("wrote content/cases.json and content/licenses.json")
+        print("\n".join(split(good)))
     return 1 if bad else 0
 
 

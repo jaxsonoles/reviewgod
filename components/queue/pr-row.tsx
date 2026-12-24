@@ -1,3 +1,4 @@
+import { changeNumber } from '@/components/game/change-number';
 import { plural } from '@/components/game/dates';
 import { DIFFICULTY_LABEL, TONE_TEXT, VERDICT } from '@/components/game/verdict-meta';
 import { plainTitle, TitleText } from '@/components/common/title-text';
@@ -10,10 +11,6 @@ import { cn } from '@/lib/utils';
 import { ChevronRight, GitPullRequest } from 'lucide-react-native';
 import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
-
-export function prNumber(c: GameCase): string {
-  return c.pr ? `#${c.pr.number}` : c.original.sha.slice(0, 7);
-}
 
 interface PrRowProps {
   item: GameCase;
@@ -29,13 +26,14 @@ interface PrRowProps {
 /** One pull request in a list. Before review it shows only what a reviewer would see. */
 export function PrRow({ item, review, onPress, tag, extra, index }: PrRowProps) {
   const verdict = review ? VERDICT[review.verdict] : null;
+  const number = changeNumber(item, review);
   const files = item.files.length;
   const add = item.files.reduce((n, f) => n + f.add, 0);
   const del = item.files.reduce((n, f) => n + f.del, 0);
   const title = plainTitle(item.title).replace(/[.\s]+$/, '');
   const a11y = [
     index !== undefined ? `Pull request ${index}.` : '',
-    `${item.repo} ${prNumber(item)}: ${title}.`,
+    `${number ? `${item.repo} ${number}` : item.repo}: ${title}.`,
     `${plural(add, 'addition')}, ${plural(del, 'deletion')}, ${DIFFICULTY_LABEL[item.difficulty]}.`,
     verdict ? `Reviewed: ${verdict.label}.` : 'Not reviewed yet.',
   ]
@@ -62,7 +60,7 @@ export function PrRow({ item, review, onPress, tag, extra, index }: PrRowProps) 
           <Text className="text-muted-foreground shrink font-mono text-xs" numberOfLines={1}>
             {item.repo}
           </Text>
-          <Text className="text-muted-foreground font-mono text-xs">{prNumber(item)}</Text>
+          {number ? <Text className="text-muted-foreground font-mono text-xs">{number}</Text> : null}
         </View>
         <TitleText title={item.title} className="font-sans-medium text-[15px] leading-5" numberOfLines={2} />
         <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
