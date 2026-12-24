@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
-import { resolveShift, type SavedShift } from './daily';
+import { resolveShift, SCHEDULE_VERSION, type SavedShift } from './daily';
 import { newRun, onCallState, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
@@ -178,7 +178,15 @@ function sanitizeShift(raw: unknown): SavedShift | null {
     seen.add(id);
     ids.push(id);
   }
-  return { day: raw.day, ids };
+  const shift: SavedShift = { day: raw.day, ids };
+  if (
+    typeof raw.scheduleVersion === 'number' &&
+    Number.isInteger(raw.scheduleVersion) &&
+    raw.scheduleVersion > 0
+  ) {
+    shift.scheduleVersion = raw.scheduleVersion;
+  }
+  return shift;
 }
 
 function sanitizeOnCallRun(raw: unknown): OnCallRun | null {
@@ -569,7 +577,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             if (state.shift && state.shift.day === day && sameIds(state.shift.ids, ids)) {
               return state;
             }
-            return { shift: { day, ids }, ...edited(state, 'shift') };
+            return { shift: { day, ids, scheduleVersion: SCHEDULE_VERSION }, ...edited(state, 'shift') };
           }),
         startOnCall: () =>
           set((state) => {

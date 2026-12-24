@@ -26,6 +26,7 @@ Aim for variety in repository, category and difficulty.
 - `answer` (1 to 4 lines): tapping any is a full hit. `code` must be the exact line. `side: "new"` uses the new line number (added and unchanged lines), `side: "old"` the old number (removed lines only). Prefer the line the fix changed. If a removed guard is the bug, the removed line is the answer.
 - `near` (0 to 8): lines a player with the right idea could reasonably tap.
 - `difficulty`: 1 spottable by a careful beginner, 2 needs thought, 3 subtle.
+- `since`: the first season that can deal the case in a daily shift, a number from 1. A new case needs the next season or later, or it changes shifts players have already had. The builder refuses anything earlier and prints the number to use.
 - `category`: one of none-handling, edge-case, wrong-condition, type-mismatch, state-mutation, error-handling, api-contract, concurrency, performance, encoding-parsing.
 - `diagnosis`: a question and three options of similar length (max 150 chars each) with the correct index. Wrong options must be plausible to someone who half understands. Vary which index is correct.
 - `happened` (max 520): what actually occurred, from the commit messages and issue. Facts only. Do not invent user impact, outages, numbers or dates.

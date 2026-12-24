@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { CASES } from './cases';
-import { dailyCases } from './daily';
+import { dailyCases, SCHEDULE_VERSION } from './daily';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { stats, type Review } from './stats';
 import {
@@ -159,11 +159,63 @@ describe('useGame store', () => {
     useGame.getState().openShift('2026-12-16');
     expect(useGame.getState().shift).toEqual({ day: '2026-12-16', ids: customIds });
 
-    // Opening a new day replaces it with that day's pack
+    // Opening a new day replaces it with that day's pack and records the schedule version
     useGame.getState().openShift('2026-12-17');
     expect(useGame.getState().shift).toEqual({
       day: '2026-12-17',
       ids: dailyCases('2026-12-17').map((c) => c.id),
+      scheduleVersion: SCHEDULE_VERSION,
+    });
+  });
+
+  it('accepts saved shifts with or without scheduleVersion and strips invalid scheduleVersion', async () => {
+    const legacyShift = { day: '2026-12-16', ids: CASES.slice(0, 5).map((c) => c.id) };
+    const withoutVersion = makeMemoryStorage({
+      'got-through-game': JSON.stringify({
+        version: 2,
+        state: { reviews: [], settings: {}, shift: legacyShift, onCall: {} },
+      }),
+    });
+    useGame.setState({ hydrated: false });
+    useGame.persist.setOptions({ storage: createSafePersistStorage(withoutVersion.raw) });
+    await useGame.persist.rehydrate();
+    expect(useGame.getState().shift).toEqual(legacyShift);
+
+    const badVersion = makeMemoryStorage({
+      'got-through-game': JSON.stringify({
+        version: 2,
+        state: {
+          reviews: [],
+          settings: {},
+          shift: { ...legacyShift, scheduleVersion: 'bad' },
+          onCall: {},
+        },
+      }),
+    });
+    useGame.persist.setOptions({ storage: createSafePersistStorage() });
+    useGame.setState({ hydrated: false });
+    useGame.persist.setOptions({ storage: createSafePersistStorage(badVersion.raw) });
+    await useGame.persist.rehydrate();
+    expect(useGame.getState().shift).toEqual(legacyShift);
+
+    const withVersion = makeMemoryStorage({
+      'got-through-game': JSON.stringify({
+        version: 2,
+        state: {
+          reviews: [],
+          settings: {},
+          shift: { ...legacyShift, scheduleVersion: SCHEDULE_VERSION },
+          onCall: {},
+        },
+      }),
+    });
+    useGame.persist.setOptions({ storage: createSafePersistStorage() });
+    useGame.setState({ hydrated: false });
+    useGame.persist.setOptions({ storage: createSafePersistStorage(withVersion.raw) });
+    await useGame.persist.rehydrate();
+    expect(useGame.getState().shift).toEqual({
+      ...legacyShift,
+      scheduleVersion: SCHEDULE_VERSION,
     });
   });
 
