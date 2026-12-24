@@ -9,7 +9,7 @@
  "prompt": "pytest's cache stores data such as last-failed tests in a .pytest_cache folder. When it cannot create or write a file, set() calls self.warn(), a helper defined earlier in the class. warn(fmt, **args) issues a warning and runs fmt.format(**args) when keyword arguments are given. This change adds the OSError's message to both warnings to make problems easier to debug.",
  "hint": "Folder names and OS error messages can contain { and }. Trace one such path through the f-string and then through warn().",
  "difficulty": 2,
- "happened": "Merged on 18 May 2023 (PR #11005), described as a change to aid debugging. The f-string warning calls are still on the main branch today.",
+ "happened": "Merged on 18 May 2023 (PR #11005), described as a change to aid debugging. The f-string warning calls were still on the main branch when we checked.",
  "why": "The worry is formatting twice: the f-string inserts the path and the error text, and if warn() then called str.format on the result, a '{' in a folder name would raise or garble the message. warn() only calls fmt.format(**args) when keyword arguments are passed, and the new calls pass none, so the f-string's text is used as is. Dropping path=path is what makes that true. Catching the error 'as exc' changes nothing else: the first branch still returns and the second still skips the write.",
  "lesson": "An f-string passed to a helper that formats again is a real trap. Before blocking, read the helper and check whether it will format this string.",
  "links": [

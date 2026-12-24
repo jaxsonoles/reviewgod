@@ -1,12 +1,12 @@
 import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { useLayout } from '@/components/hooks/use-layout';
 import { LogoMark } from '@/components/shell/logo-mark';
+import { markOnboarded } from '@/components/tutorial/leave-tutorial';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
-import { router } from 'expo-router';
+import { router, type ErrorBoundaryProps } from 'expo-router';
 import { ArrowRight, GitPullRequest, GraduationCap, MessageSquare, ShieldCheck, type LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
@@ -54,18 +54,20 @@ const BEATS: Beat[] = [
   },
 ];
 
-export { ScreenErrorBoundary as ErrorBoundary };
+/** Leaving counts as done with the introduction, or the queue would send a new player back to the broken screen. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ScreenErrorBoundary {...props} onLeave={markOnboarded} />;
+}
 
 export default function WelcomeScreen() {
   const [step, setStep] = React.useState(0);
-  const setSetting = useGame((s) => s.setSetting);
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
   const beat = BEATS[step];
   const last = step === BEATS.length - 1;
 
   const finish = () => {
-    setSetting('onboarded', true);
+    markOnboarded();
     router.replace('/');
   };
   // Leaving the tutorial marks the player as onboarded. Until then, opening the game leads back here.
