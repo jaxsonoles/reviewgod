@@ -1357,7 +1357,7 @@ describe('tabs that write at the same moment', () => {
   function fakeLocks() {
     let last: Promise<unknown> = Promise.resolve();
     return {
-      request: (_name: string, run: () => Promise<unknown>) => {
+      request: (_name: string, _options: LockOptions, run: () => Promise<unknown>) => {
         const mine = last.then(run);
         last = mine.catch(() => {});
         return mine;
@@ -1393,6 +1393,20 @@ describe('tabs that write at the same moment', () => {
       await settle();
       expect(savedState(map).reviews).toHaveLength(1);
     }));
+
+  it('save anyway when another tab never lets go of its lock', () => {
+    const request = (_name: string, { signal }: LockOptions) =>
+      new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+    return withLocks({ request }, async () => {
+      const { raw, map } = makeMemoryStorage();
+      const tab = await openTab(raw);
+      tab.getState().addReview(makeReview({ caseId: 'first' }));
+      await settle();
+      tab.getState().addReview(makeReview({ caseId: 'meanwhile' }));
+      await sleep(1100);
+      expect(caseIds(savedState(map).reviews)).toEqual(['first', 'meanwhile']);
+    });
+  });
 
   it('do not wait for a turn while the page closes', async () => {
     const never: TabLock = () => new Promise(() => {});
@@ -1476,6 +1490,28 @@ describe('the write queue', () => {
 });
 
 describe('storage check', () => {
+  it('clears the notice once storage works again, even when there is nothing new to save', async () => {
+    const { raw } = makeMemoryStorage();
+    (await openTab(raw)).getState().addReview(makeReview());
+    await settle();
+    const tab = await openTab(raw);
+    const doc = new EventTarget();
+    saveOnLeave(tab, new EventTarget(), doc);
+    const { setItem } = raw;
+    const show = async () => {
+      doc.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      return useSaveStatus.getState().problem;
+    };
+    raw.setItem = async () => {
+      throw new Error('quota');
+    };
+    await checkStorage(raw);
+    expect(await show()).toBe('write');
+    raw.setItem = setItem;
+    expect(await show()).toBeNull();
+  });
+
   it('reports storage that refuses writes, and leaves nothing behind when it works', async () => {
     const { raw, map } = makeMemoryStorage();
     await checkStorage(raw);

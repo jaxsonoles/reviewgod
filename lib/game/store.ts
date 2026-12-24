@@ -511,20 +511,28 @@ interface SaveRead {
 /** Runs a read, merge and write while no other tab is in the middle of one. */
 export type TabLock = (run: () => Promise<void>) => Promise<void>;
 
+/** How long to wait for a lock. A write takes milliseconds, so a tab that holds it longer is stuck. */
+const LOCK_WAIT_MS = 1000;
+
 /** Without locks (React Native, old browsers) tabs can still write over each other, and repair it on the next load. */
 const tabLock: TabLock = async (run) => {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   if (!locks) return run();
   let started = false;
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), LOCK_WAIT_MS);
   try {
-    await locks.request(STORE_NAME, () => {
+    await locks.request(STORE_NAME, { signal: wait.signal }, () => {
       started = true;
+      clearTimeout(timer);
       return run();
     });
   } catch (error) {
     if (started) throw error;
-    // The browser has locks but refuses them, for example in a sandboxed frame.
+    // The browser refuses locks, for example in a sandboxed frame, or another tab never let go of this one.
     await run();
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -624,8 +632,8 @@ export function createSafePersistStorage(
       }
     }
     const next = JSON.stringify({ ...value, state });
-    // Writing the same text again would wake the other tabs for nothing.
-    if (next !== text) {
+    // Writing the same text again is only useful to find out whether storage works again.
+    if (next !== text || useSaveStatus.getState().problem === 'write') {
       await raw.setItem(name, next);
       loaded = true;
       reportSaveProblem(null);
@@ -876,7 +884,7 @@ export async function checkStorage(raw: StateStorage = asyncStorage): Promise<vo
 export const useGame = createGameStore();
 
 // Web only: React Native has a `window` too, but without events.
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && typeof document !== 'undefined') {
   syncTabs(useGame, window);
   saveOnLeave(useGame, window, document);
   const stop = useGame.persist.onFinishHydration(() => {
