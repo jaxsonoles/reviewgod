@@ -233,6 +233,16 @@ def reshuffled(old: list[dict], new: list[dict], season: int) -> list[str]:
             if before.get(c["id"], season + 1) != c["since"] and min(c["since"], before.get(c["id"], c["since"])) <= season]
 
 
+def retired(old: dict, cases: list[dict]) -> list[dict]:
+    """What players' saves still need about cases that were in the last bundle and are not in this one."""
+    facts = {c["id"]: c for c in old.get("retired", [])}
+    for c in old["cases"]:
+        facts[c["id"]] = {**{k: c[k] for k in ("id", "repo", "kind", "category", "difficulty")},
+                          "daysLive": c["outcome"].get("daysLive")}
+    active = {c["id"] for c in cases}
+    return [c for i, c in sorted(facts.items()) if i not in active]
+
+
 def main() -> int:
     args = sys.argv[1:]
     reshuffle = "--reshuffle" in args
@@ -259,16 +269,16 @@ def main() -> int:
             print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
     print(f"{len(good)} ok, {bad} rejected")
     if mode == "--skip-bad" or (mode == "--all" and not bad):
-        target = ROOT / "content" / "cases.json"
-        old = json.loads(target.read_text(encoding="utf-8"))["cases"] if target.exists() else []
+        path = ROOT / "content" / "cases.json"
+        old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
         season = current_season()
-        changed = reshuffled(old, good, season)
+        changed = reshuffled(old["cases"], good, season)
         if changed and not reshuffle:
             print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
             print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
             return 1
-        bundle = {"builtAt": dt.date.today().isoformat(), "cases": good}
-        target.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+        bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
+        path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
         licences([c["repo"] for c in good])
         print("wrote content/cases.json and content/licenses.json")
     return 1 if bad else 0

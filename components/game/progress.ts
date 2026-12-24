@@ -1,6 +1,7 @@
-import { CASES } from '@/lib/game/cases';
-import { dayKey, resolveShift, type SavedShift } from '@/lib/game/daily';
-import type { Review } from '@/lib/game/stats';
+import { getCase } from '@/lib/game/cases';
+import { dayKey, shiftIds, type SavedShift } from '@/lib/game/daily';
+import { isGood } from '@/lib/game/scoring';
+import { shiftDone, type Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import type { GameCase } from '@/lib/game/types';
 import { useToday } from '@/components/hooks/use-today';
@@ -29,8 +30,11 @@ export interface ShiftEntry {
 
 export interface Shift {
   day: string;
+  /** the pages to show; one that was reviewed and then removed by an update only counts in `done` and `total` */
   entries: ShiftEntry[];
   done: number;
+  /** how many of the reviewed ones went well */
+  good: number;
   total: number;
   /** index of the next case to review, or -1 when the shift is complete */
   next: number;
@@ -44,12 +48,15 @@ export function shiftReview(reviews: readonly Review[], caseId: string, day: str
 
 /** Today's pack comes from the saved shift, so a content update cannot swap cases mid-day. */
 export function shiftFor(reviews: readonly Review[], saved: SavedShift | null, day: string = dayKey()): Shift {
-  const entries = resolveShift(day, saved, CASES).map(
-    (c): ShiftEntry => ({ case: c, review: shiftReview(reviews, c.id, day) })
-  );
-  const done = entries.filter((e) => e.review).length;
+  const ids = shiftIds(day, saved, shiftDone(reviews, day));
+  const entries = ids.flatMap((id): ShiftEntry[] => {
+    const c = getCase(id);
+    return c ? [{ case: c, review: shiftReview(reviews, id, day) }] : [];
+  });
+  const made = ids.flatMap((id) => shiftReview(reviews, id, day) ?? []);
+  const good = made.filter((r) => isGood(r.verdict)).length;
   const next = entries.findIndex((e) => !e.review);
-  return { day, entries, done, total: entries.length, next, complete: entries.length > 0 && next === -1 };
+  return { day, entries, done: made.length, good, total: ids.length, next, complete: ids.length > 0 && next === -1 };
 }
 
 /** Today's shift, saved on first sight so it stays the same all day. */

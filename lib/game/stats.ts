@@ -1,7 +1,7 @@
-import { CASES } from './cases';
+import { caseFacts, CASES, RETIRED } from './cases';
 import { addDays, DAILY_PACK_SIZE, dayIndex, shiftNumber } from './daily';
 import { isGood, type Decision, type Verdict } from './scoring';
-import type { Category, GameCase } from './types';
+import type { Category, GameCase, RetiredCase } from './types';
 
 export interface Review {
   caseId: string;
@@ -136,6 +136,17 @@ function shiftAttempts(reviews: readonly Review[]): Review[] {
   );
 }
 
+/** Ids of the cases reviewed in the shift of `day`. */
+export function shiftDone(reviews: readonly Review[], day: string): Set<string> {
+  return new Set(reviews.filter((r) => r.mode === 'shift' && r.day === day).map((r) => r.caseId));
+}
+
+/** How many of the cases in the library have been reviewed. Removed cases are not in it. */
+export function reviewedInLibrary(reviews: readonly Review[], all: readonly GameCase[] = CASES): number {
+  const seen = new Set(reviews.map((r) => r.caseId));
+  return all.filter((c) => seen.has(c.id)).length;
+}
+
 /** Reviews that earn points and affect uptime: first attempts plus every shift, in recorded order. */
 export function countedReviews(reviews: readonly Review[]): Review[] {
   const counted = new Set([...firstAttempts(reviews), ...shiftAttempts(reviews)]);
@@ -222,9 +233,14 @@ function computeStreaks(
   return { streak, bestStreak };
 }
 
-export function stats(reviews: Review[], today: string, all: GameCase[] = CASES): Stats {
+export function stats(
+  reviews: Review[],
+  today: string,
+  all: GameCase[] = CASES,
+  { retired = RETIRED }: { retired?: RetiredCase[] } = {},
+): Stats {
   const first = firstAttempts(reviews);
-  const caseById = new Map<string, GameCase>(all.map((c) => [c.id, c]));
+  const caseById = caseFacts(all, retired);
 
   let caught = 0;
   let bugsSeen = 0;

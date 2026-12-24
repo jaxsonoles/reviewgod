@@ -10,6 +10,7 @@ import {
   resolveShift,
   SEASON_DAYS,
   seasonNumber,
+  shiftIds,
   shiftNumber,
 } from './daily';
 import { judge, points } from './scoring';
@@ -417,28 +418,65 @@ describe('resolveShift', () => {
     expect(resolved.map((c) => c.id)).toEqual(saved.ids);
   });
 
-  it('falls back to dailyCases when saved is null, for a different day, or has missing/duplicate ids', () => {
+  it('falls back to dailyCases when saved is null, empty or for a different day', () => {
     const pool = makePool(10, 5);
     const expected = dailyCases('2026-12-16', pool).map((c) => c.id);
+    const other = ['bug-000', 'bug-001'];
+    for (const saved of [null, { day: '2026-12-15', ids: other }, { day: '2026-12-16', ids: [] }]) {
+      expect(resolveShift('2026-12-16', saved, pool).map((c) => c.id)).toEqual(expected);
+    }
+  });
 
-    expect(resolveShift('2026-12-16', null, pool).map((c) => c.id)).toEqual(expected);
-    expect(
-      resolveShift('2026-12-16', { day: '2026-12-15', ids: ['bug-000', 'bug-001'] }, pool).map(
-        (c) => c.id,
-      ),
-    ).toEqual(expected);
-    expect(
-      resolveShift('2026-12-16', { day: '2026-12-16', ids: ['bug-000', 'deleted-id'] }, pool).map(
-        (c) => c.id,
-      ),
-    ).toEqual(expected);
-    expect(
-      resolveShift('2026-12-16', { day: '2026-12-16', ids: ['bug-000', 'bug-000'] }, pool).map(
-        (c) => c.id,
-      ),
-    ).toEqual(expected);
-    expect(
-      resolveShift('2026-12-16', { day: '2026-12-16', ids: [] }, pool).map((c) => c.id),
-    ).toEqual(expected);
+  it('replaces only the slot of a removed case, whichever slot it is', () => {
+    const pool = makePool(20, 10);
+    const day = '2026-12-16';
+    const ids = dailyCases(day, pool).map((c) => c.id);
+    for (const gone of ids) {
+      const left = pool.filter((c) => c.id !== gone);
+      const now = resolveShift(day, { day, ids }, left).map((c) => c.id);
+      expect(now.map((id, i) => (id === ids[i] ? 'same' : 'new'))).toEqual(
+        ids.map((id) => (id === gone ? 'new' : 'same')),
+      );
+      expect(new Set(now).size).toBe(5);
+      expect(left.map((c) => c.id)).toContain(now[ids.indexOf(gone)]);
+    }
+  });
+
+  it('fills a short or repeated pack and trims a long one', () => {
+    const day = '2026-12-16';
+    const pool = makePool(20, 10);
+    const some = pool.slice(0, 7).map((c) => c.id);
+    const resolve = (ids: string[], all = pool) => resolveShift(day, { day, ids }, all).map((c) => c.id);
+    for (const ids of [some.slice(0, 2), [some[0], some[0], some[1]]]) {
+      const now = resolve(ids);
+      expect(now.slice(0, 2)).toEqual(some.slice(0, 2));
+      expect(new Set(now).size).toBe(5);
+    }
+    expect(resolve(some)).toEqual(some.slice(0, 5));
+    // a library smaller than a pack
+    expect(resolve(some.slice(0, 5), pool.slice(0, 3))).toEqual(some.slice(0, 3));
+  });
+});
+
+describe('shiftIds', () => {
+  const day = '2026-12-16';
+  const pool = makePool(20, 10);
+  const ids = dailyCases(day, pool).map((c) => c.id);
+  const without = (...gone: number[]) => pool.filter((c) => !gone.map((i) => ids[i]).includes(c.id));
+
+  it('keeps the slot of a removed case that was already reviewed, and replaces one that was not', () => {
+    const done = new Set([ids[0], ids[1]]);
+    const now = shiftIds(day, { day, ids }, done, without(0, 3));
+    expect(now).toHaveLength(5);
+    expect(now).toEqual(expect.arrayContaining([ids[0], ids[1], ids[2], ids[4]]));
+    expect(now).not.toContain(ids[3]);
+    // stable when it is saved and read again
+    expect(shiftIds(day, { day, ids: now }, done, without(0, 3))).toEqual(now);
+  });
+
+  it('leaves a finished shift alone, even when every case in it is removed', () => {
+    const done = new Set(ids);
+    expect(shiftIds(day, { day, ids }, done, without(4)).sort()).toEqual(ids.slice().sort());
+    expect(shiftIds(day, { day, ids }, done, without(0, 1, 2, 3, 4))).toEqual(ids);
   });
 });

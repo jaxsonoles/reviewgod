@@ -1,11 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
-import { resolveShift, SCHEDULE_VERSION, type SavedShift } from './daily';
+import { SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
 import { newRun, onCallState, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
-import type { Review } from './stats';
+import { shiftDone, type Review } from './stats';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -561,7 +561,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         openShift: (day) =>
           set((state) => {
             if (!DAY_RE.test(day)) return state;
-            const ids = resolveShift(day, state.shift).map((c) => c.id);
+            const ids = shiftIds(day, state.shift, shiftDone(state.reviews, day));
             if (ids.length === 0) return state;
             if (state.shift && state.shift.day === day && sameIds(state.shift.ids, ids)) {
               return state;

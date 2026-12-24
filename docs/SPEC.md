@@ -42,6 +42,7 @@ Pure and tested, except `store.ts`.
 ```ts
 // cases.ts
 export const CASES: GameCase[]; export function getCase(id: string): GameCase | undefined;
+export const RETIRED: RetiredCase[]; // cases removed by an update: a few facts, so medals and accuracy keep them
 export const CATEGORY_LABELS: Record<Category, string>;
 // scoring.ts
 export type Verdict = 'caught'|'close'|'wrong-line'|'got-through'|'clean-approve'|'false-alarm';
@@ -91,7 +92,8 @@ Earned from what you did and from true facts about the cases, for example catchi
 // On-call reviews earn points and count for stats only when they are a first attempt, exactly like practice.
 // daily.ts: today's pack must not change when an app update adds cases.
 export interface SavedShift { day: string; ids: string[] }
-export function resolveShift(day: string, saved: SavedShift | null, all?: GameCase[]): GameCase[];
+export function resolveShift(day: string, saved: SavedShift | null, all?: GameCase[]): GameCase[]; // a removed case gives up only its own slot
+export function shiftIds(day: string, saved: SavedShift | null, done: ReadonlySet<string>, all?: GameCase[]): string[]; // as above, but a removed case already reviewed that day keeps its slot
 // oncall.ts
 export const ERROR_BUDGET = 3;
 export interface OnCallRun { id: string; startedAt: number; order: string[] }

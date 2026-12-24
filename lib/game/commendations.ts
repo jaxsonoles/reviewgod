@@ -1,4 +1,4 @@
-import { CASES } from './cases';
+import { caseFacts, CASES, RETIRED } from './cases';
 import { dayIndex } from './daily';
 import { isGood } from './scoring';
 import {
@@ -8,7 +8,7 @@ import {
   shiftReviewsByDay,
   type Review,
 } from './stats';
-import type { GameCase } from './types';
+import type { GameCase, RetiredCase } from './types';
 
 export interface Commendation {
   id: string;
@@ -27,7 +27,7 @@ interface CommendationSpec {
 interface EvalContext {
   counted: Review[];
   byDay: Map<string, Review[]>;
-  caseById: Map<string, GameCase>;
+  caseById: Map<string, RetiredCase>;
   poolSize: number;
   /** recorded position of each review: the true order of events */
   pos: Map<Review, number>;
@@ -66,7 +66,7 @@ function streakMatchAt(
 
 function distinctReposAt(
   list: readonly Review[],
-  caseById: Map<string, GameCase>,
+  caseById: Map<string, RetiredCase>,
   target: number,
 ): number | null {
   const repos = new Set<string>();
@@ -164,11 +164,11 @@ const SPECS: CommendationSpec[] = [
     title: 'Cold case',
     description: 'Catch a bug that went unfixed for at least a year.',
     check: ({ counted, caseById }) =>
-      nthMatchAt(counted, 1, (r) => {
-        if (!isBugCaught(r.verdict)) return false;
-        const c = caseById.get(r.caseId);
-        return c !== undefined && c.outcome.type !== 'held' && c.outcome.daysLive >= 365;
-      }),
+      nthMatchAt(
+        counted,
+        1,
+        (r) => isBugCaught(r.verdict) && (caseById.get(r.caseId)?.daysLive ?? 0) >= 365,
+      ),
   },
   {
     id: 'read-the-red',
@@ -242,11 +242,19 @@ const SPECS: CommendationSpec[] = [
   },
 ];
 
-export function commendations(reviews: Review[], all: GameCase[] = CASES): Commendation[] {
+export interface CommendationOptions {
+  retired?: RetiredCase[];
+}
+
+export function commendations(
+  reviews: Review[],
+  all: GameCase[] = CASES,
+  { retired = RETIRED }: CommendationOptions = {},
+): Commendation[] {
   const ctx: EvalContext = {
     counted: countedReviews(reviews),
     byDay: shiftReviewsByDay(reviews),
-    caseById: new Map<string, GameCase>(all.map((c) => [c.id, c])),
+    caseById: caseFacts(all, retired),
     poolSize: all.length,
     pos: new Map(reviews.map((r, i) => [r, i])),
   };
