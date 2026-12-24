@@ -1,6 +1,7 @@
 import '@/global.css';
 
 import { FONTS } from '@/components/shell/fonts';
+import { SaveNotice } from '@/components/shell/save-notice';
 import { ThemeSync } from '@/components/shell/theme-sync';
 import { NAV_THEME } from '@/lib/theme';
 import { PortalHost } from '@rn-primitives/portal';
@@ -44,6 +45,7 @@ export default function RootLayout() {
           ) : null}
           <ThemeSync />
           <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+          <SaveNotice />
           <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
           <PortalHost />
         </ThemeProvider>
