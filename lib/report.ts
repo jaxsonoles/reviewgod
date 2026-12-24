@@ -1,4 +1,5 @@
 import app from '@/app.json';
+import { getCase } from './game/cases';
 
 /** The project's home on GitHub. Every link the app builds to its own repository starts here. */
 export const REPO_URL = 'https://github.com/jaxsonoles/reviewgod';
@@ -20,6 +21,8 @@ const MAX_LINES = 30;
 const PLAIN_WORD = /^[\w$#.,;!()+-]+:?$/;
 const CONTRACTION = /([a-z])'(?:[a-z]|re|ve|ll)([.,;:)]*)$/;
 const IP_ADDRESS = /\d\.\d+\.\d/;
+/** Long with a digit in it, as keys and ids are, or a dash and a dot, as host names have. Names in code are neither. */
+const KEY_OR_HOST = /^(?=.*\d).{20}|^.{60}|-.*\.\w|\.\w.*-/;
 /** What engines put in quotes right after these words is a name from the code. Any other quote may hold anything. */
 const NAMES_CODE = /^\(?(?:reading|setting|evaluating|property|execute|construct)$/i;
 const QUOTED_NAME = /^(['"])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\1[.,;:)]*$/;
@@ -27,11 +30,16 @@ const QUOTED_NAME = /^(['"])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\1[.,;:)]*$/;
 const STARTS_PRIVATE = /^\(?(?:["'`\u2018\u201C\\/]|[a-z][a-z0-9+.-]*:\/\/|[a-z]:[\\/])/i;
 
 const CODE_FILE = /^[\w.$+[\]-]+\.(?:jsx?|mjs|cjs|tsx?|bundle|jsbundle|hbc)$/i;
-/** `at name (address:1:2)` or `at address:1:2`, from Chrome and phones. */
-const AT_FRAME = /^at (?:(?:async |new )?([\w$.<>]+)(?: \[as [\w$.]+\])? \((?:address at )?)?(.*):(\d+):(\d+)\)?$/;
+/** `at name (address:1:2)`, from Chrome and phones. */
+const AT_FRAME = /^at (?:async |new )?([\w$.<>]+)(?: \[as [\w$.]+\])? \((?:address at )?(.*):(\d+):(\d+)\)$/;
+/** `at address:1:2`, for a function without a name. */
+const AT_ADDRESS = /^at ()(.*):(\d+):(\d+)$/;
 const BUILT_IN_FRAME = /^at [\w$.<>]+ \((?:native|<anonymous>)\)$/;
 /** `name@https://address:1:2`, from Safari and Firefox. */
 const NAME_AT_FRAME = /^(?:([\w$.]+)[/<]*|[^@]*)@([a-z][a-z-]*:\/\/.*):(\d+):(\d+)$/i;
+
+/** The screens of the game. Any other address may hold anything. */
+export const SCREENS = ['practice', 'postmortems', 'you', 'about', 'licenses', 'oncall', 'report', 'tutorial', 'welcome'];
 
 function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}...` : text;
@@ -57,7 +65,7 @@ function safeStart(message: string): string {
   if (message.length > MAX_RAW_MESSAGE) words.pop();
   const end = words.findIndex(
     (word, i) =>
-      (!PLAIN_WORD.test(word.replace(CONTRACTION, '$1$2')) || IP_ADDRESS.test(word)) &&
+      (!PLAIN_WORD.test(word.replace(CONTRACTION, '$1$2')) || IP_ADDRESS.test(word) || KEY_OR_HOST.test(word)) &&
       !(QUOTED_NAME.test(word) && NAMES_CODE.test(words[i - 1] ?? ''))
   );
   if (end < 0 && message.length <= MAX_RAW_MESSAGE) return cut(words.join(' '), MAX_MESSAGE);
@@ -84,7 +92,7 @@ function fileName(address: string): string {
 /** One call: the function, the file name, the line and the column. Anything else is not a call. */
 function frame(line: string): string | null {
   if (BUILT_IN_FRAME.test(line)) return line;
-  const m = AT_FRAME.exec(line) ?? NAME_AT_FRAME.exec(line);
+  const m = AT_FRAME.exec(line) ?? AT_ADDRESS.exec(line) ?? NAME_AT_FRAME.exec(line);
   if (!m) return null;
   const place = `${fileName(m[2])}:${m[3]}:${m[4]}`;
   return m[1] ? `at ${m[1]} (${place})` : `at ${place}`;
@@ -97,7 +105,7 @@ function frames(error: unknown): string[] {
   // Most engines repeat the message above the calls, and a message can hold lines that look like calls.
   const message = field(error, 'message');
   const at = message ? stack.indexOf(message) : -1;
-  if (at >= 0 && at < 100 && /^[\w ]+: $/.test(stack.slice(0, at))) stack = stack.slice(at + message.length);
+  if (at >= 0 && at < 100 && /^(?:.*: )?$/.test(stack.slice(0, at))) stack = stack.slice(at + message.length);
   return stack
     .slice(0, MAX_RAW_STACK)
     .split('\n')
@@ -114,8 +122,8 @@ function frames(error: unknown): string[] {
  */
 export function errorDetails(error: unknown, at: { route: string | undefined; platform: string }): string {
   const path = (at.route ?? '').slice(0, 200).split(/[?#]/, 1)[0];
-  const route = /^\/[\w/-]*$/.test(path) ? path : 'unknown';
-  const caseId = /^\/review\/([^/]+)/.exec(route)?.[1];
+  const caseId = getCase(/^\/review\/([^/]+)$/.exec(path)?.[1] ?? '')?.id;
+  const route = path === '/' || caseId || SCREENS.includes(path.slice(1)) ? path : 'unknown';
   return [
     errorLine(error),
     '',
@@ -138,12 +146,12 @@ function issueUrl(title: string, body: string): string {
 export function errorIssueUrl(details: string): string {
   // Half an emoji cannot be put in a link.
   const whole = (text: string) => text.replace(/[\uD800-\uDFFF]/gu, '');
-  const lines = whole(details).replace(/```/g, "'''").split('\n', MAX_LINES);
+  const lines = details.split('\n', MAX_LINES).map((l) => whole(l.slice(0, MAX_URL)).replace(/```/g, "'''"));
   const url = () =>
     issueUrl(`Error: ${whole(cut(lines[0], 80))}`, `What were you doing when this happened?\n\n\n\`\`\`\n${lines.join('\n')}\n\`\`\``);
   const tooLong = () => url().length > MAX_URL;
   // Frames matter least, then the end of the message. The route and the case go only if nothing else is left to drop.
-  while (tooLong() && lines[lines.length - 1].startsWith('at ')) lines.pop();
+  while (tooLong() && lines.length > 1 && lines[lines.length - 1].startsWith('at ')) lines.pop();
   const message = lines[0];
   for (let max = message.length >> 1; tooLong() && max > 0; max >>= 1) lines[0] = whole(cut(message, max));
   while (tooLong() && lines.length > 1) lines.pop();

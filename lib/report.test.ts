@@ -1,6 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { APP_VERSION, errorDetails, errorIssueUrl, problemIssueUrl, REPO_URL } from './report';
+import { readdirSync } from 'node:fs';
+import { APP_VERSION, errorDetails, errorIssueUrl, problemIssueUrl, REPO_URL, SCREENS } from './report';
 
 const AT = { route: '/review/click-confirm-none', platform: 'web' };
 
@@ -145,6 +146,38 @@ describe('errorDetails', () => {
     expect(errorDetails(crash('x', ''), { route: '/review/click-confirm-none?user=ada', platform: 'web' })).toContain('Case: click-confirm-none');
   });
 
+  it('names only addresses the game has', () => {
+    const routeOf = (route: string) => /^Route: (.*)$/m.exec(errorDetails(crash('x', ''), { route, platform: 'web' }))![1];
+    for (const route of ['/Users/ada/projects', '/ada', '/review/ada-secret', '/review/click-confirm-none/ada']) expect(routeOf(route)).toBe('unknown');
+    for (const route of ['/', '/you', '/review/click-confirm-none']) expect(routeOf(route)).toBe(route);
+    const files = ['app', 'app/(tabs)'].flatMap((dir) => readdirSync(dir)).filter((name) => /^[a-z]+\.tsx$/.test(name));
+    expect(files.map((name) => name.slice(0, -4)).filter((name) => name !== 'index').sort()).toEqual([...SCREENS].sort());
+  });
+
+  it('leaves out keys, ids and host names, but keeps names from the code', () => {
+    const secrets = [
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZGEifQ.SflKxwRJSMeKKF2QT4fw',
+      'ghp_1234567890abcdefghijklmnopqrstuvwxyz',
+      '550e8400-e29b-41d4-a716-446655440000',
+      'ada-lovelace.internal.example',
+    ];
+    for (const secret of secrets) expect(errorDetails(crash(`Failed for ${secret} now`, ''), AT)).not.toContain(secret.slice(0, 12));
+    const plain = 'item.review.outcome.getTimelineEntries is not a function';
+    expect(errorDetails(crash(plain, ''), AT)).toStartWith(`TypeError: ${plain}\n`);
+  });
+
+  it('takes no name from a message or a folder that looks like a call', () => {
+    const message = 'bad\n    at Ada (secret.js:1:2)';
+    for (const head of ['My-Error: ', 'Uncaught (in promise) TypeError: ', '']) {
+      const text = errorDetails(crash(message, `${head}${message}\n    at real (app.js:3:4)`, 'My-Error'), AT);
+      expect(text).toContain('at real (app.js:3:4)');
+      expect(text).not.toContain('Ada');
+    }
+    const text = errorDetails(crash('x', 'TypeError: x\n    at Ada (Lovelace)/projects/a.ts:1:2'), AT);
+    expect(text).toContain('at a.ts:1:2');
+    expect(text).not.toContain('Ada');
+  });
+
   it('survives an error whose fields are not text or cannot be read', () => {
     const odd = Object.assign(new Error('x'), { stack: 42, name: {}, message: null });
     expect(errorDetails(odd, AT)).toStartWith('Error');
@@ -202,6 +235,10 @@ describe('errorIssueUrl', () => {
     // Frames go only as far as they must.
     const fits = errorIssueUrl(['Error: x', ...tail, ...frames, ...Array(200).fill('at g (a.js:1:1)')].join('\n'));
     expect(bodyOf(fits)).toContain('at f7 (a.js:1:7)');
+  });
+
+  it('survives text that is nothing but one long call', () => {
+    expect(errorIssueUrl(`at ${'x'.repeat(5000)}`).length).toBeLessThanOrEqual(4000);
   });
 
   it('is quick on more lines than a report ever has', () => {
