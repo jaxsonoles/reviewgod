@@ -5,7 +5,7 @@ import type { LineRef } from '@/lib/game/types';
 import { cn } from '@/lib/utils';
 import { ChevronDown, ChevronRight, UnfoldVertical } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { DiffLineRow } from './diff-line-row';
 import { sameRef, type ModelFile, type ModelLine, type Row } from './diff-model';
 import { LineNoteRow, type LineNote } from './line-note';
@@ -29,7 +29,9 @@ export interface DiffFileProps {
 
 export function DiffFile(props: DiffFileProps) {
   const { file, rows, wrap, open } = props;
+  const { width: windowWidth } = useWindowDimensions();
   const [viewport, setViewport] = React.useState(0);
+  const [wrapWidth, setWrapWidth] = React.useState(0);
   const scrollRef = React.useRef<ScrollView>(null);
 
   const hasSelection = !!props.selected && props.selected.path === file.path;
@@ -41,10 +43,23 @@ export function DiffFile(props: DiffFileProps) {
   const dir = slash >= 0 ? file.path.slice(0, slash + 1) : '';
   const name = file.path.slice(slash + 1);
 
+  const gutterTotal = props.bothGutters ? props.gutterWidth * 2 : props.gutterWidth;
+  // Sign column is w-5 (20px) and code container has pr-3 (12px).
+  const fileWidth = Math.min(wrapWidth || viewport || windowWidth, windowWidth);
+  const codeWidth = wrap ? Math.max(0, fileWidth - gutterTotal - 20 - 12) : undefined;
+
   const content = (
-    <View style={!wrap && viewport ? { minWidth: viewport } : undefined}>
+    <View
+      onLayout={wrap ? (e) => setWrapWidth(e.nativeEvent.layout.width) : undefined}
+      style={!wrap && viewport ? { minWidth: viewport } : undefined}>
       {rows.map((row) => (
-        <RowView key={row.key} row={row} {...props} fullWidth={wrap ? undefined : viewport} />
+        <RowView
+          key={row.key}
+          row={row}
+          {...props}
+          fullWidth={wrap ? undefined : viewport}
+          codeWidth={codeWidth}
+        />
       ))}
     </View>
   );
@@ -86,7 +101,12 @@ export function DiffFile(props: DiffFileProps) {
   );
 }
 
-function RowView({ row, fullWidth, ...p }: DiffFileProps & { row: Row; fullWidth?: number }) {
+function RowView({
+  row,
+  fullWidth,
+  codeWidth,
+  ...p
+}: DiffFileProps & { row: Row; fullWidth?: number; codeWidth?: number }) {
   if (row.type === 'hunk') {
     return (
       <View className="bg-diff-hunk flex-row items-center gap-3 px-3 py-1.5">
@@ -125,6 +145,7 @@ function RowView({ row, fullWidth, ...p }: DiffFileProps & { row: Row; fullWidth
         item={item}
         domId={`dl-${item.key}`}
         wrap={p.wrap}
+        codeWidth={codeWidth}
         bothGutters={p.bothGutters}
         gutterWidth={p.gutterWidth}
         selected={isSelected}
