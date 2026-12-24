@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/empty-state';
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { ListSkeleton } from '@/components/common/list-skeleton';
 import { formatDay } from '@/components/game/dates';
 import { firstReviewMap, reviewHref } from '@/components/game/progress';
@@ -21,6 +22,8 @@ const GROUPS: { title: string; note: string; verdicts: Verdict[] }[] = [
   { title: 'Missed the mark', note: 'False alarms and comments on the wrong line.', verdicts: ['false-alarm', 'wrong-line'] },
   { title: 'Handled', note: 'Caught, close, or approved clean.', verdicts: ['caught', 'close', 'clean-approve'] },
 ];
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function PostmortemsScreen() {
   const hydrated = useGame((s) => s.hydrated);

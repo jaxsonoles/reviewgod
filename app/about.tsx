@@ -1,3 +1,4 @@
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { Prose, Section } from '@/components/outcome/sections';
 import { SubPage } from '@/components/shell/sub-page';
 import { TEAM, TEAM_ORDER } from '@/components/team/team';
@@ -7,6 +8,8 @@ import { View } from 'react-native';
 
 const REAL = ['The code and the diffs', 'Merge, revert and fix dates', 'How long each bug went unfixed', 'Quotes from fix commits', 'Links to commits and issues'];
 const GAME = ['Shifts, on call and the queue', 'The pager and incidents', 'Your teammates', 'Uptime, streaks and commendations', 'Points and ranks'];
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function AboutScreen() {
   const repos = new Set(CASES.map((c) => c.repo)).size;

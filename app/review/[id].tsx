@@ -1,3 +1,4 @@
+import { ReviewErrorBoundary } from '@/components/common/error-view';
 import { NotFoundView } from '@/components/common/not-found-view';
 import { firstReview, shiftReview, useShift, type ReviewMode } from '@/components/game/progress';
 import { ReviewFlow } from '@/components/review/review-flow';
@@ -9,6 +10,8 @@ import { useGame } from '@/lib/game/store';
 import { useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
 import { View } from 'react-native';
+
+export { ReviewErrorBoundary as ErrorBoundary };
 
 export function generateStaticParams(): { id: string }[] {
   return CASES.map((c) => ({ id: c.id }));

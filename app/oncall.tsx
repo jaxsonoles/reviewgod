@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/empty-state';
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { plural } from '@/components/game/dates';
 import { reviewHref } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
@@ -39,6 +40,8 @@ const RULES = [
   { icon: Hourglass, text: 'No timer. Take the time a real review needs.' },
   { icon: Trophy, text: 'Score is how many you handled well. Clear every case for the win.' },
 ];
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function OnCallScreen() {
   const hydrated = useGame((s) => s.hydrated);

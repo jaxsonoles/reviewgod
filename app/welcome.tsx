@@ -1,3 +1,4 @@
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { useLayout } from '@/components/hooks/use-layout';
 import { LogoMark } from '@/components/shell/logo-mark';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,8 @@ const BEATS: Beat[] = [
     ],
   },
 ];
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function WelcomeScreen() {
   const [step, setStep] = React.useState(0);

@@ -1,3 +1,4 @@
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { ListSkeleton } from '@/components/common/list-skeleton';
 import { formatDay } from '@/components/game/dates';
 import { reviewHref, useShift } from '@/components/game/progress';
@@ -21,6 +22,8 @@ import { useGame } from '@/lib/game/store';
 import { router } from 'expo-router';
 import * as React from 'react';
 import { View } from 'react-native';
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function QueueScreen() {
   const hydrated = useGame((s) => s.hydrated);

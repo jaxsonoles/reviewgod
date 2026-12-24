@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/empty-state';
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { ListSkeleton } from '@/components/common/list-skeleton';
 import { nextUnreviewed, pendingShiftIds } from '@/components/game/practice';
 import { firstReviewMap, reviewHref, useShift } from '@/components/game/progress';
@@ -20,6 +21,8 @@ import * as React from 'react';
 import { View } from 'react-native';
 
 const ANY = 'any';
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function PracticeScreen() {
   const hydrated = useGame((s) => s.hydrated);

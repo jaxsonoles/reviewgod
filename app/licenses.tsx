@@ -1,3 +1,4 @@
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { SubPage } from '@/components/shell/sub-page';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -14,6 +15,8 @@ interface Licence {
 }
 
 const LICENCES = Object.entries(licenses as Record<string, Licence>).sort(([a], [b]) => a.localeCompare(b));
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function LicensesScreen() {
   return (

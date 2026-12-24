@@ -1,5 +1,6 @@
 import '@/global.css';
 
+import { AppErrorBoundary } from '@/components/common/error-view';
 import { FONTS } from '@/components/shell/fonts';
 import { SaveNotice } from '@/components/shell/save-notice';
 import { ThemeSync } from '@/components/shell/theme-sync';
@@ -17,7 +18,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
 
-export { ErrorBoundary } from 'expo-router';
+export { AppErrorBoundary as ErrorBoundary };
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
