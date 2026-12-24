@@ -468,7 +468,7 @@ describe('shiftIds', () => {
     const done = new Set([ids[0], ids[1]]);
     const now = shiftIds(day, { day, ids }, done, without(0, 3));
     expect(now).toHaveLength(5);
-    expect(now).toEqual(expect.arrayContaining([ids[0], ids[1], ids[2], ids[4]]));
+    expect(now).toEqual([ids[0], ids[1], ids[2], now[3], ids[4]]);
     expect(now).not.toContain(ids[3]);
     // stable when it is saved and read again
     expect(shiftIds(day, { day, ids: now }, done, without(0, 3))).toEqual(now);
@@ -476,7 +476,10 @@ describe('shiftIds', () => {
 
   it('leaves a finished shift alone, even when every case in it is removed', () => {
     const done = new Set(ids);
-    expect(shiftIds(day, { day, ids }, done, without(4)).sort()).toEqual(ids.slice().sort());
+    expect(shiftIds(day, { day, ids }, done, without(4))).toEqual(ids);
     expect(shiftIds(day, { day, ids }, done, without(0, 1, 2, 3, 4))).toEqual(ids);
+    // even when there are fewer cases left than a shift has
+    const few = pool.filter((c) => ids.slice(2).includes(c.id));
+    expect(shiftIds(day, { day, ids }, done, few)).toEqual(ids);
   });
 });
