@@ -3,9 +3,19 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { CASES } from './cases';
 import { dailyCases } from './daily';
-import { useSaveStatus } from './save-status';
+import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { stats, type Review } from './stats';
-import { createGameStore, createSafePersistStorage, syncTabs, useGame, type GameStore } from './store';
+import {
+  checkStorage,
+  createGameStore,
+  createSafePersistStorage,
+  exportSave,
+  readExport,
+  syncTabs,
+  useGame,
+  type GameStore,
+  type PersistedGameState,
+} from './store';
 
 function makeReview(overrides: Partial<Review> = {}): Review {
   return {
@@ -51,7 +61,7 @@ afterEach(() => {
     replacedAt: 0,
     editedAt: {},
   });
-  useSaveStatus.setState({ problem: null });
+  useSaveStatus.setState({ problem: null, dismissed: false });
 });
 
 const SAVE_KEY = 'got-through-game';
@@ -703,5 +713,116 @@ describe('a save that cannot be read or written', () => {
     await settle();
     expect(savedState(map).reviews).toEqual([]);
     expect(problem()).toBeNull();
+  });
+});
+
+describe('storage check', () => {
+  it('reports storage that refuses writes, and leaves nothing behind when it works', async () => {
+    const { raw, map } = makeMemoryStorage();
+    await checkStorage(raw);
+    expect(useSaveStatus.getState().problem).toBeNull();
+    expect(map.size).toBe(0);
+    raw.setItem = async () => {
+      throw new Error('blocked');
+    };
+    await checkStorage(raw);
+    expect(useSaveStatus.getState().problem).toBe('write');
+  });
+
+  it('keeps a dismissed notice closed for the same problem and reopens it when the problem comes back', async () => {
+    const { raw } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const { setItem } = raw;
+    const fail = async () => {
+      throw new Error('quota');
+    };
+    const review = async (caseId: string) => {
+      tab.getState().addReview(makeReview({ caseId }));
+      await settle();
+    };
+    raw.setItem = fail;
+    await review('a');
+    dismissSaveProblem();
+    await review('b');
+    expect(useSaveStatus.getState()).toEqual({ problem: 'write', dismissed: true });
+    raw.setItem = setItem;
+    await review('c');
+    raw.setItem = fail;
+    await review('d');
+    expect(useSaveStatus.getState()).toEqual({ problem: 'write', dismissed: false });
+  });
+});
+
+describe('export and import', () => {
+  function importable(text: string): PersistedGameState {
+    const save = readExport(text);
+    if (typeof save === 'string') throw new Error(save);
+    return save;
+  }
+
+  it('restores everything on a fresh profile', async () => {
+    const from = await openTab(makeMemoryStorage().raw);
+    from.getState().setSetting('onboarded', true);
+    from.getState().setSetting('theme', 'dark');
+    from.getState().openShift('2026-12-16');
+    from.getState().startOnCall();
+    const run = from.getState().onCall.run!;
+    from.getState().addReview(makeReview({ caseId: run.order[0], mode: 'oncall', run: run.id }));
+    from.getState().finishOnCall();
+    const { reviews, settings, shift, onCall } = from.getState();
+
+    const { raw, map } = makeMemoryStorage();
+    const to = await openTab(raw);
+    to.getState().openShift('2026-12-20');
+    to.getState().importSave(importable(exportSave(from.getState())));
+    await settle();
+    expect(to.getState()).toMatchObject({ reviews, settings, shift, onCall });
+    expect(savedState(map)).toMatchObject({ reviews, settings, shift, onCall });
+    expect((await openTab(raw)).getState()).toMatchObject({ reviews, settings, shift, onCall });
+  });
+
+  it('replaces progress for good, even with a stale tab open', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const first = await openTab(raw);
+    first.getState().addReview(makeReview({ caseId: 'old' }));
+    first.getState().setSetting('theme', 'dark');
+    await settle();
+    const stale = await openTab(raw);
+    const text = JSON.stringify({ version: 2, state: { reviews: [makeReview({ caseId: 'imported' })] } });
+    first.getState().importSave(importable(text));
+    await settle();
+    stale.getState().openShift('2026-12-16');
+    await settle();
+    for (const state of [savedState(map), first.getState(), stale.getState()]) {
+      expect(caseIds(state.reviews)).toEqual(['imported']);
+      expect(state.settings.theme).toBe('system');
+    }
+  });
+
+  it('may replace a save that could not be loaded', async () => {
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: '{"version":2,"sta' });
+    const tab = await openTab(raw);
+    tab.getState().importSave(importable(JSON.stringify({ version: 2, state: { reviews: [makeReview()] } })));
+    await settle();
+    expect(savedState(map).reviews).toHaveLength(1);
+    expect(useSaveStatus.getState().problem).toBeNull();
+  });
+
+  it('rejects anything that is not an export', () => {
+    const state = { reviews: [makeReview()] };
+    const bad = [
+      '',
+      'hello',
+      'null',
+      '[]',
+      JSON.stringify(state),
+      JSON.stringify({ state }),
+      JSON.stringify({ version: 2, state: {} }),
+      JSON.stringify({ version: 2, state: { reviews: [{ name: 'someone else' }] } }),
+      JSON.stringify({ version: 2, state }).slice(0, -5),
+    ];
+    for (const text of bad) expect(readExport(text)).toBe('invalid');
+    expect(readExport(JSON.stringify({ version: 99, state }))).toBe('newer');
+    expect(readExport(JSON.stringify({ version: 2, state: { reviews: [] } }))).toMatchObject({ reviews: [] });
   });
 });

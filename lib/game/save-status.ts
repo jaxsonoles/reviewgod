@@ -11,11 +11,17 @@ export type SaveProblem = 'unreadable' | 'corrupt' | 'outdated' | 'write';
 
 interface SaveStatus {
   problem: SaveProblem | null;
+  /** the player closed the notice about this problem */
+  dismissed: boolean;
 }
 
 /** Kept apart from the game store, where every change is itself saved. */
-export const useSaveStatus = create<SaveStatus>()(() => ({ problem: null }));
+export const useSaveStatus = create<SaveStatus>()(() => ({ problem: null, dismissed: false }));
 
 export function reportSaveProblem(problem: SaveProblem | null): void {
-  if (useSaveStatus.getState().problem !== problem) useSaveStatus.setState({ problem });
+  if (useSaveStatus.getState().problem !== problem) useSaveStatus.setState({ problem, dismissed: false });
+}
+
+export function dismissSaveProblem(): void {
+  useSaveStatus.setState({ dismissed: true });
 }
