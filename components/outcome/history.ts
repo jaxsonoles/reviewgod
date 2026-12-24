@@ -1,14 +1,8 @@
-import { formatDay, formatIsoDate, plural } from '@/components/game/dates';
+import { formatDay, formatIsoDate, plural, yearsUntil } from '@/components/game/dates';
 import type { GameCase } from '@/lib/game/types';
 import { GitMerge, ShieldCheck, Undo2, Wrench } from 'lucide-react-native';
 import type { LinkItem } from './sections';
 import type { TimelineItem } from './timeline';
-
-function years(n: number): string {
-  if (n < 1) return 'less than a year';
-  const r = Math.round(n * 10) / 10;
-  return `${r % 1 === 0 ? r.toFixed(0) : r} ${r === 1 ? 'year' : 'years'}`;
-}
 
 /** The real dates, straight from the case data. */
 export function caseTimeline(c: GameCase): TimelineItem[] {
@@ -24,13 +18,13 @@ export function caseTimeline(c: GameCase): TimelineItem[] {
   if (o.type === 'held') {
     return [
       merged,
-      { type: 'span', label: `${years(o.yearsLive)} and counting`, tone: 'good' },
+      { type: 'span', label: `On the main branch for ${yearsUntil(c.original.date, o.checked)}`, tone: 'good' },
       {
         type: 'event',
         icon: ShieldCheck,
         tone: 'good',
         date: formatDay(o.checked, { year: true }),
-        title: 'Checked: still on the default branch',
+        title: 'Last checked: still on the main branch',
         detail: `HEAD at ${o.headSha.slice(0, 7)}`,
       },
     ];

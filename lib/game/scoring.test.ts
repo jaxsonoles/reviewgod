@@ -37,7 +37,6 @@ function makeCase(overrides: Partial<GameCase> = {}): GameCase {
       type: 'held',
       checked: '2026-01-01',
       headSha: 'def456',
-      yearsLive: 2,
     },
     happened: 'Happened',
     why: 'Why',
