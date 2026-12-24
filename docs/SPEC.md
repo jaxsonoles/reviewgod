@@ -64,7 +64,7 @@ export interface DayStatus { day: string; state: 'none'|'partial'|'ok'|'degraded
 export function uptimeStrip(reviews: Review[], today: string, days: number, all?: GameCase[], packs?: SavedShift[]): DayStatus[]; // oldest first
 export interface Rank { id: string; title: string; min: number; blurb: string }
 export const RANKS: Rank[]; export function rankFor(points: number): { rank: Rank; next: Rank | null; progress: number };
-export function shareText(day: string, reviews: Review[], packs?: SavedShift[]): string;
+export function shareText(day: string, reviews: Review[], packs?: SavedShift[], url?: string): string; // no titles, repos or ids; a streak of 2 or more; `expo.extra.publicUrl` last, if set
 // store.ts  (zustand + AsyncStorage, versioned, survives corrupt data)
 export const useGame: // { hydrated, reviews, settings: { haptics, theme: 'system'|'light'|'dark', onboarded }, addReview, setSetting, reset }
 ```
@@ -102,6 +102,7 @@ export interface OnCallRun { id: string; startedAt: number; order: string[] }
 export function newRun(seed: number, reviews: Review[], all?: GameCase[]): OnCallRun; // all cases, never-reviewed ones first, bugs and clean well mixed
 export interface OnCallState { handled: number; good: number; misses: number; budgetLeft: number; points: number; nextId: string | null; over: boolean; cleared: boolean }
 export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[]): OnCallState;
+export function onCallShareText(state: OnCallState, url?: string): string; // same rules as shareText
 // commendations.ts
 export interface Commendation { id: string; title: string; description: string; earnedAt: number | null }
 export function commendations(reviews: Review[], all?: GameCase[], o?: { packs?: SavedShift[]; retired?: RetiredCase[]; earned?: EarnedDates }): Commendation[]; // stable order, about ten

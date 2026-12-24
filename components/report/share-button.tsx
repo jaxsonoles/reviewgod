@@ -1,6 +1,7 @@
-import { Button } from '@/components/ui/button';
+import { Button, type ButtonProps } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { cn } from '@/lib/utils';
 import * as Clipboard from 'expo-clipboard';
 import { Check, Share2 } from 'lucide-react-native';
 import * as React from 'react';
@@ -15,7 +16,7 @@ const LABEL: Record<Status, string> = {
 };
 
 /** Copies the share text, and opens the system share sheet where there is one. */
-export function ShareButton({ text }: { text: string }) {
+export function ShareButton({ text, variant }: { text: string; variant?: ButtonProps['variant'] }) {
   const [status, setStatus] = React.useState<Status>('idle');
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -37,8 +38,8 @@ export function ShareButton({ text }: { text: string }) {
   };
 
   return (
-    <Button size="lg" onPress={share} accessibilityHint="Copies a summary without spoilers">
-      <Icon as={status === 'copied' ? Check : Share2} className="text-primary-foreground size-4" />
+    <Button size="lg" variant={variant} onPress={share} accessibilityHint="Copies a summary without spoilers">
+      <Icon as={status === 'copied' ? Check : Share2} className={cn('size-4', !variant && 'text-primary-foreground')} />
       <Text aria-live="polite">{LABEL[status]}</Text>
     </Button>
   );

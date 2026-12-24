@@ -3,6 +3,7 @@ import { compareIds, hash32, mulberry32, shuffle } from './rng';
 import { isGood } from './scoring';
 import { firstAttempts, type Review } from './stats';
 import type { GameCase } from './types';
+import { PUBLIC_URL } from '../public-url';
 
 export const ERROR_BUDGET = 3;
 
@@ -170,4 +171,16 @@ export function onCallState(
     over,
     cleared,
   };
+}
+
+/** What the player shares about a run: no titles, projects or answers. `url` goes last, if there is one. */
+export function onCallShareText(state: OnCallState, url: string = PUBLIC_URL): string {
+  return [
+    'Got Through, on call',
+    `${state.good} of ${state.handled} handled well`,
+    `Error budget left: ${state.budgetLeft} of ${ERROR_BUDGET}`,
+    url,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
