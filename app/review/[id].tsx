@@ -3,7 +3,6 @@ import { firstReview, shiftReview, useShift, type ReviewMode } from '@/component
 import { ReviewFlow } from '@/components/review/review-flow';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CASES, getCase } from '@/lib/game/cases';
-import { dayKey } from '@/lib/game/daily';
 import { onCallState } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
@@ -20,6 +19,7 @@ interface Resolved {
   mode: ReviewMode;
   pos: number | null;
   total: number;
+  shiftDay: string | null;
   run: string | null;
   existing: Review | null;
 }
@@ -48,17 +48,17 @@ export default function ReviewScreen() {
       const state = onCallState(run, reviews);
       if (doneAt >= 0 || state.nextId === item.id) {
         const pos = doneAt >= 0 ? doneAt + 1 : state.handled + 1;
-        setResolved({ key, mode: 'oncall', pos, total: 0, run: run.id, existing: doneAt >= 0 ? runReviews[doneAt] : null });
+        setResolved({ key, mode: 'oncall', pos, total: 0, shiftDay: null, run: run.id, existing: doneAt >= 0 ? runReviews[doneAt] : null });
         return;
       }
     }
 
     if (params.mode === 'shift' && idx >= 0 && !retry) {
-      setResolved({ key, mode: 'shift', pos: idx + 1, total: shift.total, run: null, existing: shiftReview(reviews, item.id, dayKey()) });
+      setResolved({ key, mode: 'shift', pos: idx + 1, total: shift.total, shiftDay: shift.day, run: null, existing: shiftReview(reviews, item.id, shift.day) });
       return;
     }
 
-    setResolved({ key, mode: 'practice', pos: null, total: 0, run: null, existing: retry ? null : firstReview(reviews, item.id) });
+    setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, existing: retry ? null : firstReview(reviews, item.id) });
   }, [hydrated, item, reviews, resolved, params.mode, params.run, retry, key, shift, run]);
 
   if (!item) {
@@ -88,6 +88,7 @@ export default function ReviewScreen() {
       mode={resolved.mode}
       pos={resolved.pos}
       total={resolved.total}
+      shiftDay={resolved.shiftDay}
       run={resolved.run}
       retry={retry}
       existing={resolved.existing}

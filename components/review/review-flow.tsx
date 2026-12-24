@@ -1,5 +1,5 @@
 import { DiffView } from '@/components/diff/diff-view';
-import { momentsOf, type Moments } from '@/components/game/moments';
+import { recordReview, type Moments, type Recorded } from '@/components/game/moments';
 import { firstReview, type ReviewMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
 import { useHaptics } from '@/components/hooks/use-haptics';
@@ -32,6 +32,8 @@ interface ReviewFlowProps {
   mode: ReviewMode;
   pos: number | null;
   total: number;
+  /** the day of the shift this page belongs to, null outside a shift */
+  shiftDay: string | null;
   /** the on-call run this review belongs to */
   run: string | null;
   retry: boolean;
@@ -49,15 +51,10 @@ function blockedLine(item: GameCase, d: Decision): { number: number; text: strin
   return null;
 }
 
-interface Saved {
-  review: Review;
-  moments: Moments;
-}
-
 type Phase =
   | { name: 'review' }
   /** `saved` is set the moment an option is picked, so leaving the page cannot undo the answer */
-  | { name: 'diagnose'; decision: Decision; verdict: Verdict; took: number; saved: Saved | null }
+  | { name: 'diagnose'; decision: Decision; verdict: Verdict; took: number; saved: Recorded | null }
   | { name: 'outcome'; review: Review; fresh: boolean; moments: Moments | null };
 
 const BACK = {
@@ -67,11 +64,10 @@ const BACK = {
 } as const;
 
 /** Review, then (on a hit) diagnosis, then what actually happened. */
-export function ReviewFlow({ item, mode, pos, total, run, retry, existing }: ReviewFlowProps) {
+export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, existing }: ReviewFlowProps) {
   const { wide } = useLayout();
   const insets = useSafeAreaInsets();
   const haptic = useHaptics();
-  const addReview = useGame((s) => s.addReview);
   const reviews = useGame((s) => s.reviews);
   const onCallRun = useGame((s) => s.onCall.run);
 
@@ -85,7 +81,7 @@ export function ReviewFlow({ item, mode, pos, total, run, retry, existing }: Rev
     existing ? { name: 'outcome', review: existing, fresh: false, moments: null } : { name: 'review' }
   );
   // One undecided attempt at this case. Leaving and coming back keeps its clock and its hint.
-  const [attemptKey] = React.useState(() => `${mode}|${item.id}|${run ?? ''}|${retry ? 'retry' : ''}|${dayKey()}`);
+  const [attemptKey] = React.useState(() => `${mode}|${item.id}|${run ?? ''}|${retry ? 'retry' : ''}|${shiftDay ?? dayKey()}`);
   const [carried] = React.useState(() => recallAttempt(attemptKey));
   // Time on the diff, from first sight to the decision, paused while the app or tab is hidden.
   const readMs = useActiveMs(phase.name === 'review', carried.ms);
@@ -95,7 +91,7 @@ export function ReviewFlow({ item, mode, pos, total, run, retry, existing }: Rev
   const [wrap, setWrap] = React.useState(!wide);
   // Guards against a double tap firing a decision twice before the next render.
   const decided = React.useRef(false);
-  const recorded = React.useRef<Saved | null>(null);
+  const recorded = React.useRef<Recorded | null>(null);
 
   // Leaving mid-review keeps the clock. Leaving at the diagnosis question keeps the decision, without the bonus,
   // so the question cannot be read, skipped and answered later.
@@ -128,11 +124,12 @@ export function ReviewFlow({ item, mode, pos, total, run, retry, existing }: Rev
     rememberAttempt(attemptKey, { hintUsed: true });
   };
 
-  const record = (decision: Decision, verdict: Verdict, diagnosisCorrect: boolean | null, took: number): Saved => {
+  const record = (decision: Decision, verdict: Verdict, diagnosisCorrect: boolean | null, took: number): Recorded => {
     if (recorded.current) return recorded.current;
     const review: Review = {
       caseId: item.id,
-      day: dayKey(),
+      // A shift page counts for its own shift, even when it is submitted after midnight.
+      day: shiftDay ?? dayKey(),
       mode,
       at: Date.now(),
       seconds: took,
@@ -143,13 +140,8 @@ export function ReviewFlow({ item, mode, pos, total, run, retry, existing }: Rev
       diagnosisCorrect,
       points: points(item, verdict, { hintUsed, diagnosisCorrect }),
     };
-    const moments = momentsOf(reviews, review);
-    addReview(review);
+    recorded.current = recordReview(review);
     forgetAttempt(attemptKey);
-    // The store may file it differently (a shift page submitted after midnight belongs to the pack's day),
-    // so show what was actually saved.
-    const saved = [...useGame.getState().reviews].reverse().find((r) => r.caseId === review.caseId && r.mode === mode && r.at === review.at);
-    recorded.current = { review: saved ?? review, moments };
     return recorded.current;
   };
 
