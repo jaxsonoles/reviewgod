@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
 import { caseFacts } from './cases';
-import { commendations, newlyEarned } from './commendations';
+import { commendations, newlyEarned, withEarned } from './commendations';
 import { addDays } from './daily';
 import { mulberry32 } from './rng';
 import type { Verdict } from './scoring';
@@ -258,10 +258,10 @@ describe('commendation conditions and timestamps', () => {
       }),
     ];
 
-    const gained = newlyEarned(before, after, pool);
+    const gained = newlyEarned(commendations(before, pool), commendations(after, pool));
     expect(gained.map((c) => c.id)).toEqual(['cold-case', 'read-the-red']);
     expect(gained.every((c) => c.earnedAt === 200)).toBe(true);
-    expect(newlyEarned(after, after, pool)).toEqual([]);
+    expect(newlyEarned(commendations(after, pool), commendations(after, pool))).toEqual([]);
   });
 });
 
@@ -282,6 +282,23 @@ describe('earned commendations stay earned', () => {
     ...Array.from({ length: 6 }, (_, i) => makeCase({ id: `b${i}`, repo: `org/r${i + 2}` })),
     ...Array.from({ length: 6 }, (_, i) => makeCase({ id: `c${i}`, kind: 'clean' })),
   ];
+
+  it('keeps a stored one and its date after its case is removed or re-rated, and adds new ones', () => {
+    const catches = pool.slice(0, 5).map((c, i) =>
+      makeReview({ caseId: c.id, mode: 'practice', at: 100 + i, verdict: 'caught' }),
+    );
+    const earned = withEarned({}, catches.slice(0, 1), [], pool);
+    expect(earned).toEqual({ 'cold-case': 100, 'unassisted-hard': 100 });
+    const removed = pool.slice(1);
+    // Without the stored dates, the new ratings would move both to a later review.
+    const rated = pool.map((c, i) => (i === 0 ? { ...c, difficulty: 1 as const } : { ...c, difficulty: 3 as const }));
+    for (const all of [removed, rated]) {
+      const shown = new Map(commendations(catches, all, { retired: [], earned }).map((c) => [c.id, c.earnedAt]));
+      expect(shown.get('cold-case')).toBe(100);
+      expect(shown.get('unassisted-hard')).toBe(100);
+    }
+    expect(withEarned(earned, catches, [], rated)).toEqual({ ...earned, 'cross-repo': 104 });
+  });
 
   it('gives nothing for a shift with a page missing, even with a stray review that day', () => {
     const day = '2026-12-16';

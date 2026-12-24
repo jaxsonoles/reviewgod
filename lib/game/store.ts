@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
+import { withEarned, type EarnedDates } from './commendations';
 import { SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
 import { newRun, onCallState, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
@@ -36,6 +37,8 @@ export interface PersistedGameState {
   shift: SavedShift | null;
   /** The packs of the last days a shift was opened, today's included, oldest first. They decide which reviews count. */
   packs: SavedShift[];
+  /** Commendations stay earned even when an update changes or removes the cases they came from. */
+  earned: EarnedDates;
   onCall: OnCallStore;
   /** When all progress was last replaced on purpose (a reset or an import), 0 if never. */
   replacedAt: number;
@@ -204,6 +207,12 @@ function sanitizePacks(raw: unknown): SavedShift[] {
   return raw.flatMap((p) => sanitizeShift(p) ?? []).reduce(addPack, []);
 }
 
+function sanitizeEarned(raw: unknown): EarnedDates {
+  if (!isRecord(raw)) return {};
+  const dates = Object.entries(raw).filter(([, at]) => typeof at === 'number' && Number.isFinite(at));
+  return Object.fromEntries(dates) as EarnedDates;
+}
+
 function sanitizeOnCallRun(raw: unknown): OnCallRun | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
@@ -252,6 +261,7 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
       settings: { ...DEFAULT_SETTINGS },
       shift: null,
       packs: [],
+      earned: {},
       onCall: { ...EMPTY_ON_CALL },
       replacedAt: 0,
       editedAt: {},
@@ -263,6 +273,7 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
     shift: sanitizeShift(raw.shift),
     // A save from before version 3 has none, and its `shift` is not one: its past days keep the old rule.
     packs: sanitizePacks(raw.packs),
+    earned: sanitizeEarned(raw.earned),
     onCall: sanitizeOnCall(raw.onCall),
     replacedAt:
       typeof raw.replacedAt === 'number' && Number.isFinite(raw.replacedAt) ? raw.replacedAt : 0,
@@ -272,7 +283,10 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
 
 /** Turns a stored state of any version into a current one, on load and again before every write. */
 function migrateSave(raw: unknown, _version: number): PersistedGameState {
-  return sanitizePersisted(raw);
+  const save = sanitizePersisted(raw);
+  // Before `earned` was saved, commendations were worked out from the reviews each time.
+  if (isRecord(raw) && !isRecord(raw.earned)) save.earned = withEarned({}, save.reviews, save.packs);
+  return save;
 }
 
 /** The part of the store that is saved. */
@@ -282,6 +296,7 @@ function toSave(state: PersistedGameState): PersistedGameState {
     settings: state.settings,
     shift: state.shift,
     packs: state.packs,
+    earned: state.earned,
     onCall: state.onCall,
     replacedAt: state.replacedAt,
     editedAt: state.editedAt,
@@ -303,6 +318,13 @@ function replacementTime(state: PersistedGameState): number {
     (latest, r) => Math.max(latest, r.at + 1),
     Math.max(Date.now(), state.replacedAt + 1),
   );
+}
+
+/** Both sides' commendations, each with its first date. */
+function mergeEarned(a: EarnedDates, b: EarnedDates): EarnedDates {
+  const out = { ...a };
+  for (const [id, at] of Object.entries(b)) out[id] = Math.min(at, out[id] ?? at);
+  return out;
 }
 
 function betterBest(a: OnCallBest | null, b: OnCallBest | null): OnCallBest | null {
@@ -328,13 +350,16 @@ function mergeReviews(stored: Review[], mine: Review[]): Review[] {
 }
 
 /** What a reset or import at `cutoff` leaves of an older save: only what was made after it. */
-function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'packs' | 'onCall'> {
+function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'packs' | 'earned' | 'onCall'> {
   if (save.replacedAt >= cutoff) return save;
   const { run } = save.onCall;
+  const reviews = save.reviews.filter((r) => r.at > cutoff);
   return {
-    reviews: save.reviews.filter((r) => r.at > cutoff),
+    reviews,
     // Packs carry no time. Today's is saved again when the shift is next opened.
     packs: [],
+    // Not by date: a new review may have completed one that rests on the replaced reviews.
+    earned: withEarned({}, reviews, []),
     onCall: { run: run && run.startedAt > cutoff ? run : null, best: null },
   };
 }
@@ -365,6 +390,7 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
     shift: latest('shift').shift,
     // For a day both have, the pack from the side with the newer shift.
     packs: latest('shift') === mine ? b.packs.reduce(addPack, a.packs) : a.packs.reduce(addPack, b.packs),
+    earned: mergeEarned(a.earned, b.earned),
     onCall: {
       run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
       best: betterBest(a.onCall.best, b.onCall.best),
@@ -566,6 +592,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         settings: { ...DEFAULT_SETTINGS },
         shift: null,
         packs: [],
+        earned: {},
         onCall: { ...EMPTY_ON_CALL },
         replacedAt: 0,
         editedAt: {},
@@ -575,7 +602,8 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             if (!clean) return state;
             const key = reviewKey(clean);
             if (state.reviews.some((r) => reviewKey(r) === key)) return state;
-            return { reviews: [...state.reviews, clean] };
+            const reviews = [...state.reviews, clean];
+            return { reviews, earned: withEarned(state.earned, reviews, state.packs) };
           }),
         setSetting: (key, value) =>
           set((state) => {
@@ -620,6 +648,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             settings: { ...DEFAULT_SETTINGS },
             shift: null,
             packs: [],
+            earned: {},
             onCall: { ...EMPTY_ON_CALL },
             replacedAt: replacementTime(state),
             editedAt: {},
