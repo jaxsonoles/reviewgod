@@ -1,11 +1,13 @@
 import { DiffView } from '@/components/diff/diff-view';
-import { recordReview, type Moments, type Recorded } from '@/components/game/moments';
-import { firstReview, type ReviewMode } from '@/components/game/progress';
+import type { Moments, Recorded } from '@/components/game/moments';
+import { firstReview, type FlowMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
+import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
+import { useShowDiff } from '@/components/tutorial/use-show-diff';
 import { Text } from '@/components/ui/text';
 import { dayKey } from '@/lib/game/daily';
 import { onCallState } from '@/lib/game/oncall';
@@ -17,7 +19,7 @@ import * as React from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar } from './action-bar';
-import { forgetAttempt, recallAttempt, rememberAttempt } from './attempt-memory';
+import { attemptSink } from './attempt-sink';
 import { CommentBox } from './comment-box';
 import { Description } from './description';
 import { DiagnosisStep } from './diagnosis';
@@ -29,7 +31,7 @@ import { TopBar } from './top-bar';
 
 interface ReviewFlowProps {
   item: GameCase;
-  mode: ReviewMode;
+  mode: FlowMode;
   pos: number | null;
   total: number;
   /** the day of the shift this page belongs to, null outside a shift */
@@ -71,9 +73,13 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const reviews = useGame((s) => s.reviews);
   const onCallRun = useGame((s) => s.onCall.run);
 
+  const sink = attemptSink(mode);
+  const { scroller, onViewLayout, onDiffLayout, showDiff } = useShowDiff();
+
   // Whether this attempt counts: shifts always do; practice and on call only on a first attempt.
   const [counted] = React.useState(() => {
     if (mode === 'shift') return true;
+    if (mode === 'tutorial') return false;
     const first = firstReview(reviews, item.id);
     return existing ? first === existing : !first;
   });
@@ -82,7 +88,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   );
   // One undecided attempt at this case. Leaving and coming back keeps its clock and its hint.
   const [attemptKey] = React.useState(() => `${mode}|${item.id}|${run ?? ''}|${retry ? 'retry' : ''}|${shiftDay ?? dayKey()}`);
-  const [carried] = React.useState(() => recallAttempt(attemptKey));
+  const [carried] = React.useState(() => sink.recall(attemptKey));
   // Time on the diff, from first sight to the decision, paused while the app or tab is hidden.
   const readMs = useActiveMs(phase.name === 'review', carried.ms);
   const [selected, setSelected] = React.useState<LineRef | null>(null);
@@ -99,7 +105,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   commitOnLeave.current = () => {
     if (recorded.current) return;
     if (phase.name === 'diagnose') record(phase.decision, phase.verdict, null, phase.took);
-    else rememberAttempt(attemptKey, { ms: readMs() });
+    else sink.remember(attemptKey, { ms: readMs() });
   };
   React.useEffect(() => {
     // A refresh or a closed tab on web never unmounts the screen.
@@ -121,7 +127,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
 
   const askTeammate = () => {
     setHintUsed(true);
-    rememberAttempt(attemptKey, { hintUsed: true });
+    sink.remember(attemptKey, { hintUsed: true });
   };
 
   const record = (decision: Decision, verdict: Verdict, diagnosisCorrect: boolean | null, took: number): Recorded => {
@@ -130,7 +136,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       caseId: item.id,
       // A shift page counts for its own shift, even when it is submitted after midnight.
       day: shiftDay ?? dayKey(),
-      mode,
+      mode: mode === 'tutorial' ? 'practice' : mode,
       at: Date.now(),
       seconds: took,
       ...(mode === 'oncall' && run ? { run } : {}),
@@ -140,8 +146,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       diagnosisCorrect,
       points: points(item, verdict, { hintUsed, diagnosisCorrect }),
     };
-    recorded.current = recordReview(review);
-    forgetAttempt(attemptKey);
+    recorded.current = sink.record(review);
+    sink.forget(attemptKey);
     return recorded.current;
   };
 
@@ -169,7 +175,6 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
         : retry
           ? 'Retry, no points'
           : 'From the library';
-  const back = BACK[mode];
   const budget =
     mode === 'oncall' && onCallRun && onCallRun.id === run ? <ErrorBudget left={onCallState(onCallRun, reviews).budgetLeft} /> : null;
   const keysHint =
@@ -177,7 +182,17 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       <Text className="text-muted-foreground px-3 font-mono text-xs">j k move · c comment · esc clear</Text>
     ) : null;
 
-  const topBar = <TopBar backLabel={back.label} backHref={back.href} title={title} aside={keysHint} status={budget} />;
+  const topBar =
+    mode === 'tutorial' ? (
+      <TutorialBar
+        phase={phase.name}
+        selected={selected !== null}
+        verdict={phase.name === 'outcome' ? phase.review.verdict : null}
+        onShowDiff={wide ? undefined : showDiff}
+      />
+    ) : (
+      <TopBar backLabel={BACK[mode].label} backHref={BACK[mode].href} title={title} aside={keysHint} status={budget} />
+    );
 
   if (phase.name === 'outcome') {
     return (
@@ -192,7 +207,13 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           counted={counted}
           comment={phase.fresh ? comment.trim() : undefined}
           bottomInset={insets.bottom}
-          actions={<NextActions item={item} mode={mode} run={run} day={phase.review.day} resumed={!phase.fresh} />}
+          actions={
+            mode === 'tutorial' ? (
+              <TutorialActions />
+            ) : (
+              <NextActions item={item} mode={mode} run={run} day={phase.review.day} resumed={!phase.fresh} />
+            )
+          }
         />
       </View>
     );
@@ -228,7 +249,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   );
 
   const diff = (
-    <View className="gap-3">
+    <View className="gap-3" onLayout={onDiffLayout}>
       <View className={wide ? '' : 'px-4'}>
         <DiffToolbar item={item} wrap={wrap} onWrapChange={setWrap} />
       </View>
@@ -289,6 +310,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       {topBar}
       {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
       <ScrollView
+        ref={scroller}
+        onLayout={onViewLayout}
         className="flex-1"
         contentContainerClassName="gap-8 pb-8 pt-5"
         keyboardShouldPersistTaps="handled"

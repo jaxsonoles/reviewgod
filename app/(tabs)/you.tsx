@@ -17,7 +17,7 @@ import { stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { APP_VERSION, problemIssueUrl } from '@/lib/report';
 import { router } from 'expo-router';
-import { Bug, FileText, Info } from 'lucide-react-native';
+import { Bug, FileText, GraduationCap, Info } from 'lucide-react-native';
 import * as React from 'react';
 import { Linking, View } from 'react-native';
 
@@ -95,7 +95,8 @@ export default function YouScreen() {
         <View>
           <SectionTitle>About</SectionTitle>
           <View className="border-border overflow-hidden rounded-lg border">
-            <LinkRow first icon={Info} title="How cases are made" note="Where the changes come from and what is real" onPress={() => router.push('/about')} />
+            <LinkRow first icon={GraduationCap} title="Replay the tutorial" note="One guided review. Nothing in it is saved or scored" onPress={() => router.push('/tutorial')} />
+            <LinkRow icon={Info} title="How cases are made" note="Where the changes come from and what is real" onPress={() => router.push('/about')} />
             <LinkRow icon={FileText} title="Licences" note="The open-source licences of every project shown" onPress={() => router.push('/licenses')} />
             <LinkRow
               icon={Bug}

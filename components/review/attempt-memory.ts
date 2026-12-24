@@ -9,7 +9,7 @@ export interface Attempt {
   hintUsed: boolean;
 }
 
-const EMPTY: Attempt = { ms: 0, hintUsed: false };
+export const NEW_ATTEMPT: Attempt = { ms: 0, hintUsed: false };
 const PREFIX = 'got-through-attempt:';
 const memory = new Map<string, Attempt>();
 
@@ -35,7 +35,7 @@ export function recallAttempt(key: string): Attempt {
   } catch {
     // A broken entry is the same as none.
   }
-  return EMPTY;
+  return NEW_ATTEMPT;
 }
 
 export function rememberAttempt(key: string, patch: Partial<Attempt>): void {

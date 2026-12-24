@@ -1,4 +1,4 @@
-import { CASES } from './cases';
+import { CASES, TUTORIAL_CASE_ID } from './cases';
 import { compareIds, hash32, mulberry32, shuffle } from './rng';
 import type { GameCase } from './types';
 
@@ -63,7 +63,7 @@ function caseSince(c: GameCase): number {
 /** Canonical case pool eligible for `season` (isolated so future retirement filters fit here). */
 function seasonPool(all: GameCase[], season: number): GameCase[] {
   const release = Math.max(1, season);
-  return all.filter((c) => caseSince(c) <= release).sort(compareIds);
+  return all.filter((c) => caseSince(c) <= release && c.id !== TUTORIAL_CASE_ID).sort(compareIds);
 }
 
 function clamp(n: number, lo: number, hi: number): number {

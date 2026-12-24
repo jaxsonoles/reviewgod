@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { CASES } from './cases';
+import { CASES, TUTORIAL_CASE_ID } from './cases';
 import {
   addDays,
   dailyCases,
@@ -361,7 +361,7 @@ describe('seasonal schedule stability', () => {
     expect(oneOrTwoCleanDays).toBeGreaterThanOrEqual(Math.floor(totalDays * 0.6));
 
     // Within Season 2, no case repeats before the expanded pool is exhausted.
-    const s2PoolSize = growingPool.filter((c) => (c.since ?? 1) <= 2).length;
+    const s2PoolSize = growingPool.filter((c) => (c.since ?? 1) <= 2 && c.id !== TUTORIAL_CASE_ID).length;
     const s2FullDays = Math.floor(s2PoolSize / 5);
     const seen = new Set<string>();
     for (let d = 0; d < s2FullDays; d++) {

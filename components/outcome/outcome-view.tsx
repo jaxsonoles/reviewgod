@@ -2,7 +2,7 @@ import { DiffView } from '@/components/diff/diff-view';
 import type { LineNote } from '@/components/diff/line-note';
 import { formatDay } from '@/components/game/dates';
 import type { Moments } from '@/components/game/moments';
-import type { ReviewMode } from '@/components/game/progress';
+import type { FlowMode } from '@/components/game/progress';
 import { VERDICT } from '@/components/game/verdict-meta';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
@@ -27,7 +27,7 @@ import { VerdictHero } from './verdict-hero';
 interface OutcomeViewProps {
   item: GameCase;
   review: Review;
-  mode: ReviewMode;
+  mode: FlowMode;
   /** just decided: play the moment (haptics, pager). False when resuming. */
   fresh: boolean;
   /** rank-up and commendations this review earned; null when resuming */
@@ -80,7 +80,8 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
   }, [item, review]);
 
   const out = item.outcome;
-  const uncountedLabel = mode === 'practice' ? 'Practice retry, no points' : 'Seen before, no points';
+  const uncountedLabel =
+    mode === 'tutorial' ? 'Tutorial, no points' : mode === 'practice' ? 'Practice retry, no points' : 'Seen before, no points';
   const days = historyDays(item, review);
   const paged = fresh && review.verdict === 'got-through' && out.type !== 'held';
   const overlay = (
