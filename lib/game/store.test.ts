@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
-import { dailyCases, SCHEDULE_VERSION } from './daily';
+import { addDays, dailyCases, SCHEDULE_VERSION } from './daily';
+import saveV2 from './fixtures/save-v2.json';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { shareText, stats, uptimeStrip, type Review } from './stats';
 import {
@@ -11,6 +12,7 @@ import {
   createGameStore,
   createSafePersistStorage,
   exportSave,
+  mergeSaves,
   readExport,
   syncTabs,
   useGame,
@@ -58,6 +60,7 @@ afterEach(() => {
     reviews: [],
     settings: { haptics: true, theme: 'system', onboarded: false },
     shift: null,
+    packs: [],
     onCall: { run: null, best: null },
     replacedAt: 0,
     editedAt: {},
@@ -238,7 +241,7 @@ describe('useGame store', () => {
     expect(useGame.getState().shift!.ids).toEqual(ids);
     expect(useGame.getState().reviews).toHaveLength(5);
     // The report card shows the same reviews as this text.
-    expect(shareText(day, useGame.getState().reviews)).toContain('5/5');
+    expect(shareText(day, useGame.getState().reviews, useGame.getState().packs)).toContain('5/5');
   });
 
   it('keeps a shift page on the day of its own shift, whatever pack is open by then', () => {
@@ -479,6 +482,121 @@ describe('useGame store', () => {
     });
     await useGame.persist.rehydrate();
     expect(useGame.getState().hydrated).toBe(true);
+  });
+});
+
+describe('the packs of past days', () => {
+  const [first, second] = ['2026-12-16', '2026-12-17'];
+  const packIds = (day: string) => dailyCases(day).map((c) => c.id);
+  const strip = (tab: GameStore, today: string, days: number) => {
+    const { reviews, packs } = tab.getState();
+    return uptimeStrip(reviews, today, days, CASES, packs).map((d) => d.state);
+  };
+
+  it('decide whether an earlier day was finished, after a reload too', async () => {
+    const { raw } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const { openShift, addReview } = tab.getState();
+    openShift(first);
+    const page = (caseId: string) => addReview(makeReview({ caseId, day: first }));
+    page('stray');
+    packIds(first).slice(0, 4).forEach(page);
+    openShift(second);
+    await settle();
+    const later = await openTab(raw);
+    expect(strip(later, second, 2)).toEqual(['partial', 'none']);
+    page(packIds(first)[4]);
+    expect(strip(tab, second, 2)).toEqual(['ok', 'none']);
+  });
+
+  it('give a day its own pack back when it is opened again', () => {
+    const ids = CASES.slice(0, 5).map((c) => c.id);
+    expect(packIds(first)).not.toEqual(ids);
+    useGame.setState({ shift: { day: second, ids: packIds(second) }, packs: [{ day: first, ids }] });
+    useGame.getState().openShift(first);
+    expect(useGame.getState().shift).toEqual({ day: first, ids });
+    expect(useGame.getState().packs).toEqual([{ day: first, ids }]);
+  });
+
+  it('are kept for ninety days', () => {
+    for (let i = 0; i < 95; i++) useGame.getState().openShift(addDays(first, i));
+    const { packs } = useGame.getState();
+    expect(packs).toHaveLength(90);
+    expect(packs[0].day).toBe(addDays(first, 5));
+    expect(packs[89]).toEqual(useGame.getState().shift!);
+  });
+
+  it('are combined from two tabs, and do not come back after a reset', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const days = () => savedState(map).packs.map((p: { day: string }) => p.day);
+    const one = await openTab(raw);
+    const two = await openTab(raw);
+    two.getState().openShift(second);
+    await settle();
+    one.getState().openShift(first);
+    await settle();
+    expect(days()).toEqual([first, second]);
+    expect(one.getState().packs).toEqual(savedState(map).packs);
+
+    two.getState().reset();
+    await settle();
+    one.getState().setSetting('theme', 'dark');
+    await settle();
+    expect(days()).toEqual([]);
+    expect(one.getState().packs).toEqual([]);
+  });
+
+  it('for a day both tabs have, come from the tab with the newer shift', () => {
+    const save = (id: string, at: number): PersistedGameState => ({
+      ...useGame.getState(),
+      shift: { day: first, ids: [id] },
+      packs: [{ day: first, ids: [id] }],
+      editedAt: { shift: at },
+    });
+    for (const [stored, mine] of [[1, 2], [2, 1]]) {
+      const merged = mergeSaves(save(`at-${stored}`, stored), save(`at-${mine}`, mine));
+      expect(merged.shift!.ids).toEqual(['at-2']);
+      expect(merged.packs).toEqual([merged.shift!]);
+    }
+  });
+});
+
+describe('a save from version 2', () => {
+  // Written by the last version 2 build. On the 17th the player did a page left over from the 16th and four of the
+  // five pages of the day, which counted as finished. On the 19th, two pages are done.
+  const text = JSON.stringify(saveV2);
+  const judge = ({ reviews, packs }: PersistedGameState, today: string, days: number) => ({
+    streak: stats(reviews, today, CASES, { packs }).streak,
+    strip: uptimeStrip(reviews, today, days, CASES, packs).map((d) => d.state),
+  });
+
+  it('keeps its finished days and streak, and is saved as version 3', async () => {
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: text });
+    const tab = await openTab(raw);
+    tab.getState().openShift('2026-12-19');
+    await settle();
+    expect(tab.getState().shift).toEqual(saveV2.state.shift);
+    expect(tab.getState().packs).toEqual([saveV2.state.shift]);
+    expect(judge(tab.getState(), '2026-12-19', 4)).toEqual({ streak: 3, strip: ['ok', 'ok', 'ok', 'partial'] });
+
+    const { version, state } = JSON.parse(map.get(SAVE_KEY)!);
+    expect(version).toBe(3);
+    expect(state.reviews).toEqual(saveV2.state.reviews);
+    expect(state.settings).toEqual(saveV2.state.settings);
+
+    const imported = readExport(text) as PersistedGameState;
+    expect(judge(imported, '2026-12-19', 4)).toEqual({ streak: 3, strip: ['ok', 'ok', 'ok', 'partial'] });
+  });
+
+  it('keeps the last day it played, whose pack is still saved, as it was', async () => {
+    const reviews = saveV2.state.reviews.filter((r) => r.day <= '2026-12-17');
+    const own = reviews.filter((r) => r.day === '2026-12-17').slice(1);
+    const shift = { day: '2026-12-17', ids: [...own.map((r) => r.caseId), 'never-done'] };
+    const old = { version: 2, state: { ...saveV2.state, reviews, shift } };
+    const tab = await openTab(makeMemoryStorage({ [SAVE_KEY]: JSON.stringify(old) }).raw);
+    tab.getState().openShift('2026-12-18');
+    await settle();
+    expect(judge(tab.getState(), '2026-12-18', 3)).toEqual({ streak: 2, strip: ['ok', 'ok', 'none'] });
   });
 });
 
@@ -853,16 +971,17 @@ describe('export and import', () => {
     const run = from.getState().onCall.run!;
     from.getState().addReview(makeReview({ caseId: run.order[0], mode: 'oncall', run: run.id }));
     from.getState().finishOnCall();
-    const { reviews, settings, shift, onCall } = from.getState();
+    const { reviews, settings, shift, packs, onCall } = from.getState();
+    expect(packs).toEqual([shift!]);
 
     const { raw, map } = makeMemoryStorage();
     const to = await openTab(raw);
     to.getState().openShift('2026-12-20');
     to.getState().importSave(importable(exportSave(from.getState())));
     await settle();
-    expect(to.getState()).toMatchObject({ reviews, settings, shift, onCall });
-    expect(savedState(map)).toMatchObject({ reviews, settings, shift, onCall });
-    expect((await openTab(raw)).getState()).toMatchObject({ reviews, settings, shift, onCall });
+    expect(to.getState()).toMatchObject({ reviews, settings, shift, packs, onCall });
+    expect(savedState(map)).toMatchObject({ reviews, settings, shift, packs, onCall });
+    expect((await openTab(raw)).getState()).toMatchObject({ reviews, settings, shift, packs, onCall });
   });
 
   it('replaces progress for good, even with a stale tab open', async () => {

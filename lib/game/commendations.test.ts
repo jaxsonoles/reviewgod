@@ -283,6 +283,17 @@ describe('earned commendations stay earned', () => {
     ...Array.from({ length: 6 }, (_, i) => makeCase({ id: `c${i}`, kind: 'clean' })),
   ];
 
+  it('gives nothing for a shift with a page missing, even with a stray review that day', () => {
+    const day = '2026-12-16';
+    const four = pool.slice(1, 5).map((c, i) => makeReview({ caseId: c.id, day, at: 100 + i }));
+    const reviews = [makeReview({ caseId: 'old-bug', day, at: 1 }), ...four];
+    const packs = [{ day, ids: pool.slice(1, 6).map((c) => c.id) }];
+    const clean = (rs: Review[]) =>
+      commendations(rs, pool, { packs }).find((c) => c.id === 'clean-shift')!.earnedAt;
+    expect(clean(reviews)).toBeNull();
+    expect(clean([...reviews, makeReview({ caseId: 'b4', day, at: 200 })])).toBe(200);
+  });
+
   it('keeps every commendation when the cases it was earned on are retired', () => {
     const reviews = pool.slice(0, 5).map((c, i) =>
       makeReview({ caseId: c.id, mode: 'practice', at: 100 + i, verdict: 'caught' }),
