@@ -8,7 +8,7 @@ export interface SavedShift {
 }
 
 const MS_PER_DAY = 86_400_000;
-const LAUNCH_DAY = '2026-12-16';
+export const LAUNCH_DAY = '2026-12-16';
 export const DAILY_PACK_SIZE = 5;
 
 export function dayKey(d: Date = new Date()): string {
@@ -137,6 +137,147 @@ interface SuperPlan {
 }
 
 /**
+ * Ensures every full day in the current cycle has at least one Easy (difficulty 1) case when
+ * enough exist in the cycle, by swapping same-kind cases within the cycle. Preserves bug/clean
+ * counts, cycle uniqueness, and the `prevRecent` spacing window.
+ */
+function ensureEasyCases(
+  segs: Segment[],
+  segDealt: GameCase[][],
+  days: GameCase[][],
+  prevRecent: Map<string, number>,
+  firstDay: number,
+  lastDay: number,
+  gap: number,
+  seedPrefix: string,
+): void {
+  const easyCount = (s: number): number => {
+    let count = 0;
+    if (s === 0 && segs[0].isHead) {
+      for (const c of days[segs[0].day]) if (c.difficulty === 1) count += 1;
+    }
+    for (const c of segDealt[s]) if (c.difficulty === 1) count += 1;
+    return count;
+  };
+
+  const canPlace = (s: number, c: GameCase): boolean => {
+    if (segs[s].day < firstDay + gap && prevRecent.has(c.id)) return false;
+    if (s === 0 && segs[0].isHead && days[segs[0].day].some((x) => x.id === c.id)) return false;
+    return true;
+  };
+
+  // Keep tail swaps inside the tail (or late middle) and run them before head/middle swaps, so
+  // the last `gap` days do not depend on `prevRecent` and hand off accurately across super-cycles.
+  const donorTiers = (s: number, allowTailSingle: boolean): number[][] => {
+    const midSurplus: number[] = [];
+    const headSurplus: number[] = [];
+    const endSurplus: number[] = [];
+    const tailSingle: number[] = [];
+    const lateMidStart = Math.floor((firstDay + lastDay) / 2);
+    const lateMidSurplus: number[] = [];
+    for (let d = 0; d < segs.length; d++) {
+      if (d === s) continue;
+      const ec = easyCount(d);
+      if (ec >= 2) {
+        if (segs[d].day < firstDay + gap) headSurplus.push(d);
+        else if (segs[d].day > lastDay - gap) endSurplus.push(d);
+        else if (segs[d].day >= lateMidStart) lateMidSurplus.push(d);
+        else midSurplus.push(d);
+      } else if (allowTailSingle && segs[d].isTail && ec === 1) {
+        tailSingle.push(d);
+      }
+    }
+    const ordered =
+      segs[s].day > lastDay - gap
+        ? [endSurplus, lateMidSurplus, midSurplus, headSurplus, tailSingle]
+        : [midSurplus, headSurplus, lateMidSurplus, endSurplus, tailSingle];
+    return ordered.filter((tier) => tier.length > 0);
+  };
+
+  const tryGiveEasy = (s: number, allowTailSingle: boolean): boolean => {
+    const rng = mulberry32(hash32(`${seedPrefix}:${s}`));
+    const tiers = donorTiers(s, allowTailSingle);
+
+    // 1-step same-kind swap with a surplus donor.
+    for (const donors of tiers) {
+      const choices: [number, number, number][] = [];
+      for (const d of donors) {
+        for (let i = 0; i < segDealt[s].length; i++) {
+          const target = segDealt[s][i];
+          if (target.difficulty === 1) continue;
+          for (let j = 0; j < segDealt[d].length; j++) {
+            const donor = segDealt[d][j];
+            if (donor.difficulty !== 1 || donor.kind !== target.kind) continue;
+            if (canPlace(s, donor) && canPlace(d, target)) {
+              choices.push([i, d, j]);
+            }
+          }
+        }
+      }
+      if (choices.length > 0) {
+        const [i, d, j] = choices[Math.floor(rng() * choices.length)];
+        [segDealt[s][i], segDealt[d][j]] = [segDealt[d][j], segDealt[s][i]];
+        return true;
+      }
+    }
+
+    // 2-step bridge swap when the recipient only has one kind (e.g. a 0-clean day) and
+    // surplus donors only hold Easy cases of the other kind.
+    for (const donors of tiers) {
+      const choices: [number, number, number, number, number, number][] = [];
+      for (const d of donors) {
+        for (let b = 0; b < segs.length; b++) {
+          if (b === s || b === d) continue;
+          for (let i = 0; i < segDealt[s].length; i++) {
+            const target = segDealt[s][i];
+            if (target.difficulty === 1) continue;
+            for (let k1 = 0; k1 < segDealt[b].length; k1++) {
+              const bridgeEasy = segDealt[b][k1];
+              if (bridgeEasy.difficulty !== 1 || bridgeEasy.kind !== target.kind) continue;
+              if (!canPlace(s, bridgeEasy) || !canPlace(b, target)) continue;
+              for (let j = 0; j < segDealt[d].length; j++) {
+                const donorEasy = segDealt[d][j];
+                if (donorEasy.difficulty !== 1 || donorEasy.kind === target.kind) continue;
+                for (let k2 = 0; k2 < segDealt[b].length; k2++) {
+                  const bridgeHard = segDealt[b][k2];
+                  if (bridgeHard.difficulty === 1 || bridgeHard.kind !== donorEasy.kind) continue;
+                  if (canPlace(b, donorEasy) && canPlace(d, bridgeHard)) {
+                    choices.push([i, b, k1, k2, d, j]);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if (choices.length > 0) {
+        const [i, b, k1, k2, d, j] = choices[Math.floor(rng() * choices.length)];
+        [segDealt[s][i], segDealt[b][k1]] = [segDealt[b][k1], segDealt[s][i]];
+        [segDealt[b][k2], segDealt[d][j]] = [segDealt[d][j], segDealt[b][k2]];
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  for (let s = segs.length - 1; s >= 0; s--) {
+    if (!segs[s].isTail && segs[s].day > lastDay - gap && easyCount(s) === 0) {
+      tryGiveEasy(s, true);
+    }
+  }
+  for (let s = 0; s < segs.length; s++) {
+    if (!segs[s].isTail && segs[s].day <= lastDay - gap && easyCount(s) === 0) {
+      tryGiveEasy(s, true);
+    }
+  }
+  const lastIdx = segs.length - 1;
+  if (lastIdx >= 0 && segs[lastIdx].isTail && easyCount(lastIdx) === 0) {
+    tryGiveEasy(lastIdx, false);
+  }
+}
+
+/**
  * Deals super-cycle `superIdx`: lcm(n, 5) slots (1 or 5 full pool cycles), so it starts and ends
  * on whole days and computes in O(n) without history. `before` holds the cases dealt at the end
  * of the previous super-cycle, to keep them out of the first days of this one.
@@ -213,13 +354,22 @@ function dealSuper(
     const cycleCleans = spaceOut(shuffle(cleans, rng), earlyCleans, recent);
 
     const lastDay = segs[segs.length - 1].day;
-    recent = new Map();
+    const segDealt: GameCase[][] = [];
     let bCursor = 0;
     let cCursor = 0;
     for (const seg of segs) {
       const dealt: GameCase[] = [];
       for (let i = 0; i < seg.cleans; i++) dealt.push(cycleCleans[cCursor++]);
       for (let i = 0; i < seg.len - seg.cleans; i++) dealt.push(cycleBugs[bCursor++]);
+      segDealt.push(dealt);
+    }
+
+    ensureEasyCases(segs, segDealt, days, recent, firstDay, lastDay, gap, `easy:${superIdx}:${cycle}`);
+
+    recent = new Map();
+    for (let s = 0; s < segs.length; s++) {
+      const seg = segs[s];
+      const dealt = segDealt[s];
       days[seg.day].push(...dealt);
       if (seg.day > lastDay - gap) for (const c of dealt) recent.set(c.id, seg.day);
     }
