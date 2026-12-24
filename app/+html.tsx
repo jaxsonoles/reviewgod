@@ -15,7 +15,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 
 // sw.js only exists in a built site (tools/make_sw.mjs), so this does nothing in development.
 const REGISTER_SW = process.env.NODE_ENV === 'production'
-  ? `if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));`
+  ? `if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {}));`
   : null;
 
 export default function Root({ children }: PropsWithChildren) {

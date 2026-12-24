@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { writeServiceWorker } from '../tools/make_sw.mjs';
 import { buildManifest, extractHtmlAssets, shouldInclude, toUrl } from '../tools/sw_manifest.mjs';
-import { precache } from '../tools/sw_runtime.mjs';
+import { handleFetch, NAV_TIMEOUT_MS, pageFor, precache } from '../tools/sw_runtime.mjs';
 
 const ORIGIN = 'https://got-through.test';
 const FONT_REL = 'assets/node_modules/@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf';
@@ -284,5 +284,311 @@ describe('service worker precache reliability (#15)', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(`served:${FONT_URL}`);
     expect(info.cacheName).toMatch(/^got-through-[0-9a-f]{12}$/);
+  });
+});
+
+function makeFakeTimers() {
+  let nextId = 1;
+  const scheduled = new Map<number, { fn: () => void; ms: number }>();
+  const cleared: number[] = [];
+
+  const setTimer = ((fn: () => void, ms: number) => {
+    const id = nextId++;
+    scheduled.set(id, { fn, ms });
+    return id as unknown as ReturnType<typeof setTimeout>;
+  }) as unknown as typeof setTimeout;
+
+  const clearTimer = ((id: ReturnType<typeof setTimeout>) => {
+    const num = id as unknown as number;
+    cleared.push(num);
+    scheduled.delete(num);
+  }) as unknown as typeof clearTimeout;
+
+  const flushNext = () => {
+    const first = scheduled.entries().next();
+    if (first.done) throw new Error('No pending timers');
+    const [id, entry] = first.value;
+    scheduled.delete(id);
+    entry.fn();
+  };
+
+  return { setTimer, clearTimer, scheduled, cleared, flushNext };
+}
+
+function navRequest(path: string, origin = ORIGIN): Request {
+  return { url: `${origin}${path}`, method: 'GET', mode: 'navigate' } as unknown as Request;
+}
+
+describe('service worker fresh precache and navigation fallback (#16)', () => {
+  it('bypasses the HTTP cache on every install request', async () => {
+    const files = new Set(['/index.html', ENTRY_URL, '/practice.html', FONT_URL]);
+    const required = new Set(['/index.html', ENTRY_URL]);
+    const cache = new FakeCache();
+    const seen: { url: string; cache: RequestCache }[] = [];
+
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const req = input as Request;
+      seen.push({ url: req.url, cache: req.cache });
+      return new Response('ok', { status: 200 });
+    }) as typeof fetch;
+
+    await precache(cache as unknown as Cache, { files, required, origin: ORIGIN, fetchImpl: fakeFetch });
+
+    expect(seen.length).toBe(files.size);
+    for (const entry of seen) {
+      expect(entry.cache).toBe('reload');
+    }
+  });
+
+  it('resolves .html URLs, clean routes, trailing slashes, and root in pageFor', () => {
+    const files = new Set(['/index.html', '/practice.html', '/about.html', '/guide/index.html']);
+    expect(pageFor('/practice.html', files)).toBe('/practice.html');
+    expect(pageFor('/practice.html/', files)).toBe('/practice.html');
+    expect(pageFor('/practice', files)).toBe('/practice.html');
+    expect(pageFor('/practice/', files)).toBe('/practice.html');
+    expect(pageFor('/', files)).toBe('/index.html');
+    expect(pageFor('/index.html', files)).toBe('/index.html');
+    expect(pageFor('/guide', files)).toBe('/guide/index.html');
+    expect(pageFor('/guide/', files)).toBe('/guide/index.html');
+    expect(pageFor('/review/some-bug', files)).toBeNull();
+  });
+
+  it('falls back to the cached page on navigation timeout and ignores late network responses', async () => {
+    const files = new Set(['/index.html', '/practice.html']);
+    const cachesApi = new FakeCacheStorage();
+    const c = await cachesApi.open('got-through-test');
+    await c.put(`${ORIGIN}/practice.html`, new Response('cached-practice', { status: 200 }));
+    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+
+    const timers = makeFakeTimers();
+    let resolveNetwork!: (res: Response) => void;
+    const fakeFetch = (() => new Promise<Response>((r) => (resolveNetwork = r))) as unknown as typeof fetch;
+
+    const resPromise = handleFetch(navRequest('/practice.html'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: fakeFetch,
+      timeoutMs: NAV_TIMEOUT_MS,
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer,
+    })!;
+
+    expect(timers.scheduled.size).toBe(1);
+    expect([...timers.scheduled.values()][0].ms).toBe(NAV_TIMEOUT_MS);
+
+    timers.flushNext();
+    const res = await resPromise;
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('cached-practice');
+
+    // A late network response arriving after timeout must cancel cleanly and not throw.
+    let cancelled = false;
+    const lateStream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    resolveNetwork(new Response(lateStream, { status: 200 }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cancelled).toBe(true);
+  });
+
+  it('ignores a late network rejection after the cached timeout fallback already won', async () => {
+    const files = new Set(['/index.html']);
+    const cachesApi = new FakeCacheStorage();
+    const c = await cachesApi.open('got-through-test');
+    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+
+    const timers = makeFakeTimers();
+    let rejectNetwork!: (err: Error) => void;
+    const fakeFetch = (() => new Promise<Response>((_, rej) => (rejectNetwork = rej))) as unknown as typeof fetch;
+
+    const resPromise = handleFetch(navRequest('/'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: fakeFetch,
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer,
+    })!;
+
+    timers.flushNext();
+    expect(await (await resPromise).text()).toBe('cached-index');
+
+    rejectNetwork(new TypeError('late network failure'));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  it('waits for the network instead of failing when timeout fires with no cached page', async () => {
+    const files = new Set(['/index.html', '/practice.html']);
+    const cachesApi = new FakeCacheStorage(); // completely empty cache
+
+    const timers = makeFakeTimers();
+    let resolveNetwork!: (res: Response) => void;
+    const fakeFetch = (() => new Promise<Response>((r) => (resolveNetwork = r))) as unknown as typeof fetch;
+
+    let resolved = false;
+    const resPromise = handleFetch(navRequest('/practice'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: fakeFetch,
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer,
+    })!.then((res) => {
+      resolved = true;
+      return res;
+    });
+
+    timers.flushNext();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    resolveNetwork(new Response('slow-network-ok', { status: 200 }));
+    const res = await resPromise;
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('slow-network-ok');
+  });
+
+  it('falls back to cache on 5xx responses and passes 4xx responses through', async () => {
+    const files = new Set(['/index.html', '/practice.html']);
+    const cachesApi = new FakeCacheStorage();
+    const c = await cachesApi.open('got-through-test');
+    await c.put(`${ORIGIN}/practice.html`, new Response('cached-practice', { status: 200 }));
+    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+
+    // 5xx -> cached copy
+    const timers5xx = makeFakeTimers();
+    const res503 = await handleFetch(navRequest('/practice.html'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: (async () => new Response('Bad Gateway', { status: 502 })) as unknown as typeof fetch,
+      setTimer: timers5xx.setTimer,
+      clearTimer: timers5xx.clearTimer,
+    })!;
+    expect(res503.status).toBe(200);
+    expect(await res503.text()).toBe('cached-practice');
+    expect(timers5xx.scheduled.size).toBe(0);
+
+    // 4xx -> pass through without replacing with cache
+    const timers4xx = makeFakeTimers();
+    const res404 = await handleFetch(navRequest('/practice'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: (async () => new Response('Not Found', { status: 404 })) as unknown as typeof fetch,
+      setTimer: timers4xx.setTimer,
+      clearTimer: timers4xx.clearTimer,
+    })!;
+    expect(res404.status).toBe(404);
+    expect(await res404.text()).toBe('Not Found');
+    expect(timers4xx.scheduled.size).toBe(0);
+  });
+
+  it('returns fast 200 responses and cancels the timeout timer', async () => {
+    const files = new Set(['/index.html']);
+    const cachesApi = new FakeCacheStorage();
+    const timers = makeFakeTimers();
+
+    const res = await handleFetch(navRequest('/'), {
+      files,
+      origin: ORIGIN,
+      cachesApi: cachesApi as unknown as CacheStorage,
+      fetchImpl: (async () => new Response('fresh-home', { status: 200 })) as unknown as typeof fetch,
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer,
+    })!;
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('fresh-home');
+    expect(timers.scheduled.size).toBe(0);
+    expect(timers.cleared.length).toBe(1);
+  });
+
+  it('leaves non-GET and cross-origin requests untouched', () => {
+    const files = new Set(['/index.html', '/practice.html']);
+    const cachesApi = new FakeCacheStorage();
+    const fakeFetch = (() => {
+      throw new Error('should not fetch');
+    }) as unknown as typeof fetch;
+
+    const postReq = new Request(`${ORIGIN}/practice`, { method: 'POST' });
+    expect(
+      handleFetch(postReq, {
+        files,
+        origin: ORIGIN,
+        cachesApi: cachesApi as unknown as CacheStorage,
+        fetchImpl: fakeFetch,
+      }),
+    ).toBeNull();
+
+    const crossOriginReq = new Request('https://other.example/index.html', { method: 'GET' });
+    expect(
+      handleFetch(crossOriginReq, {
+        files,
+        origin: ORIGIN,
+        cachesApi: cachesApi as unknown as CacheStorage,
+        fetchImpl: fakeFetch,
+      }),
+    ).toBeNull();
+  });
+
+  it('generates a self-contained sw.js that uses cache:reload on install, falls back on 5xx, and ignores cross-origin/POST', async () => {
+    const dir = makeTempDist(sampleDistFiles());
+    writeServiceWorker(dir);
+    const source = readFileSync(join(dir, 'sw.js'), 'utf8');
+
+    const listeners = new Map<string, (e: any) => void>();
+    const fakeCaches = new FakeCacheStorage();
+    const installCacheModes: RequestCache[] = [];
+    let fail500 = false;
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      if (fail500) return new Response('Server Error', { status: 503 });
+      const req = input as Request;
+      installCacheModes.push(req.cache);
+      const url = new URL(req.url);
+      return new Response(`body:${url.pathname}`, { status: 200 });
+    }) as typeof fetch;
+
+    const fakeSelf = {
+      addEventListener: (type: string, fn: (e: any) => void) => listeners.set(type, fn),
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve() },
+    };
+
+    new Function('self', 'caches', 'fetch', 'location', source)(fakeSelf, fakeCaches, fakeFetch, { origin: ORIGIN });
+
+    let installDone: Promise<unknown> | undefined;
+    listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => (installDone = p) });
+    await installDone;
+    expect(installCacheModes.length).toBeGreaterThan(0);
+    expect(installCacheModes.every((m) => m === 'reload')).toBe(true);
+
+    // 503 on /practice.html falls back to cached /practice.html (not /index.html)
+    fail500 = true;
+    let navPromise: Promise<Response> | undefined;
+    listeners.get('fetch')!({
+      request: navRequest('/practice.html'),
+      respondWith: (p: Promise<Response>) => (navPromise = p),
+    });
+    const navRes = await navPromise!;
+    expect(navRes.status).toBe(200);
+    expect(await navRes.text()).toBe('body:/practice.html');
+
+    // Cross-origin and POST must not call respondWith
+    let responded = false;
+    listeners.get('fetch')!({
+      request: new Request('https://other.example/foo'),
+      respondWith: () => (responded = true),
+    });
+    listeners.get('fetch')!({
+      request: new Request(`${ORIGIN}/practice`, { method: 'POST' }),
+      respondWith: () => (responded = true),
+    });
+    expect(responded).toBe(false);
   });
 });
