@@ -116,27 +116,40 @@ export function SettingsPanel() {
 
 const WEB = Platform.OS === 'web';
 
+/**
+ * The result of a row's action, on a line of its own. It is always there, out of the layout while empty:
+ * screen readers only announce changes to a live region they already know.
+ */
+function RowMessage({ text }: { text: string }) {
+  return (
+    <Text aria-live="polite" className={cn('text-xs leading-4', text ? 'w-full' : 'absolute')}>
+      {text}
+    </Text>
+  );
+}
+
 /** Export and import, the only backup there is: progress lives on this device alone. */
 function TransferRows() {
   const saved = useGame((s) => s.reviews.length);
   const importSave = useGame((s) => s.importSave);
   // An import waits here until the player confirms it.
   const [incoming, setIncoming] = React.useState<PersistedGameState | null>(null);
-  const [message, setMessage] = React.useState<string | null>(null);
+  const [exportMessage, setExportMessage] = React.useState('');
+  const [importMessage, setImportMessage] = React.useState('');
 
   const onExport = () => {
-    setMessage(null);
-    giveSave(exportSave(useGame.getState())).catch(() => setMessage('Could not export your progress. Try again.'));
+    setExportMessage('');
+    giveSave(exportSave(useGame.getState())).catch(() => setExportMessage('Could not export your progress. Try again.'));
   };
 
   const onImport = async () => {
-    setMessage(null);
+    setImportMessage('');
     const text = await takeSave().catch(() => '');
     if (text === null) return;
     const save = readExport(text);
-    if (save === 'newer') setMessage('That export is from a newer version of the game. Update this one, then import it again.');
+    if (save === 'newer') setImportMessage('That export is from a newer version of the game. Update this one, then import it again.');
     else if (save === 'invalid')
-      setMessage(`${WEB ? 'That file' : 'The copied text'} is not exported progress. Nothing was changed.`);
+      setImportMessage(`${WEB ? 'That file' : 'The copied text'} is not exported progress. Nothing was changed.`);
     else setIncoming(save);
   };
 
@@ -149,6 +162,7 @@ function TransferRows() {
           <Icon as={Download} className="size-4" />
           <Text>Export</Text>
         </Button>
+        <RowMessage text={exportMessage} />
       </Row>
       <Row
         title="Import progress"
@@ -157,9 +171,7 @@ function TransferRows() {
           <Icon as={Upload} className="size-4" />
           <Text>Import</Text>
         </Button>
-        <Text aria-live="polite" className={cn('w-full text-xs leading-4', !message && 'hidden')}>
-          {message}
-        </Text>
+        <RowMessage text={importMessage} />
       </Row>
       <AlertDialog open={incoming !== null} onOpenChange={(open) => !open && setIncoming(null)}>
         <AlertDialogContent>
@@ -177,7 +189,7 @@ function TransferRows() {
               onPress={() => {
                 if (!incoming) return;
                 importSave(incoming);
-                setMessage('Progress imported.');
+                setImportMessage('Progress imported.');
               }}>
               <Text>Replace it</Text>
             </AlertDialogAction>

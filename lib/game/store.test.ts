@@ -5,6 +5,7 @@ import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
 import { addDays, dailyCases, SCHEDULE_VERSION } from './daily';
 import saveV2 from './fixtures/save-v2.json';
+import { mulberry32 } from './rng';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { shareText, stats, uptimeStrip, type Review } from './stats';
 import {
@@ -14,10 +15,12 @@ import {
   exportSave,
   mergeSaves,
   readExport,
+  saveOnLeave,
   syncTabs,
   useGame,
   type GameStore,
   type PersistedGameState,
+  type TabLock,
 } from './store';
 
 function makeReview(overrides: Partial<Review> = {}): Review {
@@ -72,7 +75,9 @@ afterEach(() => {
 const SAVE_KEY = 'got-through-game';
 
 /** Lets pending storage reads and writes finish. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const settle = () => sleep(5);
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Another tab: its own store on the same storage, loaded and ready. */
 async function openTab(raw: StateStorage): Promise<GameStore> {
@@ -803,7 +808,7 @@ describe('two tabs on one save', () => {
     expect(caseIds(savedState(map).reviews)).toEqual(['new', 'newer']);
   });
 
-  it('loads a save from another tab when it lands, without writing back', async () => {
+  it('loads a save from another tab when it lands, and writes nothing when it has nothing to add', async () => {
     const { raw, map } = makeMemoryStorage();
     const targets = [new EventTarget(), new EventTarget()];
     const [one, two] = [await openTab(raw), await openTab(raw)];
@@ -845,15 +850,19 @@ describe('two tabs on one save', () => {
   it('saves a change made while an earlier write is still running', async () => {
     const { raw, map } = makeMemoryStorage();
     const { setItem } = raw;
+    // The first write takes longest, so without a queue it would land on top of the second.
+    let wait = 20;
     raw.setItem = async (name, value) => {
-      await new Promise((resolve) => setTimeout(resolve, 3));
+      const ms = wait;
+      wait = 0;
+      await sleep(ms);
       await setItem(name, value);
     };
     const tab = await openTab(raw);
     tab.getState().addReview(makeReview({ caseId: 'a' }));
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await settle();
     tab.getState().addReview(makeReview({ caseId: 'b' }));
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await sleep(60);
     expect(caseIds(savedState(map).reviews)).toEqual(['a', 'b']);
   });
 });
@@ -1001,6 +1010,375 @@ describe('a save that cannot be read or written', () => {
   });
 });
 
+describe('a reset or an import', () => {
+  const realNow = Date.now;
+  afterEach(() => {
+    Date.now = realNow;
+  });
+
+  const FUTURE = Date.UTC(2040, 0, 1);
+  const imported = JSON.stringify({
+    version: 3,
+    state: { reviews: [makeReview({ caseId: 'imported' })], settings: { theme: 'dark', onboarded: true } },
+  });
+  const actions: [string, (tab: GameStore) => void, object][] = [
+    ['reset', (tab) => tab.getState().reset(), { reviews: [], settings: { haptics: true, theme: 'system', onboarded: false } }],
+    [
+      'import',
+      (tab) => tab.getState().importSave(readExport(imported) as PersistedGameState),
+      { reviews: [makeReview({ caseId: 'imported' })], settings: { haptics: true, theme: 'dark', onboarded: true } },
+    ],
+  ];
+  const rest = { shift: null, packs: [], earned: {}, onCall: { run: null, best: null } };
+
+  /** A full save by another tab. `times` puts one of its clocks ahead. */
+  function otherSave(version: number, times: { review?: number; edit?: number; run?: number; replaced?: number }): string {
+    const shift = { day: '2026-12-16', ids: ['p'] };
+    const state: PersistedGameState = {
+      reviews: [makeReview({ caseId: 'theirs', at: times.review ?? 1000 })],
+      settings: { haptics: false, theme: 'light', onboarded: true },
+      shift,
+      packs: [shift],
+      earned: { 'read-the-red': times.review ?? 1000 },
+      onCall: { run: { id: 'run-x', startedAt: times.run ?? 1000, order: ['p'] }, best: { good: 9, points: 900 } },
+      replacedAt: times.replaced ?? 0,
+      editedAt: { haptics: times.edit ?? 1000, theme: times.edit ?? 1000, shift: times.edit ?? 1000 },
+    };
+    return JSON.stringify({ state, version });
+  }
+
+  for (const [name, act, result] of actions) {
+    it(`wins over anything in storage, whatever the clocks say (${name})`, async () => {
+      const clocks = [{}, { review: FUTURE }, { edit: FUTURE }, { run: FUTURE }, { replaced: FUTURE }];
+      for (const version of [3, 99]) {
+        for (const times of clocks) {
+          const { raw, map } = makeMemoryStorage();
+          const tab = await openTab(raw);
+          // Written by another tab that this one has not heard from.
+          map.set(SAVE_KEY, otherSave(version, times));
+          act(tab);
+          await settle();
+          expect(savedState(map)).toMatchObject({ ...result, ...rest });
+          expect(tab.getState().replacedAt).toBe(savedState(map).replacedAt);
+
+          // Neither the next change, a reload, nor the tab that wrote the old save brings it back.
+          const { state } = JSON.parse(otherSave(3, times));
+          expect(mergeSaves(savedState(map), state)).toMatchObject({ ...result, ...rest });
+          tab.getState().addReview(makeReview({ caseId: 'next', at: 1 }));
+          await settle();
+          expect(caseIds(savedState(map).reviews)).toEqual([...caseIds((result as PersistedGameState).reviews), 'next']);
+          expect((await openTab(raw)).getState()).toMatchObject({ ...rest, settings: tab.getState().settings });
+        }
+      }
+    });
+
+    it(`wins in the same millisecond, and after the clock went back (${name})`, async () => {
+      for (const step of [0, -60_000]) {
+        let now = 1_800_000_000_000;
+        Date.now = () => now;
+        const { raw, map } = makeMemoryStorage();
+        const tab = await openTab(raw);
+        tab.getState().setSetting('theme', 'light');
+        tab.getState().openShift('2026-12-16');
+        tab.getState().startOnCall();
+        tab.getState().addReview(makeReview({ caseId: 'old' }));
+        await settle();
+        now += step;
+        act(tab);
+        await settle();
+        expect(savedState(map)).toMatchObject({ ...result, ...rest });
+        expect(tab.getState()).toMatchObject({ ...result, ...rest });
+      }
+    });
+  }
+
+  it('keeps what the player does before it is stored', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const old = otherSave(3, { edit: FUTURE });
+    map.set(SAVE_KEY, old);
+    tab.getState().reset();
+    tab.getState().setSetting('theme', 'dark');
+    tab.getState().openShift('2026-12-20');
+    tab.getState().addReview(makeReview({ caseId: 'new', at: 5000 }));
+    await settle();
+    // The last one is what a tab that still holds the old save would write next.
+    const staleWrite = mergeSaves(savedState(map), JSON.parse(old).state);
+    for (const state of [savedState(map), tab.getState(), (await openTab(raw)).getState(), staleWrite]) {
+      expect(state.settings.theme).toBe('dark');
+      expect(state.shift.day).toBe('2026-12-20');
+      expect(caseIds(state.reviews)).toEqual(['new']);
+    }
+  });
+
+  it('is later than everything it replaces, even when storage cannot be read any more', async () => {
+    const old = otherSave(3, { edit: FUTURE });
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: old });
+    const tab = await openTab(raw);
+    raw.getItem = async () => {
+      throw new Error('read failed');
+    };
+    tab.getState().reset();
+    await settle();
+    expect(mergeSaves(savedState(map), JSON.parse(old).state)).toMatchObject({ reviews: [], ...rest, settings: { theme: 'system' } });
+  });
+
+  it('is not undone by a save that loads before it is stored', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const { setItem } = raw;
+    raw.setItem = async (name, value) => {
+      await sleep(10);
+      await setItem(name, value);
+    };
+    map.set(SAVE_KEY, otherSave(3, { replaced: FUTURE }));
+    tab.getState().reset();
+    await tab.persist.rehydrate();
+    expect(tab.getState().reviews).toEqual([]);
+    await sleep(30);
+    expect(savedState(map).reviews).toEqual([]);
+    expect(tab.getState()).toMatchObject({ reviews: [], ...rest });
+  });
+});
+
+describe('tabs that write at the same moment', () => {
+  const noLock: TabLock = (run) => run();
+
+  /**
+   * The tabs of one browser: a write by one wakes all the others. `delay` spreads reads, writes and events out.
+   * With `lock` null the tabs use the browser's own locks.
+   */
+  function makeBrowser(initial: Record<string, string> = {}, delay = () => 0, lock: TabLock | null = noLock) {
+    const map = new Map(Object.entries(initial));
+    const targets: EventTarget[] = [];
+    const browser = { map, writes: 0, events: true, open };
+    async function open(): Promise<GameStore> {
+      const target = new EventTarget();
+      targets.push(target);
+      const tab = createGameStore(
+        {
+          getItem: async (name) => {
+            await sleep(delay());
+            return map.get(name) ?? null;
+          },
+          setItem: async (name, value) => {
+            await sleep(delay());
+            map.set(name, value);
+            browser.writes++;
+            if (!browser.events) return;
+            for (const other of targets) {
+              if (other === target) continue;
+              void sleep(delay()).then(() => other.dispatchEvent(Object.assign(new Event('storage'), { key: name })));
+            }
+          },
+          removeItem: async (name) => void map.delete(name),
+        },
+        lock ?? undefined,
+      );
+      syncTabs(tab, target);
+      await sleep(20);
+      return tab;
+    }
+    return browser;
+  }
+
+  /** Waits until no tab has written for a while. Fails if they never stop. */
+  async function quiet(browser: { writes: number }): Promise<void> {
+    for (let i = 0; i < 60; i++) {
+      const before = browser.writes;
+      await sleep(40);
+      if (browser.writes === before) return;
+    }
+    throw new Error(`still writing after ${browser.writes} writes`);
+  }
+
+  it('put back a review that the other tab wrote over', async () => {
+    const browser = makeBrowser({}, () => 2);
+    const [one, two] = [await browser.open(), await browser.open()];
+    one.getState().addReview(makeReview({ caseId: 'one', at: 1000 }));
+    two.getState().addReview(makeReview({ caseId: 'two', at: 2000 }));
+    await quiet(browser);
+    expect(caseIds(savedState(browser.map).reviews).sort()).toEqual(['one', 'two']);
+  });
+
+  it('put back a reset that a stale tab wrote over', async () => {
+    const old = JSON.stringify({ version: 3, state: { reviews: [makeReview({ caseId: 'old' })], replacedAt: 5 } });
+    const browser = makeBrowser({ [SAVE_KEY]: old }, () => 2);
+    const [one, two] = [await browser.open(), await browser.open()];
+    one.getState().reset();
+    two.getState().setSetting('haptics', false);
+    await quiet(browser);
+    for (const state of [savedState(browser.map), one.getState(), two.getState()]) {
+      expect(state.reviews).toEqual([]);
+    }
+  });
+
+  it('always end up the same, stop writing, and lose nothing', async () => {
+    const play = async (seed: number) => {
+      const rng = mulberry32(seed);
+      const browser = makeBrowser({}, () => Math.floor(rng() * 4));
+      const tabs = [await browser.open(), await browser.open(), await browser.open()];
+      const made: string[] = [];
+      for (let i = 0; i < 15; i++) {
+        const tab = tabs[Math.floor(rng() * tabs.length)].getState();
+        const act = Math.floor(rng() * 5);
+        if (act === 0) tab.setSetting('theme', rng() < 0.5 ? 'dark' : 'light');
+        else if (act === 1) tab.openShift(addDays('2026-12-16', Math.floor(rng() * 3)));
+        else if (act === 2) tab.startOnCall();
+        else {
+          made.push(`s${i}`);
+          // the clocks jump around, and some reviews are made twice
+          tab.addReview(makeReview({ caseId: `s${i}`, at: Math.floor(rng() * 1000) }));
+          tabs[0].getState().addReview(makeReview({ caseId: `s${i - 1}`, at: Math.floor(rng() * 1000), points: 1 }));
+          made.push(`s${i - 1}`);
+        }
+        await sleep(Math.floor(rng() * 3));
+      }
+      await quiet(browser);
+      const saved = savedState(browser.map);
+      expect(new Set(caseIds(saved.reviews))).toEqual(new Set(made));
+      for (const tab of tabs) {
+        const { reviews, settings, shift, packs, earned, onCall } = tab.getState();
+        expect(new Set(caseIds(reviews))).toEqual(new Set(made));
+        expect({ settings, shift, packs, earned, onCall }).toEqual({
+          settings: saved.settings,
+          shift: saved.shift,
+          packs: saved.packs,
+          earned: saved.earned,
+          onCall: saved.onCall,
+        });
+      }
+      // Loading what is already the same writes nothing.
+      const { writes } = browser;
+      for (const tab of tabs) await tab.persist.rehydrate();
+      await sleep(20);
+      expect(browser.writes).toBe(writes);
+    };
+    await Promise.all(Array.from({ length: 12 }, (_, i) => play(i + 1)));
+  });
+
+  /** `navigator.locks` for the tabs of one browser. */
+  function fakeLocks() {
+    let last: Promise<unknown> = Promise.resolve();
+    return {
+      request: (_name: string, run: () => Promise<unknown>) => {
+        const mine = last.then(run);
+        last = mine.catch(() => {});
+        return mine;
+      },
+    };
+  }
+
+  async function withLocks(locks: unknown, run: () => Promise<void>): Promise<void> {
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    try {
+      await run();
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  }
+
+  it('take turns where the browser has locks, so nothing is ever written over', () =>
+    withLocks(fakeLocks(), async () => {
+      const browser = makeBrowser({}, () => 2, null);
+      browser.events = false;
+      const [one, two] = [await browser.open(), await browser.open()];
+      one.getState().addReview(makeReview({ caseId: 'one', at: 1000 }));
+      two.getState().addReview(makeReview({ caseId: 'two', at: 2000 }));
+      await sleep(40);
+      expect(caseIds(savedState(browser.map).reviews)).toEqual(['one', 'two']);
+    }));
+
+  it('still save where the browser refuses locks', () =>
+    withLocks({ request: () => Promise.reject(new Error('SecurityError')) }, async () => {
+      const { raw, map } = makeMemoryStorage();
+      const tab = await openTab(raw);
+      tab.getState().addReview(makeReview());
+      await settle();
+      expect(savedState(map).reviews).toHaveLength(1);
+    }));
+
+  it('do not wait for a turn while the page closes', async () => {
+    const never: TabLock = () => new Promise(() => {});
+    // The review screen records an open diagnosis in its own pagehide listener, after ours.
+    for (const [before, after] of [[true, false], [false, true], [true, true]]) {
+      const { raw, map } = makeMemoryStorage();
+      const tab = createGameStore(raw, never);
+      await settle();
+      const page = new EventTarget();
+      saveOnLeave(tab, page, new EventTarget());
+      if (before) tab.getState().addReview(makeReview({ caseId: 'waiting' }));
+      await settle();
+      expect(map.size).toBe(0);
+      page.dispatchEvent(new Event('pagehide'));
+      if (after) tab.getState().addReview(makeReview({ caseId: 'on-the-way-out' }));
+      // no timers: only what is already running gets to finish
+      for (let i = 0; i < 50; i++) await Promise.resolve();
+      expect(caseIds(savedState(map).reviews)).toEqual(caseIds(tab.getState().reviews));
+    }
+  });
+});
+
+describe('the write queue', () => {
+  const value = (caseId: string) => ({
+    state: { ...(readExport('{"version":3,"state":{"reviews":[]}}') as PersistedGameState), reviews: [makeReview({ caseId })] },
+    version: 3,
+  });
+
+  it('keeps going after a write that failed before it began', async () => {
+    const { raw, map } = makeMemoryStorage();
+    let calls = 0;
+    const storage = createSafePersistStorage(raw, {
+      lock: (run) => (++calls === 1 || calls > 20 ? Promise.reject(new Error('no lock')) : run()),
+    });
+    await storage.setItem(SAVE_KEY, value('a'));
+    expect(calls).toBe(1);
+    expect(useSaveStatus.getState().problem).toBe('write');
+    await storage.setItem(SAVE_KEY, value('b'));
+    expect(caseIds(savedState(map).reviews)).toEqual(['b']);
+  });
+
+  it('keeps going after an error nobody expected', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const storage = createSafePersistStorage(raw);
+    const { setItem } = raw;
+    raw.setItem = async () => {
+      throw new Error('quota');
+    };
+    const stop = useSaveStatus.subscribe(() => {
+      throw new Error('a broken listener');
+    });
+    await Promise.resolve(storage.setItem(SAVE_KEY, value('a'))).catch(() => {});
+    stop();
+    raw.setItem = setItem;
+    await storage.setItem(SAVE_KEY, value('b'));
+    expect(caseIds(savedState(map).reviews)).toEqual(['b']);
+  });
+
+  it('tries a failed write again when the page is shown or hidden, and only then', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const doc = new EventTarget();
+    saveOnLeave(tab, new EventTarget(), doc);
+    const { setItem } = raw;
+    let tries = 0;
+    raw.setItem = async () => {
+      tries++;
+      throw new Error('quota');
+    };
+    tab.getState().addReview(makeReview());
+    await settle();
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(tries).toBe(2);
+    raw.setItem = setItem;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(savedState(map).reviews).toHaveLength(1);
+    expect(useSaveStatus.getState().problem).toBeNull();
+  });
+});
+
 describe('storage check', () => {
   it('reports storage that refuses writes, and leaves nothing behind when it works', async () => {
     const { raw, map } = makeMemoryStorage();
@@ -1062,6 +1440,7 @@ describe('export and import', () => {
     const { raw, map } = makeMemoryStorage();
     const to = await openTab(raw);
     to.getState().openShift('2026-12-20');
+    await settle();
     to.getState().importSave(importable(exportSave(from.getState())));
     await settle();
     expect(to.getState()).toMatchObject({ reviews, settings, shift, packs, earned, onCall });

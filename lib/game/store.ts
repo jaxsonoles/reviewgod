@@ -312,12 +312,27 @@ function edited(state: PersistedGameState, key: EditKey): { editedAt: EditTimes 
   return { editedAt: { ...state.editedAt, [key]: Math.max(Date.now(), editTime(state, key) + 1) } };
 }
 
+/** The latest time anywhere in a save, which can be in the future if the clock was ever wrong. */
+function latestTime(save: PersistedGameState): number {
+  return save.reviews.reduce(
+    (latest, r) => Math.max(latest, r.at),
+    Math.max(save.replacedAt, save.onCall.run?.startedAt ?? 0, ...Object.values(save.editedAt)),
+  );
+}
+
 /** The `replacedAt` for a reset or import made now: later than everything it replaces. */
 function replacementTime(state: PersistedGameState): number {
-  return state.reviews.reduce(
-    (latest, r) => Math.max(latest, r.at + 1),
-    Math.max(Date.now(), state.replacedAt + 1),
-  );
+  return Math.max(Date.now(), latestTime(state) + 1);
+}
+
+/** Moves a reset or import to a later time, and the changes made since then with it. */
+function replacedLater(save: PersistedGameState, replacedAt: number): PersistedGameState {
+  const editedAt: EditTimes = {};
+  for (const key of EDIT_KEYS) {
+    const at = save.editedAt[key];
+    if (at !== undefined) editedAt[key] = Math.max(at, replacedAt + 1);
+  }
+  return { ...save, replacedAt, editedAt };
 }
 
 /** Both sides' commendations, each with its first date. */
@@ -368,6 +383,9 @@ function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGame
  * Combines this tab's progress with what is in storage, which another tab may have written since.
  * Each field has its own rule. A new field that only grows should be read through `madeAfter`, so that a
  * tab that slept through a reset cannot bring old progress back; one where the last change wins needs an EditKey.
+ *
+ * Merging must only ever add: a tie goes to `stored`, and merging the result again changes nothing. Tabs that
+ * repair each other's writes rely on that to stop.
  */
 export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState): PersistedGameState {
   const replacedAt = Math.max(stored.replacedAt, mine.replacedAt);
@@ -466,21 +484,61 @@ interface SaveRead {
   problem: 'unreadable' | 'corrupt' | null;
 }
 
+/** Runs a read, merge and write while no other tab is in the middle of one. */
+export type TabLock = (run: () => Promise<void>) => Promise<void>;
+
+/** Without locks (React Native, old browsers) tabs can still write over each other, and repair it on the next load. */
+const tabLock: TabLock = async (run) => {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return run();
+  let started = false;
+  try {
+    await locks.request(STORE_NAME, () => {
+      started = true;
+      return run();
+    });
+  } catch (error) {
+    if (started) throw error;
+    // The browser has locks but refuses them, for example in a sandboxed frame.
+    await run();
+  }
+};
+
+interface SaveStorageOptions {
+  /** A write found progress that this tab does not have yet. */
+  onBehind?: () => void;
+  /** A reset or import was stored under a later time than this tab gave it. */
+  onReplaced?: (replacedAt: number) => void;
+  lock?: TabLock;
+}
+
+export interface SaveStorage extends PersistStorage<PersistedGameState> {
+  /** Call before saving a reset or import: that save replaces what is stored instead of merging with it. */
+  replaceNext: () => void;
+  /** True until the reset or import is stored. Until then, what is stored is out of date. */
+  isReplacing: () => boolean;
+  /** Set while the page closes: there is no time to wait for other tabs, so what is waiting is written at once. */
+  setClosing: (closing: boolean) => void;
+}
+
 /**
  * Storage that never throws and never overwrites progress it has not seen. Every write first reads what is
- * there and merges it in. If that fails, nothing is written until a read works or the player replaces their
- * progress on purpose. Problems go to `useSaveStatus`. `onBehind` runs when a write found progress that
- * this tab does not have yet.
+ * there and merges it in, unless the player is replacing their progress on purpose. If the read fails, nothing
+ * is written until one works or the player replaces their progress. Problems go to `useSaveStatus`.
  */
 export function createSafePersistStorage(
   raw: StateStorage = asyncStorage,
-  onBehind?: () => void,
-): PersistStorage<PersistedGameState> {
+  { onBehind, onReplaced, lock = tabLock }: SaveStorageOptions = {},
+): SaveStorage {
   let queued: StorageValue<PersistedGameState> | null = null;
   let writing = false;
-  /** `replacedAt` of the last save this tab could read, or null while it has read none. */
-  let seen: number | null = null;
+  let closing = false;
+  /** Whether this tab has loaded a save, or found that there is none. */
+  let loaded = false;
   let backedUp: string | null = null;
+  // Resets and imports asked for, and how many of them are stored. Times cannot tell: clocks go back.
+  let replacements = 0;
+  let replaced = 0;
 
   const read = async (name: string): Promise<SaveRead> => {
     let text: string | null = null;
@@ -493,7 +551,7 @@ export function createSafePersistStorage(
       }
       const save = text === null ? null : parseSave(text);
       if (text !== null && !save) continue;
-      seen = save ? sanitizePersisted(save.state).replacedAt : (seen ?? 0);
+      loaded = true;
       const { problem } = useSaveStatus.getState();
       if (problem === 'unreadable' || problem === 'corrupt') reportSaveProblem(null);
       return { text, save, problem: null };
@@ -510,14 +568,16 @@ export function createSafePersistStorage(
   const writeQueued = async (name: string): Promise<void> => {
     const { text, save: stored, problem } = await read(name);
     // Taken after the read, so changes made while it ran are saved in the same write.
-    const value = queued!;
+    const value = queued;
+    if (!value) return;
     queued = null;
-    // A reset (or a new save) made since the last good read: the player chose to give up what is stored.
-    const replaces = value.state.replacedAt > (seen ?? 0);
+    // Whether `value` holds a reset or import that is not stored yet: the player chose to give up what is there.
+    const replacement = replacements;
+    const replaces = replacement > replaced;
     let state = value.state;
     if (problem) {
       // A damaged save may be written over once this tab has loaded a good one, which it still has in memory.
-      if (!replaces && (problem === 'unreadable' || seen === null)) return reportSaveProblem(problem);
+      if (!replaces && (problem === 'unreadable' || !loaded)) return reportSaveProblem(problem);
       if (text !== null) {
         try {
           await backUp(name, text);
@@ -530,38 +590,65 @@ export function createSafePersistStorage(
       // An old tab must not downgrade a save from a newer build. The two would also migrate it back and forth.
       const version = stored.version ?? STORE_VERSION;
       if (version > STORE_VERSION && !replaces) return reportSaveProblem('outdated');
-      state = mergeSaves(migrateSave(stored.state, version), value.state);
+      const theirs = migrateSave(stored.state, version);
+      if (replaces) {
+        // Later than all it replaces, so that a tab still holding the old progress cannot bring it back.
+        const replacedAt = Math.max(state.replacedAt, latestTime(theirs) + 1);
+        if (replacedAt > state.replacedAt) state = replacedLater(state, replacedAt);
+      } else {
+        state = mergeSaves(theirs, state);
+      }
     }
     const next = JSON.stringify({ ...value, state });
     // Writing the same text again would wake the other tabs for nothing.
     if (next !== text) {
       await raw.setItem(name, next);
+      loaded = true;
       reportSaveProblem(null);
-      seen = state.replacedAt;
     }
-    if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) onBehind?.();
+    if (replaces) {
+      replaced = replacement;
+      if (!isReplacing() && state !== value.state) onReplaced?.(state.replacedAt);
+    } else if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) {
+      onBehind?.();
+    }
   };
+
+  const isReplacing = () => replacements > replaced;
+
+  const writeAll = async (name: string, take: TabLock): Promise<void> => {
+    while (queued) {
+      const next = queued;
+      try {
+        await take(() => writeQueued(name));
+      } catch {
+        // For example a full disk or private browsing. The next change saves everything again.
+        reportSaveProblem('write');
+      } finally {
+        // Dropped if it never got as far as being written, or this would loop forever.
+        if (queued === next) queued = null;
+      }
+    }
+  };
+  const now: TabLock = (run) => run();
 
   return {
     getItem: async (name): Promise<StorageValue<PersistedGameState> | null> => {
       const { save, problem } = await read(name);
       // Once a save has loaded, a bad read costs nothing yet: progress is in memory and the next write retries.
-      if (problem && seen === null) reportSaveProblem(problem);
+      if (problem && !loaded) reportSaveProblem(problem);
       return save;
     },
     setItem: async (name, value) => {
       queued = value;
+      if (closing) return writeAll(name, now);
       if (writing) return;
       writing = true;
-      while (queued) {
-        try {
-          await writeQueued(name);
-        } catch {
-          // For example a full disk or private browsing. The next change saves everything again.
-          reportSaveProblem('write');
-        }
+      try {
+        await writeAll(name, lock);
+      } finally {
+        writing = false;
       }
-      writing = false;
     },
     removeItem: async (name) => {
       try {
@@ -570,11 +657,24 @@ export function createSafePersistStorage(
         // Ignore storage remove errors.
       }
     },
+    replaceNext: () => {
+      replacements++;
+    },
+    isReplacing,
+    setClosing: (value) => {
+      closing = value;
+      if (closing) void writeAll(STORE_NAME, now);
+    },
   };
 }
 
+/** What the store and its storage need from each other. */
 interface StoreLink {
-  markHydrated?: () => void;
+  storage: () => SaveStorage;
+  /** Saves what is in memory. Also marks the store as hydrated, for when loading failed. */
+  save?: () => void;
+  /** The last load found that storage lacks something this tab has. */
+  ahead?: boolean;
 }
 
 const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink) => create<GameState>()(
@@ -585,7 +685,11 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         const next = change(get());
         if (next !== get()) return write(next);
       };
-      link.markHydrated = () => write({ hydrated: true });
+      const replace = (change: (state: GameState) => Partial<GameState>) => {
+        link.storage().replaceNext();
+        return set(change);
+      };
+      link.save = () => write({ hydrated: true });
       return {
         hydrated: false,
         reviews: [],
@@ -642,7 +746,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             return { onCall: { run: state.onCall.run, best } };
           }),
         reset: () =>
-          set((state) => ({
+          replace((state) => ({
             hydrated: state.hydrated,
             reviews: [],
             settings: { ...DEFAULT_SETTINGS },
@@ -653,9 +757,9 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             replacedAt: replacementTime(state),
             editedAt: {},
           })),
-        startNewSave: () => set((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
+        startNewSave: () => replace((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
         importSave: (save) =>
-          set((state) => ({ ...toSave(save), replacedAt: replacementTime(state), editedAt: {} })),
+          replace((state) => ({ ...toSave(save), replacedAt: replacementTime(state), editedAt: {} })),
       };
     },
     {
@@ -665,20 +769,21 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
       partialize: (state): PersistedGameState => toSave(state),
       migrate: migrateSave,
       merge: (persistedState, currentState): GameState => {
-        if (persistedState === undefined || persistedState === null) {
+        link.ahead = false;
+        if (persistedState === undefined || persistedState === null || link.storage().isReplacing()) {
           return { ...currentState, hydrated: true };
         }
-        // A reload can run while this tab has changes that are not written yet, so merge here too.
-        return {
-          ...currentState,
-          ...mergeSaves(sanitizePersisted(persistedState), toSave(currentState)),
-          hydrated: true,
-        };
+        // A reload can run while this tab has changes that are not written yet, or that another tab wrote over.
+        const stored = sanitizePersisted(persistedState);
+        const merged = mergeSaves(stored, toSave(currentState));
+        link.ahead = JSON.stringify(merged) !== JSON.stringify(stored);
+        return { ...currentState, ...merged, hydrated: true };
       },
       onRehydrateStorage: () => (state, error) => {
-        if (error || !state?.hydrated) {
+        if (error || !state?.hydrated || link.ahead) {
+          link.ahead = false;
           try {
-            Promise.resolve(link.markHydrated?.()).catch(() => {});
+            Promise.resolve(link.save?.()).catch(() => {});
           } catch {
             // Storage write failures must never prevent hydration.
           }
@@ -690,21 +795,46 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
 
 export type GameStore = ReturnType<typeof buildStore>;
 
-export function createGameStore(raw?: StateStorage): GameStore {
+/** The storage in use now, which tests swap. */
+const storageOf = (store: GameStore) => store.persist.getOptions().storage as SaveStorage;
+
+export function createGameStore(raw?: StateStorage, lock?: TabLock): GameStore {
   const store: GameStore = buildStore(
-    createSafePersistStorage(raw, () => void store.persist.rehydrate()),
-    {},
+    createSafePersistStorage(raw, {
+      onBehind: () => void store.persist.rehydrate(),
+      onReplaced: (replacedAt) => store.setState((state) => replacedLater(toSave(state), replacedAt)),
+      lock,
+    }),
+    { storage: () => storageOf(store) },
   );
   return store;
 }
 
 /**
- * Loads what another tab saved as soon as it is saved. Loading never writes, so tabs cannot wake each
- * other in a loop.
+ * Loads what another tab saved as soon as it is saved. If that lacks something this tab has, because the two
+ * wrote at the same moment, one write puts it back. Tabs cannot wake each other forever: after a load a tab
+ * has all that was stored, and it writes only if it has more, so every repair brings them closer to the same save.
  */
 export function syncTabs(store: GameStore, target: Pick<EventTarget, 'addEventListener'>): void {
   target.addEventListener('storage', (event) => {
     if ((event as StorageEvent).key === STORE_NAME) void store.persist.rehydrate();
+  });
+}
+
+/**
+ * Writes what is still waiting when the page closes, and tries a failed save again each time the page is
+ * shown or hidden.
+ */
+export function saveOnLeave(
+  store: GameStore,
+  page: Pick<EventTarget, 'addEventListener'>,
+  doc: Pick<EventTarget, 'addEventListener'>,
+): void {
+  page.addEventListener('pagehide', () => storageOf(store).setClosing(true));
+  // The page can come back from the browser's back and forward cache.
+  page.addEventListener('pageshow', () => storageOf(store).setClosing(false));
+  doc.addEventListener('visibilitychange', () => {
+    if (useSaveStatus.getState().problem) store.setState({});
   });
 }
 
@@ -724,6 +854,7 @@ export const useGame = createGameStore();
 // Web only: React Native has a `window` too, but without events.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   syncTabs(useGame, window);
+  saveOnLeave(useGame, window, document);
   const stop = useGame.persist.onFinishHydration(() => {
     stop();
     void checkStorage();
