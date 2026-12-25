@@ -15,6 +15,8 @@ Naming files checks them and writes nothing, whatever the other options are.
     python tools/build_cases.py --check a.json  # the same (with no files named: validate all of them)
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
+    python tools/build_cases.py --later-fixes a.json  # later commits a curator should read before a clean case is trusted
+                                                # (with no files named: for every clean case)
     python tools/build_cases.py --split         # bug and clean counts of the bundle as it is, without building
 """
 from __future__ import annotations
@@ -718,6 +720,74 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     return case
 
 
+def changed_between(repo: str, old_sha: str, new_sha: str, path: str) -> list[dict]:
+    """The changed lines of a file between two commits and those around them, or none if it is the same in both."""
+    old, new = (gh.raw(repo, sha, path).replace("\r\n", "\n") for sha in (old_sha, new_sha))
+    return [] if old == new else [l for h in diff_file(repo, old_sha, new_sha, path)["hunks"] for l in h["lines"]]
+
+
+def changed_what_is_shown(repo: str, sha: str, f: dict, c: dict) -> bool:
+    """Whether a later commit changed a line that the case shows of this file, or put one next to it. The numbers of the lines
+    have moved since the commit of the case, so they are first looked up in the file as it was right before the later one."""
+    parent, path = c["parents"][0]["sha"], f["path"]
+    moved = {l["o"]: l["n"] for l in changed_between(repo, sha, parent, path) if l["o"]}  # to None if it was removed
+    kept = [(o, n) for o, n in moved.items() if n]
+    here = set()
+    for x in (l["n"] for h in f["hunks"] for l in h["lines"] if l["n"]):
+        # A line that is in no hunk moved as far as the last unchanged line before it.
+        here.add(moved[x] if x in moved else x + next((n - o for o, n in reversed(kept) if o < x), 0))
+    last = 0  # the line of the old file that was read last
+    for l in changed_between(repo, parent, c["sha"], path):
+        last = l["o"] or last
+        if l["t"] != "ctx" and (last in here or (l["t"] == "add" and last + 1 in here)):
+            return True
+    return False
+
+
+def later_fixes(a: dict, case: dict) -> tuple[list[str], int, int]:
+    """The commits since the one of a clean case whose title says that they repair something and that changed what the case
+    shows, for a curator to read. Then how many commits with such a title changed its files, and how many commits did at all.
+    This is no rule: such a commit can be about something else, and a repair can have a title that does not say so. The API is
+    asked for the lists of commits and nothing more: files come from another address, and do not count for its limit."""
+    repo, sha = case["repo"], case["original"]["sha"]
+    # From when it was made, and not merged: a later commit of the same pull request can have repaired it before the merge.
+    since = gh.commit(repo, a["original"])["commit"]["committer"]["date"]
+    seen: set[str] = set()
+    repairs: set[str] = set()
+    found: dict[str, tuple[str, str]] = {}
+    for f in case["files"]:
+        page = 0
+        while True:
+            page += 1
+            # Back from the commit the case was checked against, so that the list does not move while it is read.
+            commits = gh.api(f"repos/{repo}/commits", sha=case["outcome"]["headSha"], path=f["path"], since=since, per_page=100, page=page)
+            for c in commits:
+                title, date, note = c["commit"]["message"].split("\n")[0], c["commit"]["committer"]["date"], ""
+                if c["sha"] == sha:
+                    continue
+                seen.add(c["sha"])
+                if c["sha"] in found or not SAYS_FIX.search(title):
+                    continue
+                repairs.add(c["sha"])
+                try:
+                    if not changed_what_is_shown(repo, sha, f, c):
+                        continue
+                except (Bad, gh.NotFound, UnicodeDecodeError, IndexError):  # it added or took away the whole file, for example
+                    note = f"\n              {f['path']} could not be compared, so look whether this is about the same lines"
+                found[c["sha"]] = date, f"{date[:10]}  {title}\n              https://github.com/{repo}/commit/{c['sha']}{note}"
+            if len(commits) < 100:
+                break
+    return [text for _, text in sorted(found.values())], len(repairs), len(seen)
+
+
+def tell_later_fixes(a: dict, case: dict) -> None:
+    found, repairs, total = later_fixes(a, case)
+    print(f"\n== {case['id']}  {case['repo']}  {case['title']}\nLater commits to the files shown: {total}. With fix, revert, regression, "
+          f"bug or CVE in the title: {repairs}. Of those, that changed something the case shows: {len(found)}{'. Read them:' if found else ''}")
+    for text in found:
+        print(f"  {text}")
+
+
 def show(case: dict, blind: bool = False) -> None:
     print(f"\n== {case['id']}  {case['repo']}  {case['title']}")
     sides = [("CHANGE", case["files"])]
@@ -994,7 +1064,7 @@ def main() -> int:
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
     if mode == "--only":
         args = [a for a in args if a != "--only"]
-    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--split") \
+    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--later-fixes", "--split") \
             or (mode == "--only" and (reshuffle or not args or any(a.startswith("-") for a in args))):
         print(__doc__)
         return 2
@@ -1019,6 +1089,10 @@ def main() -> int:
                     raise Bad(f"the file cannot be read: {err.strerror}") from err
                 a = read_annotation(text)
                 need(isinstance(a, dict), "annotation must be a JSON object")
+                if mode == "--later-fixes" and a.get("kind") == "bug":
+                    if args:
+                        print(f"{p.name} is a bug case, and only clean cases are looked at")
+                    continue
                 wrong_id = id_problem(a, p.stem, ids)
                 if mode in ("--show", "--blind"):
                     valid_refs = (
@@ -1060,6 +1134,8 @@ def main() -> int:
                     ids.add(a["id"])
                     case = build(a)
                     good.append(case)
+                    if mode == "--later-fixes":
+                        tell_later_fixes(a, case)
             except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
                 bad += 1
                 print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
