@@ -641,6 +641,8 @@ export function createSafePersistStorage(
   let resetFrom = 0;
   let resetMark = '';
   let knownMark: string | null = null;
+  /** Goes up with each load and with each mark this tab stores. A load that has been overtaken read an old mark. */
+  let markReads = 0;
 
   const read = async (name: string): Promise<SaveRead> => {
     let text: string | null = null;
@@ -745,7 +747,10 @@ export function createSafePersistStorage(
     }
     if (replaces) {
       if (resets) {
-        await storeMark(resetMark);
+        const mark = resetMark;
+        await storeMark(mark);
+        knownMark = mark;
+        markReads++;
         await forgetBackups(name);
       }
       replaced = replacement;
@@ -776,10 +781,11 @@ export function createSafePersistStorage(
   return {
     getItem: async (name): Promise<StorageValue<PersistedGameState> | null> => {
       // Before the save. A tab that resets stores the mark last, so whoever finds a new one here finds its save as well.
+      const turn = ++markReads;
       const mark = await readMark();
       const { save, problem } = await read(name);
       // Without a save a new mark has to wait: the pages would start over on the old one. The first is safe to know.
-      if (!problem || knownMark === null) knownMark = mark ?? knownMark;
+      if (turn === markReads && (!problem || knownMark === null)) knownMark = mark ?? knownMark;
       // Once a save has loaded, a bad read costs nothing yet: progress is in memory and the next write retries.
       if (problem && !loaded) reportSaveProblem(problem);
       return save;

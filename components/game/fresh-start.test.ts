@@ -364,6 +364,55 @@ describe('the notes a tab keeps outside the save', () => {
       expect(notes()).toEqual(NONE);
     });
 
+    // Loads and writes of one tab can overlap where storage is slow. Each read of the save waits here until it is let go.
+    describe('when a load has read the old mark and is still waiting for the save', () => {
+      async function openHeldTab() {
+        openTab().getState().reset();
+        await settle();
+        const held: (() => void)[] = [];
+        let hold = false;
+        const getItem: KeyedStorage['getItem'] = async (name) => {
+          const value = await shared.getItem(name);
+          if (hold && name === 'got-through-game') await new Promise<void>((resolve) => held.push(resolve));
+          return value;
+        };
+        const tab = await openWatchedTab({ raw: { ...shared, getItem }, away: true });
+        hold = true;
+        void tab.persist.rehydrate();
+        await settle();
+        expect(held.length).toBe(1);
+        return { tab, held };
+      }
+
+      it('go with a reset in another tab that a later load has seen', async () => {
+        const { tab, held } = await openHeldTab();
+        openTab().getState().reset();
+        await settle();
+        void tab.persist.rehydrate();
+        await settle();
+        expect(held.length).toBe(2);
+        // The older load ends right after the later one.
+        held[1]();
+        held[0]();
+        await settle();
+        expect(notes()).toEqual(NONE);
+      });
+
+      it('go only once with a reset in the tab itself', async () => {
+        const { tab, held } = await openHeldTab();
+        tab.getState().reset();
+        makeNotes();
+        await settle();
+        expect(held.length).toBe(2);
+        // The reset is stored before the load ends.
+        held[1]();
+        await settle();
+        held[0]();
+        await settle();
+        expect(notes()).toEqual(KEPT);
+      });
+    });
+
     it('go only once with a reset whose mark cannot be stored, also after a reload', async () => {
       openTab().getState().reset();
       await settle();
