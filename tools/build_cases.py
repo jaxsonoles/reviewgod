@@ -357,6 +357,10 @@ def listed_twice(x: dict, key: str) -> str:
     return f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"
 
 
+def answer_and_near(x: dict) -> str:
+    return f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line"
+
+
 def unknown_key(key: str, known: set[str], where: str = "") -> str:
     """Message for a key the builder does not know, with the one of the known keys that was probably meant, if there is one.
     Capitals do not count. A known key is close when it has the same letters in another order (qoute), or when more than four in
@@ -579,7 +583,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                     lines[key].append(x)
     answers = [line_of(x) for x in lines["answer"]]
     for x in lines["near"]:
-        run.check(line_of(x) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
+        run.check(line_of(x) not in answers, answer_and_near(x))
     links()
     orig = None
     taken = same_change(a) if repo_ok and named else None
