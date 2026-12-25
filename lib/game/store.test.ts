@@ -4,7 +4,7 @@ import type { StateStorage } from 'zustand/middleware';
 import { CASES } from './cases';
 import { dailyCases } from './daily';
 import { stats, type Review } from './stats';
-import { createSafePersistStorage, useGame } from './store';
+import { createGameStore, createSafePersistStorage, syncTabs, useGame, type GameStore } from './store';
 
 function makeReview(overrides: Partial<Review> = {}): Review {
   return {
@@ -47,8 +47,28 @@ afterEach(() => {
     settings: { haptics: true, theme: 'system', onboarded: false },
     shift: null,
     onCall: { run: null, best: null },
+    replacedAt: 0,
+    editedAt: {},
   });
 });
+
+const SAVE_KEY = 'got-through-game';
+
+/** Lets pending storage reads and writes finish. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** Another tab: its own store on the same storage, loaded and ready. */
+async function openTab(raw: StateStorage): Promise<GameStore> {
+  const tab = createGameStore(raw);
+  await settle();
+  return tab;
+}
+
+function savedState(map: Map<string, string>) {
+  return JSON.parse(map.get(SAVE_KEY)!).state;
+}
+
+const caseIds = (reviews: Review[]) => reviews.map((r) => r.caseId);
 
 describe('useGame store', () => {
   it('hydrates safely when window is undefined (SSR)', async () => {
@@ -363,5 +383,180 @@ describe('useGame store', () => {
     });
     await useGame.persist.rehydrate();
     expect(useGame.getState().hydrated).toBe(true);
+  });
+});
+
+describe('two tabs on one save', () => {
+  it('keeps reviews from one tab through any action in the other', async () => {
+    const actions: ((tab: GameStore) => void)[] = [
+      (tab) => tab.getState().openShift('2026-12-17'),
+      (tab) => tab.getState().setSetting('theme', 'dark'),
+      (tab) => tab.getState().startOnCall(),
+      (tab) => tab.getState().addReview(makeReview({ caseId: 'mine', at: 5000 })),
+      (tab) => tab.setState({}),
+    ];
+    for (const act of actions) {
+      const { raw, map } = makeMemoryStorage();
+      const asleep = await openTab(raw);
+      const active = await openTab(raw);
+      active.getState().addReview(makeReview({ caseId: 'theirs', at: 1000 }));
+      await settle();
+      act(asleep);
+      await settle();
+      expect(caseIds(savedState(map).reviews)).toContain('theirs');
+      // the tab that was behind has caught up as well
+      expect(caseIds(asleep.getState().reviews)).toContain('theirs');
+    }
+  });
+
+  it('does not touch storage when an action changes nothing', async () => {
+    const { raw } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const review = makeReview();
+    tab.getState().openShift('2026-12-16');
+    tab.getState().addReview(review);
+    await settle();
+
+    let calls = 0;
+    const { getItem, setItem } = raw;
+    raw.getItem = (name) => (calls++, getItem(name));
+    raw.setItem = (name, value) => (calls++, setItem(name, value));
+    tab.getState().openShift('2026-12-16');
+    tab.getState().openShift('not-a-day');
+    tab.getState().addReview(review);
+    tab.getState().setSetting('theme', 'system');
+    tab.getState().finishOnCall();
+    await settle();
+    expect(calls).toBe(0);
+  });
+
+  it('merges reviews in the order they were made, once each', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const seed = await openTab(raw);
+    // recorded in this order although the clock went back in between
+    seed.getState().addReview(makeReview({ caseId: 'a', at: 900 }));
+    seed.getState().addReview(makeReview({ caseId: 'b', at: 500 }));
+    await settle();
+    const one = await openTab(raw);
+    const two = await openTab(raw);
+    one.getState().addReview(makeReview({ caseId: 'c', at: 1000 }));
+    one.getState().addReview(makeReview({ caseId: 'e', at: 3000, points: 150 }));
+    await settle();
+    two.getState().addReview(makeReview({ caseId: 'd', at: 2000 }));
+    two.getState().addReview(makeReview({ caseId: 'e', at: 4000, points: 0 }));
+    await settle();
+    expect(caseIds(savedState(map).reviews)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(savedState(map).reviews[4].points).toBe(150);
+    expect(two.getState().reviews).toEqual(savedState(map).reviews);
+  });
+
+  it('keeps the latest change to each setting and to the shift, the newer run and the better best', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const asleep = await openTab(raw);
+    asleep.getState().openShift('2026-12-16');
+    asleep.getState().startOnCall();
+    asleep.setState((s) => ({ onCall: { ...s.onCall, best: { good: 4, points: 300 } } }));
+    await settle();
+    const active = await openTab(raw);
+    active.getState().openShift('2026-12-17');
+    active.getState().setSetting('theme', 'dark');
+    active.getState().setSetting('onboarded', true);
+    active.getState().startOnCall();
+    active.setState((s) => ({ onCall: { ...s.onCall, best: { good: 4, points: 500 } } }));
+    await settle();
+
+    asleep.getState().setSetting('haptics', false);
+    await settle();
+    const saved = savedState(map);
+    expect(saved.settings).toEqual({ haptics: false, theme: 'dark', onboarded: true });
+    expect(saved.shift.day).toBe('2026-12-17');
+    expect(saved.onCall.run.id).toBe(active.getState().onCall.run!.id);
+    expect(saved.onCall.best).toEqual({ good: 4, points: 500 });
+  });
+
+  it('keeps a reset, whichever tab writes next', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const first = await openTab(raw);
+    first.getState().setSetting('onboarded', true);
+    first.getState().openShift('2026-12-16');
+    first.getState().startOnCall();
+    first.getState().addReview(makeReview({ caseId: 'old' }));
+    first.setState((s) => ({ onCall: { ...s.onCall, best: { good: 9, points: 900 } } }));
+    await settle();
+    const stale = await openTab(raw);
+    expect(caseIds(stale.getState().reviews)).toEqual(['old']);
+
+    first.getState().reset();
+    await settle();
+    expect(savedState(map)).toMatchObject({ reviews: [], shift: null, onCall: { run: null, best: null } });
+
+    // The stale tab still has the old progress in memory. Only its new review may be saved.
+    const at = first.getState().replacedAt + 1;
+    stale.getState().addReview(makeReview({ caseId: 'new', at }));
+    await settle();
+    for (const state of [savedState(map), stale.getState()]) {
+      expect(caseIds(state.reviews)).toEqual(['new']);
+      expect(state.settings.onboarded).toBe(false);
+      expect(state.shift).toBeNull();
+      expect(state.onCall).toEqual({ run: null, best: null });
+    }
+
+    first.getState().addReview(makeReview({ caseId: 'newer', at: at + 1 }));
+    await settle();
+    expect(caseIds(savedState(map).reviews)).toEqual(['new', 'newer']);
+  });
+
+  it('loads a save from another tab when it lands, without writing back', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const targets = [new EventTarget(), new EventTarget()];
+    const [one, two] = [await openTab(raw), await openTab(raw)];
+    syncTabs(one, targets[0]);
+    syncTabs(two, targets[1]);
+
+    // As in a browser: a write wakes every tab but the one that made it.
+    let writes = 0;
+    let writer = 0;
+    raw.setItem = async (name, value) => {
+      writes++;
+      map.set(name, value);
+      targets[1 - writer].dispatchEvent(Object.assign(new Event('storage'), { key: name }));
+    };
+    one.getState().addReview(makeReview({ caseId: 'from-one', at: 1000 }));
+    await settle();
+    expect(caseIds(two.getState().reviews)).toEqual(['from-one']);
+    writer = 1;
+    two.getState().addReview(makeReview({ caseId: 'from-two', at: 2000 }));
+    await settle();
+    expect(caseIds(one.getState().reviews)).toEqual(['from-one', 'from-two']);
+    expect(writes).toBe(2);
+    // a save of what is already stored would wake the other tab for nothing
+    two.setState({});
+    await settle();
+    expect(writes).toBe(2);
+  });
+
+  it('does not overwrite a save made by a newer build', async () => {
+    const newer = JSON.stringify({ version: 99, state: { reviews: [makeReview({ caseId: 'kept' })], extra: 1 } });
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: newer });
+    const tab = await openTab(raw);
+    expect(caseIds(tab.getState().reviews)).toEqual(['kept']);
+    tab.getState().openShift('2026-12-16');
+    await settle();
+    expect(map.get(SAVE_KEY)).toBe(newer);
+  });
+
+  it('saves a change made while an earlier write is still running', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const { setItem } = raw;
+    raw.setItem = async (name, value) => {
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      await setItem(name, value);
+    };
+    const tab = await openTab(raw);
+    tab.getState().addReview(makeReview({ caseId: 'a' }));
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    tab.getState().addReview(makeReview({ caseId: 'b' }));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(caseIds(savedState(map).reviews)).toEqual(['a', 'b']);
   });
 });
