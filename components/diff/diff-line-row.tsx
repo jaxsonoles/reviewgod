@@ -14,6 +14,7 @@ export interface DiffLineRowProps {
   item: ModelLine;
   domId: string;
   wrap: boolean;
+  codeWidth?: number;
   bothGutters: boolean;
   gutterWidth: number;
   selected: boolean;
@@ -25,6 +26,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
   item,
   domId,
   wrap,
+  codeWidth,
   bothGutters,
   gutterWidth,
   selected,
@@ -57,7 +59,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
         {SIGN[line.t]}
       </Text>
       <View className={cn('py-[3px] pr-3', wrap ? 'min-w-0 flex-1' : '')}>
-        <CodeText tokens={item.tokens} wrap={wrap} />
+        <CodeText tokens={item.tokens} wrap={wrap} availableWidth={codeWidth} />
       </View>
       {selected || focused ? (
         <View
