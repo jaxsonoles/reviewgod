@@ -1,12 +1,17 @@
 import { ReviewErrorBoundary } from '@/components/common/error-view';
 import { NotFoundView } from '@/components/common/not-found-view';
 import { ReviewFlow } from '@/components/review/review-flow';
+import { markOnboarded } from '@/components/tutorial/leave-tutorial';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCase, TUTORIAL_CASE_ID } from '@/lib/game/cases';
 import { useGame } from '@/lib/game/store';
+import type { ErrorBoundaryProps } from 'expo-router';
 import { View } from 'react-native';
 
-export { ReviewErrorBoundary as ErrorBoundary };
+/** Leaving counts as done with the introduction, or the queue would send a new player back to the broken screen. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ReviewErrorBoundary {...props} onLeave={markOnboarded} />;
+}
 
 /** One guided review that saves nothing. Opened from the introduction, from the You screen or by its address. */
 export default function TutorialScreen() {

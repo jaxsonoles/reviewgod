@@ -34,7 +34,7 @@ Aim for variety in repository, category and difficulty.
 - `quote`: verbatim substring of the fix commit message, at least 15 characters, the most informative bit.
 - `lesson` (max 220): one transferable habit.
 - `links`: the issue or ticket if you opened it and it exists.
-- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it is still there today; `why` says why the scary-looking part is right.
+- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked, never "today"; `why` says why the scary-looking part is right.
 
 ## Style
 Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".

@@ -9,7 +9,7 @@
  "prompt": "On Windows the shell does not expand wildcards like *.txt, so Click does it for the program: _expand_args runs each argument through glob() and keeps the argument as typed when nothing matches. Some arguments are not meant as patterns, like the pytest id test.py::test[e-a], and on Python 3.9 glob() raised re.error for them. This change catches re.error.",
  "hint": "Follow matches = [] through the next few lines. What ends up in out for that argument, and which errors still escape?",
  "difficulty": 1,
- "happened": "Merged on 21 February 2022 for Click 8.1 (PR #2201, closing issue #2195). The changelog says Windows glob pattern expansion no longer fails if a value is an invalid pattern. The try/except is still on the main branch today.",
+ "happened": "Merged on 21 February 2022 for Click 8.1 (PR #2201, closing issue #2195). The changelog says Windows glob pattern expansion no longer fails if a value is an invalid pattern. The try/except was still on the main branch when we checked.",
  "why": "Swallowing an exception often hides bugs, but here the fallback is what the function already does for a pattern that matches nothing. matches = [] sends the argument to out.append(arg), so the program receives it exactly as typed, which is also what a Unix shell does with a pattern it cannot expand. The except catches only re.error, the error a bad pattern produces, so any other exception still propagates.",
  "lesson": "Catching an exception is fine when the fallback joins a path the code already handles well. Before blocking, read what happens after the except, and check that it catches one narrow error.",
  "links": [

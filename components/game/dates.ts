@@ -25,10 +25,9 @@ export function formatIsoDate(iso: string): string {
 
 /** How long from a timestamp in the case data to a 'YYYY-MM-DD' day, as "3.6 years". */
 export function yearsUntil(iso: string, key: string): string {
-  // To the end of that day, as a case can be checked at any hour of it.
-  const days = Math.floor((Date.parse(`${key}T00:00:00Z`) - Date.parse(iso)) / 86_400_000) + 1;
-  const years = Math.round((days / 365.25) * 10) / 10;
-  return years < 1 ? 'less than a year' : plural(years, 'year');
+  const days = (Date.parse(key) - Date.parse(iso.slice(0, 10))) / 86_400_000;
+  if (days < 365) return 'less than a year';
+  return plural(Math.round((days / 365.25) * 10) / 10, 'year');
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

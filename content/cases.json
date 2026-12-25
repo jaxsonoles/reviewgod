@@ -4253,7 +4253,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 16 February 2021 for Click 8.0 (PR #1402, fixing issue #1381). The pull request says default=False keeps its previous behavior. The default=None handling is still on the main branch today.",
+   "happened": "Merged on 16 February 2021 for Click 8.0 (PR #1402, fixing issue #1381). The pull request says default=False keeps its previous behavior. The default=None handling was still on the main branch when we checked.",
    "why": "With default=None an empty answer now fails the elif, lands in the else branch, prints 'Error: invalid input' and loops. Only 'y', 'yes', 'n' or 'no' break out, so rv is always set before it is used. The prompt text uses 'default is None' rather than 'not default', so default=False still shows y/N as before. The loop is not a trap either: Ctrl+C or the end of input raises Abort.",
    "lesson": "When None gets a new meaning next to False, look for 'is None' rather than a truthiness test. Then walk each kind of input through the loop once before calling it endless.",
    "links": [
@@ -4709,7 +4709,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 21 February 2022 for Click 8.1 (PR #2201, closing issue #2195). The changelog says Windows glob pattern expansion no longer fails if a value is an invalid pattern. The try/except is still on the main branch today.",
+   "happened": "Merged on 21 February 2022 for Click 8.1 (PR #2201, closing issue #2195). The changelog says Windows glob pattern expansion no longer fails if a value is an invalid pattern. The try/except was still on the main branch when we checked.",
    "why": "Swallowing an exception often hides bugs, but here the fallback is what the function already does for a pattern that matches nothing. matches = [] sends the argument to out.append(arg), so the program receives it exactly as typed, which is also what a Unix shell does with a pattern it cannot expand. The except catches only re.error, the error a bad pattern produces, so any other exception still propagates.",
    "lesson": "Catching an exception is fine when the fallback joins a path the code already handles well. Before blocking, read what happens after the except, and check that it catches one narrow error.",
    "links": [
@@ -8530,7 +8530,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 25 February 2022 as a security fix (bpo-46756). The pull request says the old check allowed access to \"example.org/foobar\" when the user was only authorized for \"example.org/foo\". The new comparison is still on the main branch today.",
+   "happened": "Merged on 25 February 2022 as a security fix (bpo-46756). The pull request says the old check allowed access to \"example.org/foobar\" when the user was only authorized for \"example.org/foo\". The new comparison was still on the main branch when we checked.",
    "why": "The old code asked whether the two paths share a prefix as long as base. That is a character test, so '/foobar' counted as below '/foo' and got the password. The new code compares whole path segments: it makes sure the prefix ends in '/' and then uses startswith, so '/foo/bar' matches and '/foobar' does not. A base of '/' is left as it is and still covers the whole site. An exact match like '/foo' against '/foo' is still caught by the base == test check above.",
    "lesson": "Before blocking a rewrite of a security check, run the near misses through the old and new code. For paths, '/foo' against '/foobar' is the classic one.",
    "links": [
@@ -10039,7 +10039,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Ticket #33526 asked Django to accept truthy values in these checks. It was closed as wontfix: a maintainer replied that truthy values are risky, since an environment variable set to 0 arrives as the string '0' and bool('0') is True. Instead this change (PR #15443, merged 21 February 2022) made the three checks strict. It is still on the main branch today.",
+   "happened": "Ticket #33526 asked Django to accept truthy values in these checks. It was closed as wontfix: a maintainer replied that truthy values are risky, since an environment variable set to 0 arrives as the string '0' and bool('0') is True. Instead this change (PR #15443, merged 21 February 2022) made the three checks strict. It was still on the main branch when we checked.",
    "why": "Comparing with 'is True' looks like a style slip, but it is the point. Settings read from the environment are strings, and bool('0') and bool('False') are both True, so the old truthiness test passed values whose author may have meant off. Now only the boolean True passes, as some other deploy checks already required, and anything else gets a warning asking for an explicit True. The early return keeps the W010, W011 and W012 logic the same for every other value.",
    "lesson": "PEP 8 warns against comparing to True, but 'is True' is right when you must refuse look-alikes. Ask whether the value can be a string before blocking it as style.",
    "links": [
@@ -10471,7 +10471,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 16 February 2022 (PR #15415). The pull request says it speeds up field creation and reduces memory use, noting that some fields, like annotate(output_field=DecimalField()), never run validation. Its benchmark showed field creation about 23% faster. error_messages is still a cached property on the main branch today.",
+   "happened": "Merged on 16 February 2022 (PR #15415). The pull request says it speeds up field creation and reduces memory use, noting that some fields, like annotate(output_field=DecimalField()), never run validation. Its benchmark showed field creation about 23% faster. error_messages was still a cached property on the main branch when we checked.",
    "why": "cached_property runs the function once, stores the result on the instance under the same name, and from then on it is a plain attribute. So reads, item assignments like field.error_messages['invalid'] = ..., and even replacing the whole dict behave as before. Everything the function needs is ready: _error_messages is still saved in __init__, and the class defaults come from the MRO as before. deconstruct() never touches the merged dict, so migrations are unaffected. Fields that are never validated now skip the work entirely.",
    "lesson": "Moving work from __init__ to a cached property is safe when everything it reads is set in __init__ and nothing needs it earlier. Check those two things before blocking.",
    "links": [
@@ -10712,7 +10712,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Ticket #34513 reported that list_display = ['choice'] on a QuestionAdmin, where choice is the reverse side of a ForeignKey, passed the system checks and then crashed the admin page with an AttributeError. This change (PR #16816, merged 2 May 2023) makes admin.E109 report it. The new condition is still on the main branch today.",
+   "happened": "Ticket #34513 reported that list_display = ['choice'] on a QuestionAdmin, where choice is the reverse side of a ForeignKey, passed the system checks and then crashed the admin page with an AttributeError. This change (PR #16816, merged 2 May 2023) makes admin.E109 report it. The new condition was still on the main branch when we checked.",
    "why": "field can be a real field, a reverse relation object, or whatever getattr(obj.model, item) returned, such as a property. getattr(field, 'is_relation', False) keeps the test safe for objects that are not fields at all. Ordinary fields do have many_to_many and one_to_many, set to None, so testing is_relation first keeps the check about relations only. A reverse foreign key looked up by name is a relation with one_to_many set, which the old isinstance(field, models.ManyToManyField) test missed. The old 'rel' clause stays for the cases it already caught.",
    "lesson": "getattr with a default is the normal way to test an object of unknown type. Before blocking it as clutter, look at where the object came from.",
    "links": [
@@ -10983,7 +10983,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Ticket #33515: a ManyToManyField to a custom user model, set through a lowercased swappable setting, made makemigrations write the same AlterField migration again and again. The commit message calls it a regression from commit 4328970 and refers to ticket #23916. The fix (PR #15433, merged 16 February 2022) is still on the main branch today.",
+   "happened": "Ticket #33515: a ManyToManyField to a custom user model, set through a lowercased swappable setting, made makemigrations write the same AlterField migration again and again. The commit message calls it a regression from commit 4328970 and refers to ticket #23916. The fix (PR #15433, merged 16 February 2022) was still on the main branch when we checked.",
    "why": "Django treats model names as case-insensitive, so 'accounts.User' and 'accounts.user' are the same model. If deconstruct() reports one spelling and the migration holds the other, the autodetector sees a change that is not there. ForeignObject.deconstruct(), used by ForeignKey, already lowercases 'to' with this same code, so both now agree. The split is safe: a reference is 'app_label.ModelName' with exactly one dot, because app labels must be Python identifiers, or a bare name such as 'self'. Only the model name is lowercased, matching _meta.label_lower.",
    "lesson": "Unpacking a split string looks fragile. Before blocking, find out what format the string is guaranteed to have, and whether similar code nearby already does the same.",
    "links": [
@@ -22431,7 +22431,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 6 January 2021 (PR #7647). The pull request says a tuple detail used to appear in the response as the text \"('message1', 'message2')\" instead of a list of messages. Tuple handling is still on the main branch today.",
+   "happened": "Merged on 6 January 2021 (PR #7647). The pull request says a tuple detail used to appear in the response as the text \"('message1', 'message2')\" instead of a list of messages. Tuple handling was still on the main branch when we checked.",
    "why": "In __init__ a tuple is turned into a list first, so it no longer hits the 'wrap it in a list' branch that produced [('a', 'b')]. _get_error_details also accepts tuples and always builds a new list, so a tuple nested inside a dict comes out as a list too. A ReturnList is still a list, so it takes the same branch as before and is rebuilt with its serializer link. The response is JSON, which has no tuples, so a list is the right shape anyway.",
    "lesson": "Widening an isinstance check is safe when every branch it now reaches can handle the new type. Trace one new value through all of them before blocking.",
    "links": [
@@ -23653,7 +23653,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 21 May 2023 (PR #2669). The pull request says that with raise_app_exceptions=False the exception was still raised when the response was not complete, so the option only worked for non-streaming responses, which is limiting when testing how an app behaves in error states. The new handling is still on the main branch today.",
+   "happened": "Merged on 21 May 2023 (PR #2669). The pull request says that with raise_app_exceptions=False the exception was still raised when the response was not complete, so the option only worked for non-streaming responses, which is limiting when testing how an app behaves in error states. The new handling was still on the main branch when we checked.",
    "why": "Dropping 'or not response_complete.is_set()' means the flag is honored in every case, which is what the option promises. The new lines fill in what is missing: if the app failed before sending a status, the caller gets a 500 with no headers, as from a real server. If it failed mid-stream, the status and headers already sent are kept with the body received so far, which is also all a real server can do once headers are out. Setting response_complete keeps the asserts below true. With the default raise_app_exceptions=True nothing changes.",
    "lesson": "When a condition disappears from an error path, read what replaces it. Here the new lines fill in every value the code below depends on.",
    "links": [
@@ -23996,7 +23996,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 9 February 2022 (PR #1943), a cleanup split out of a larger pull request at a maintainer's suggestion. The flattened chain is still on the main branch today.",
+   "happened": "Merged on 9 February 2022 (PR #1943), a cleanup split out of a larger pull request at a maintainer's suggestion. The flattened chain was still on the main branch when we checked.",
    "why": "The new chain asks the same questions in the same order. Empty hosts and '*' are caught first and get host_regex = None, which is right because they match any host. '*.' is tested before '*', which matters because '*.example.com' also starts with '*'; with the two swapped it would get the wrong regular expression. A plain host still falls to the final else. Every other branch sets a real host_regex, so no pattern skips the host test by accident.",
    "lesson": "For a pure refactor, compare the order of the conditions, not only their text. Reordering is where flattening an if/else usually goes wrong.",
    "links": [
@@ -24769,7 +24769,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 23 December 2021 (PR #1470). The pull request says that while investigating a memory leak with the Redis broker, the array of free channel ids took more memory than anything else in the process, and that storing only used ids is almost always much smaller. The new allocation is still on the main branch today.",
+   "happened": "Merged on 23 December 2021 (PR #1470). The pull request says that while investigating a memory leak with the Redis broker, the array of free channel ids took more memory than anything else in the process, and that storing only used ids is almost always much smaller. The new allocation was still on the main branch when we checked.",
    "why": "The search looks slow, but it builds a set of the ids in use once per call and stops at the first gap, which is near the start when few channels are open, the usual case according to the pull request. Both versions hand out 1 first, and the largest id, 65535, still fits in the 16-bit array. Closing removes the id, and the ValueError guard makes a second close harmless, where the old code would have added the id to the free list twice. When every id is taken, the same ResourceError is raised.",
    "lesson": "A linear scan is fine when the collection it scans stays small. Before blocking on speed, ask how many items it will hold in practice.",
    "links": [
@@ -27043,7 +27043,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 3 December 2020 (PR #1275). The commit message says redis-py did not have a connection class for SSL with Sentinel yet, so kombu defines one. The class and both connection_class_ssl attributes are still on the main branch today.",
+   "happened": "Merged on 3 December 2020 (PR #1275). The commit message says redis-py did not have a connection class for SSL with Sentinel yet, so kombu defines one. The class and both connection_class_ssl attributes were still on the main branch when we checked.",
    "why": "The line in SentinelChannel looks like a NameError waiting to happen, but a conditional expression only evaluates the branch it picks. When sentinel is None, Python returns None without touching the undefined name. When sentinel is set, the class exists, because the same condition created it. The empty class body is enough: through multiple inheritance it gets the master lookup from SentinelManagedConnection and the TLS socket from SSLConnection. Making connection_class_ssl a class attribute lets _connparams pick the right class for each channel type without an if.",
    "lesson": "A name defined under an if is safe wherever every use is guarded by the same condition. Check when each line actually runs before reporting a NameError.",
    "links": [
@@ -37691,7 +37691,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 18 May 2023 (PR #11005), described as a change to aid debugging. The f-string warning calls are still on the main branch today.",
+   "happened": "Merged on 18 May 2023 (PR #11005), described as a change to aid debugging. The f-string warning calls were still on the main branch when we checked.",
    "why": "The worry is formatting twice: the f-string inserts the path and the error text, and if warn() then called str.format on the result, a '{' in a folder name would raise or garble the message. warn() only calls fmt.format(**args) when keyword arguments are passed, and the new calls pass none, so the f-string's text is used as is. Dropping path=path is what makes that true. Catching the error 'as exc' changes nothing else: the first branch still returns and the second still skips the write.",
    "lesson": "An f-string passed to a helper that formats again is a real trap. Before blocking, read the helper and check whether it will format this string.",
    "links": [
@@ -47204,7 +47204,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 17 February 2022 for scikit-learn 1.1 (PR #22498, which continued PR #19747 and fixed issue #19269). The allowed_extensions filter is still on the main branch today.",
+   "happened": "Merged on 17 February 2022 for scikit-learn 1.1 (PR #22498, which continued PR #19747 and fixed issue #19269). The allowed_extensions filter was still on the main branch when we checked.",
    "why": "The filter runs before anything is counted: target.extend(len(documents) * [label]) uses the filtered list, so each kept file gets exactly one label and skipped files get none. os.path.splitext returns the extension with its dot, like '.txt', which is why the docstring example includes the dot. Turning the list into a frozenset once, outside the loop, makes each membership test fast. With the default None, the else branch builds the same list as before. The extra 'import os' next to 'from os.path import splitext' is a style nit, not a bug.",
    "lesson": "When a filter is added before some bookkeeping, check that the counts come from the filtered data. Here they do, so the two arrays stay aligned.",
    "links": [
@@ -48240,7 +48240,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 5 May 2023 for scikit-learn 1.3 (PR #26333). The changelog says getattr on partial_fit of MultiOutputRegressor and MultiOutputClassifier now correctly raises an AttributeError before fit. The new check is still on the main branch today.",
+   "happened": "Merged on 5 May 2023 for scikit-learn 1.3 (PR #26333). The changelog says getattr on partial_fit of MultiOutputRegressor and MultiOutputClassifier now correctly raises an AttributeError before fit. The new check was still on the main branch when we checked.",
    "why": "The new version asks the questions in the right order. Once estimators_ exists, those copies are what partial_fit will call, so they decide. Before that there is no estimators_, and a first partial_fit would clone self.estimator, so asking self.estimator is the right test. The old one-liner reached self.estimators_ on an unfitted model whenever the base estimator lacked the method, so it raised an AttributeError about estimators_ rather than reporting that partial_fit is missing. The separate return True and return False always give a plain bool.",
    "lesson": "When a check looks at a template before fit and at the fitted copies after, the order of the tests matters. Run both states through it before blocking.",
    "links": [
@@ -53852,7 +53852,7 @@
    "answer": [],
    "near": [],
    "diagnosis": null,
-   "happened": "Merged on 10 December 2020 in PR #2106, titled 'Improve error message when a proxy is provided without a scheme', which fixed issue #2104. The new messages are still on the main branch today.",
+   "happened": "Merged on 10 December 2020 in PR #2106, titled 'Improve error message when a proxy is provided without a scheme', which fixed issue #2104. The new messages were still on the main branch when we checked.",
    "why": "The odd-looking check turns the scheme 'localhost' into None on purpose. As the comment says, the parser reads 'localhost:8080' as scheme 'localhost', so the user really left the scheme out, and the 'no scheme' message is the helpful one. Every other value gets the 'unsupported scheme' message. All branches only build a string, and super().__init__(message) still runs once, so the exception behaves as before. Only its text changed.",
    "lesson": "A special case with a comment that explains a known quirk is usually deliberate. Check the comment's claim before blocking it as a hack.",
    "links": [

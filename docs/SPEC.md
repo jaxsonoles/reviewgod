@@ -11,7 +11,7 @@ Expo app (iOS, Android, web) with expo-router. Works offline, no account, no ser
 1. **Queue** (home). Today's shift: five pull requests, the same for everyone that day.
 2. **Review.** Read the description and diff. Tap a line to leave a blocking comment there, then "Request changes"; or "Approve". One optional hint ("Ask a teammate").
 3. **Diagnose.** Only after a direct or near hit: pick what breaks, from three options. Bonus points.
-4. **What actually happened.** Verdict, real timeline (merged, days live, reverted), the real quote from the fix, why, the real fix diff, the lesson, links to the commits.
+4. **What actually happened.** Verdict, real timeline (merged, days unfixed, reverted), the real quote from the fix, why, the real fix diff, the lesson, links to the commits.
 5. **Shift report** after five. Score, what got through, streak, share text.
 
 Other places: **Practice** (every case, filter by status, category, difficulty), **Post-mortems** (everything you reviewed, the ones that got through first, retry), **Performance review** (rank, catch rate, false alarms, accuracy by category, settings, licences).

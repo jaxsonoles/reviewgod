@@ -144,9 +144,10 @@ def build(a: dict) -> dict:
             for h in f["hunks"]:
                 for l in h["lines"]:
                     need(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
-        years = (dt.datetime.now(dt.timezone.utc) - start).days / 365.25
+        checked = dt.datetime.now(dt.timezone.utc)
+        years = (checked - start).days / 365.25
         need(years >= 2, "clean cases must have survived two years")
-        case["outcome"] = {"type": "held", "checked": dt.date.today().isoformat(), "headSha": head}
+        case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
         return case
     need(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
     need(1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines")

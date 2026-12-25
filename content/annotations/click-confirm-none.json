@@ -9,7 +9,7 @@
  "prompt": "click.confirm() asks a yes/no question in the terminal and returns True or False. Pressing Enter with no answer returns the default. The answer is read with input(), which raises EOFError when input runs out. This change gives default=None a meaning: there is no default, so the prompt shows y/n and keeps asking until the user types an answer.",
  "hint": "Walk the loop with default=None: the user presses Enter, then types 'y'. Which branch runs each time?",
  "difficulty": 1,
- "happened": "Merged on 16 February 2021 for Click 8.0 (PR #1402, fixing issue #1381). The pull request says default=False keeps its previous behavior. The default=None handling is still on the main branch today.",
+ "happened": "Merged on 16 February 2021 for Click 8.0 (PR #1402, fixing issue #1381). The pull request says default=False keeps its previous behavior. The default=None handling was still on the main branch when we checked.",
  "why": "With default=None an empty answer now fails the elif, lands in the else branch, prints 'Error: invalid input' and loops. Only 'y', 'yes', 'n' or 'no' break out, so rv is always set before it is used. The prompt text uses 'default is None' rather than 'not default', so default=False still shows y/N as before. The loop is not a trap either: Ctrl+C or the end of input raises Abort.",
  "lesson": "When None gets a new meaning next to False, look for 'is None' rather than a truthiness test. Then walk each kind of input through the loop once before calling it endless.",
  "links": [

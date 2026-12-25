@@ -48,6 +48,18 @@ describe('cases', () => {
     }
   });
 
+  it('claims nothing about today in a clean case, only about the day it was checked', async () => {
+    const clean = CASES.filter((c) => c.kind === 'clean');
+    expect(clean.length).toBeGreaterThan(0);
+    for (const c of clean) {
+      const note = await Bun.file(`${import.meta.dir}/../../content/annotations/${c.id}.json`).json();
+      expect(c.happened).toBe(note.happened);
+      for (const text of [c.prompt, c.hint, c.happened, c.why, c.lesson]) {
+        expect(text).not.toMatch(/\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b/i);
+      }
+    }
+  });
+
   it('returns undefined for unknown case ids', () => {
     expect(getCase('does-not-exist-xyz')).toBeUndefined();
   });

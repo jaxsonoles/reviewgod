@@ -9,7 +9,7 @@
  "prompt": "load_files reads a text dataset laid out as one folder per category and one file per sample. It returns the file names and a target array of category numbers that must line up one to one. os.path.splitext('notes.txt') returns ('notes', '.txt'). This change adds allowed_extensions, a list such as ['.txt'], so other files in those folders can be skipped.",
  "hint": "Filtering changes how many files a folder gives. Do target and filenames still line up, and what does the extension test compare?",
  "difficulty": 2,
- "happened": "Merged on 17 February 2022 for scikit-learn 1.1 (PR #22498, which continued PR #19747 and fixed issue #19269). The allowed_extensions filter is still on the main branch today.",
+ "happened": "Merged on 17 February 2022 for scikit-learn 1.1 (PR #22498, which continued PR #19747 and fixed issue #19269). The allowed_extensions filter was still on the main branch when we checked.",
  "why": "The filter runs before anything is counted: target.extend(len(documents) * [label]) uses the filtered list, so each kept file gets exactly one label and skipped files get none. os.path.splitext returns the extension with its dot, like '.txt', which is why the docstring example includes the dot. Turning the list into a frozenset once, outside the loop, makes each membership test fast. With the default None, the else branch builds the same list as before. The extra 'import os' next to 'from os.path import splitext' is a style nit, not a bug.",
  "lesson": "When a filter is added before some bookkeeping, check that the counts come from the filtered data. Here they do, so the two arrays stay aligned.",
  "links": [
