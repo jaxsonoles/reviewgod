@@ -5166,14 +5166,14 @@
    "license": "PSF-2.0",
    "title": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)",
    "pr": {
-    "number": 8550,
-    "url": "https://github.com/python/cpython/pull/8550",
-    "base": "3.6"
+    "number": 8544,
+    "url": "https://github.com/python/cpython/pull/8544",
+    "base": "master"
    },
    "original": {
-    "sha": "b0bf51b32240369ccb736dc32ff82bb96f375402",
-    "url": "https://github.com/python/cpython/commit/b0bf51b32240369ccb736dc32ff82bb96f375402",
-    "date": "2018-08-07T00:08:40Z",
+    "sha": "d2e902e4fb304f27e4a72356efbc1fc26be3935d",
+    "url": "https://github.com/python/cpython/commit/d2e902e4fb304f27e4a72356efbc1fc26be3935d",
+    "date": "2018-07-29T12:47:10Z",
     "subject": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)"
    },
    "files": [
@@ -5187,458 +5187,458 @@
        "lines": [
         {
          "t": "ctx",
-         "o": 509,
-         "n": 509,
+         "o": 487,
+         "n": 487,
          "s": "                i -= 1"
         },
         {
          "t": "ctx",
-         "o": 510,
-         "n": 510,
+         "o": 488,
+         "n": 488,
          "s": "            elif i == 0 and prefix.endswith(sep):"
         },
         {
          "t": "ctx",
-         "o": 511,
-         "n": 511,
+         "o": 489,
+         "n": 489,
          "s": "                del comps[i]"
         },
         {
          "t": "ctx",
-         "o": 512,
-         "n": 512,
+         "o": 490,
+         "n": 490,
          "s": "            else:"
         },
         {
          "t": "ctx",
-         "o": 513,
-         "n": 513,
+         "o": 491,
+         "n": 491,
          "s": "                i += 1"
         },
         {
          "t": "ctx",
-         "o": 514,
-         "n": 514,
+         "o": 492,
+         "n": 492,
          "s": "        else:"
         },
         {
          "t": "ctx",
-         "o": 515,
-         "n": 515,
+         "o": 493,
+         "n": 493,
          "s": "            i += 1"
         },
         {
          "t": "ctx",
-         "o": 516,
-         "n": 516,
+         "o": 494,
+         "n": 494,
          "s": "    # If the path is now empty, substitute '.'"
         },
         {
          "t": "ctx",
-         "o": 517,
-         "n": 517,
+         "o": 495,
+         "n": 495,
          "s": "    if not prefix and not comps:"
         },
         {
          "t": "ctx",
-         "o": 518,
-         "n": 518,
+         "o": 496,
+         "n": 496,
          "s": "        comps.append(curdir)"
         },
         {
          "t": "ctx",
-         "o": 519,
-         "n": 519,
+         "o": 497,
+         "n": 497,
          "s": "    return prefix + sep.join(comps)"
         },
         {
          "t": "ctx",
-         "o": 520,
-         "n": 520,
+         "o": 498,
+         "n": 498,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 521,
+         "n": 499,
          "s": "def _abspath_fallback(path):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 522,
+         "n": 500,
          "s": "    \"\"\"Return the absolute version of a path as a fallback function in case"
         },
         {
          "t": "add",
          "o": null,
-         "n": 523,
+         "n": 501,
          "s": "    `nt._getfullpathname` is not available or raises OSError. See bpo-31047 for"
         },
         {
          "t": "add",
          "o": null,
-         "n": 524,
+         "n": 502,
          "s": "    more."
         },
         {
          "t": "add",
          "o": null,
-         "n": 525,
+         "n": 503,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 526,
+         "n": 504,
          "s": "    \"\"\""
         },
         {
          "t": "add",
          "o": null,
-         "n": 527,
+         "n": 505,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 528,
+         "n": 506,
          "s": "    path = os.fspath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 529,
+         "n": 507,
          "s": "    if not isabs(path):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 530,
+         "n": 508,
          "s": "        if isinstance(path, bytes):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 531,
+         "n": 509,
          "s": "            cwd = os.getcwdb()"
         },
         {
          "t": "add",
          "o": null,
-         "n": 532,
+         "n": 510,
          "s": "        else:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 533,
+         "n": 511,
          "s": "            cwd = os.getcwd()"
         },
         {
          "t": "add",
          "o": null,
-         "n": 534,
+         "n": 512,
          "s": "        path = join(cwd, path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 535,
+         "n": 513,
          "s": "    return normpath(path)"
         },
         {
          "t": "ctx",
-         "o": 521,
-         "n": 536,
+         "o": 499,
+         "n": 514,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 522,
-         "n": 537,
+         "o": 500,
+         "n": 515,
          "s": "# Return an absolute path."
         },
         {
          "t": "ctx",
-         "o": 523,
-         "n": 538,
+         "o": 501,
+         "n": 516,
          "s": "try:"
         },
         {
          "t": "ctx",
-         "o": 524,
-         "n": 539,
+         "o": 502,
+         "n": 517,
          "s": "    from nt import _getfullpathname"
         },
         {
          "t": "ctx",
-         "o": 525,
-         "n": 540,
+         "o": 503,
+         "n": 518,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 526,
-         "n": 541,
+         "o": 504,
+         "n": 519,
          "s": "except ImportError: # not running on Windows - mock up something sensible"
         },
         {
          "t": "del",
-         "o": 527,
+         "o": 505,
          "n": null,
          "s": "    def abspath(path):"
         },
         {
          "t": "del",
-         "o": 528,
+         "o": 506,
          "n": null,
          "s": "        \"\"\"Return the absolute version of a path.\"\"\""
         },
         {
          "t": "del",
-         "o": 529,
+         "o": 507,
          "n": null,
          "s": "        path = os.fspath(path)"
         },
         {
          "t": "del",
-         "o": 530,
+         "o": 508,
          "n": null,
          "s": "        if not isabs(path):"
         },
         {
          "t": "del",
-         "o": 531,
+         "o": 509,
          "n": null,
          "s": "            if isinstance(path, bytes):"
         },
         {
          "t": "del",
-         "o": 532,
+         "o": 510,
          "n": null,
          "s": "                cwd = os.getcwdb()"
         },
         {
          "t": "del",
-         "o": 533,
+         "o": 511,
          "n": null,
          "s": "            else:"
         },
         {
          "t": "del",
-         "o": 534,
+         "o": 512,
          "n": null,
          "s": "                cwd = os.getcwd()"
         },
         {
          "t": "del",
-         "o": 535,
+         "o": 513,
          "n": null,
          "s": "            path = join(cwd, path)"
         },
         {
          "t": "del",
-         "o": 536,
+         "o": 514,
          "n": null,
          "s": "        return normpath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 542,
+         "n": 520,
          "s": "    abspath = _abspath_fallback"
         },
         {
          "t": "ctx",
-         "o": 537,
-         "n": 543,
+         "o": 515,
+         "n": 521,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 538,
-         "n": 544,
+         "o": 516,
+         "n": 522,
          "s": "else:  # use native Windows method on Windows"
         },
         {
          "t": "ctx",
-         "o": 539,
-         "n": 545,
+         "o": 517,
+         "n": 523,
          "s": "    def abspath(path):"
         },
         {
          "t": "ctx",
-         "o": 540,
-         "n": 546,
+         "o": 518,
+         "n": 524,
          "s": "        \"\"\"Return the absolute version of a path.\"\"\""
         },
         {
          "t": "del",
-         "o": 541,
+         "o": 519,
          "n": null,
          "s": ""
         },
         {
          "t": "del",
-         "o": 542,
+         "o": 520,
          "n": null,
          "s": "        if path: # Empty path must return current working directory."
         },
         {
          "t": "del",
-         "o": 543,
+         "o": 521,
          "n": null,
          "s": "            path = os.fspath(path)"
         },
         {
          "t": "del",
-         "o": 544,
+         "o": 522,
          "n": null,
          "s": "            try:"
         },
         {
          "t": "del",
-         "o": 545,
+         "o": 523,
          "n": null,
          "s": "                path = _getfullpathname(path)"
         },
         {
          "t": "del",
-         "o": 546,
+         "o": 524,
          "n": null,
          "s": "            except OSError:"
         },
         {
          "t": "del",
-         "o": 547,
+         "o": 525,
          "n": null,
          "s": "                pass # Bad path - return unchanged."
         },
         {
          "t": "del",
-         "o": 548,
+         "o": 526,
          "n": null,
          "s": "        elif isinstance(path, bytes):"
         },
         {
          "t": "del",
-         "o": 549,
+         "o": 527,
          "n": null,
          "s": "            path = os.getcwdb()"
         },
         {
          "t": "del",
-         "o": 550,
+         "o": 528,
          "n": null,
          "s": "        else:"
         },
         {
          "t": "del",
-         "o": 551,
+         "o": 529,
          "n": null,
          "s": "            path = os.getcwd()"
         },
         {
          "t": "del",
-         "o": 552,
+         "o": 530,
          "n": null,
          "s": "        return normpath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 547,
+         "n": 525,
          "s": "        try:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 548,
+         "n": 526,
          "s": "            return _getfullpathname(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 549,
+         "n": 527,
          "s": "        except OSError:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 550,
+         "n": 528,
          "s": "            return _abspath_fallback(path)"
         },
         {
          "t": "ctx",
-         "o": 553,
-         "n": 551,
+         "o": 531,
+         "n": 529,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 554,
-         "n": 552,
+         "o": 532,
+         "n": 530,
          "s": "# realpath is a no-op on systems without islink support"
         },
         {
          "t": "ctx",
-         "o": 555,
-         "n": 553,
+         "o": 533,
+         "n": 531,
          "s": "realpath = abspath"
         },
         {
          "t": "ctx",
-         "o": 556,
-         "n": 554,
+         "o": 534,
+         "n": 532,
          "s": "# Win9x family and earlier have no Unicode filename support."
         },
         {
          "t": "ctx",
-         "o": 557,
-         "n": 555,
+         "o": 535,
+         "n": 533,
          "s": "supports_unicode_filenames = (hasattr(sys, \"getwindowsversion\") and"
         },
         {
          "t": "ctx",
-         "o": 558,
-         "n": 556,
+         "o": 536,
+         "n": 534,
          "s": "                              sys.getwindowsversion()[3] >= 2)"
         },
         {
          "t": "ctx",
-         "o": 559,
-         "n": 557,
+         "o": 537,
+         "n": 535,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 560,
-         "n": 558,
+         "o": 538,
+         "n": 536,
          "s": "def relpath(path, start=None):"
         },
         {
          "t": "ctx",
-         "o": 561,
-         "n": 559,
+         "o": 539,
+         "n": 537,
          "s": "    \"\"\"Return a relative version of a path\"\"\""
         },
         {
          "t": "ctx",
-         "o": 562,
-         "n": 560,
+         "o": 540,
+         "n": 538,
          "s": "    path = os.fspath(path)"
         },
         {
          "t": "ctx",
-         "o": 563,
-         "n": 561,
+         "o": 541,
+         "n": 539,
          "s": "    if isinstance(path, bytes):"
         },
         {
          "t": "ctx",
-         "o": 564,
-         "n": 562,
+         "o": 542,
+         "n": 540,
          "s": "        sep = b'\\\\'"
         }
        ]
@@ -5655,24 +5655,24 @@
     {
      "path": "Lib/ntpath.py",
      "side": "new",
-     "line": 548
+     "line": 526
     },
     {
      "path": "Lib/ntpath.py",
      "side": "old",
-     "line": 552
+     "line": 530
     }
    ],
    "near": [
     {
      "path": "Lib/ntpath.py",
      "side": "new",
-     "line": 547
+     "line": 525
     },
     {
      "path": "Lib/ntpath.py",
      "side": "old",
-     "line": 545
+     "line": 523
     }
    ],
    "diagnosis": {
@@ -5684,7 +5684,7 @@
     ],
     "correct": 0
    },
-   "happened": "The change shipped in Python 3.6.7. Someone then reported that abspath(\"/abc/\") gave C:\\abc on 3.6.6 but C:\\abc\\ on 3.6.7, which broke a test for Django's safe_join(). A core developer agreed it no longer trimmed the ending separator the way normpath() promises. The fix wraps the result of _getfullpathname in normpath() again.",
+   "happened": "The change was backported and shipped in Python 3.6.7. Someone then reported that abspath(\"/abc/\") gave C:\\abc on 3.6.6 but C:\\abc\\ on 3.6.7, which broke a test for Django's safe_join(). A core developer agreed it no longer trimmed the ending separator the way normpath() promises. The fix wraps the result of _getfullpathname in normpath() again.",
    "why": "The old Windows branch always finished with normpath(path), which among other things removes a trailing separator. The new code returns whatever _getfullpathname gives back, and Windows keeps the trailing backslash. An earlier comment on the issue had called that normpath call redundant. Code that compares paths as strings, like a check that a joined path stays inside a base folder, now gets a different answer.",
    "lesson": "Before you drop a call as redundant, list what it guaranteed. Here normpath was the only thing trimming the trailing separator.",
    "links": [
@@ -5705,7 +5705,7 @@
      "date": "2018-10-25T15:26:38Z",
      "subject": "bpo-31047: Fix ntpath.abspath to trim ending separator (GH-10082)"
     },
-    "daysLive": 79,
+    "daysLive": 88,
     "quote": "Fix ntpath.abspath to trim ending separator",
     "files": [
      {

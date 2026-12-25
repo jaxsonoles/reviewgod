@@ -184,6 +184,12 @@ describe('cases', () => {
     expect([original.date.slice(0, 10), outcome.fix.date.slice(0, 10), outcome.daysLive]).toEqual([merged, fixed, days]);
   });
 
+  it('takes the ntpath change and its fix from the same branch', () => {
+    const c = getCase('cpython-ntpath-abspath-fallback')!;
+    expect(c.pr).toEqual({ number: 8544, url: 'https://github.com/python/cpython/pull/8544', base: 'master' });
+    expect(c.outcome).toMatchObject({ daysLive: 88, fix: { sha: 'd03b7757811ae51277f8ed399a9a0fd78dfd3425' } });
+  });
+
   it('says so when the change is one commit from a pull request about something else', () => {
     const c = getCase('twisted-repr-qualname')!;
     expect(c.pr!.number).toBe(1570);
