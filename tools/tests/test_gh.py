@@ -1,4 +1,5 @@
 """gh.py: the cached GitHub client. The network, the GitHub CLI and the clock are all pretend."""
+import contextlib
 import email.utils
 import gzip
 import http.client
@@ -62,6 +63,7 @@ class GhCase(unittest.TestCase):
         for patch in (
             mock.patch.object(gh, "CACHE", self.cache), mock.patch.object(gh, "_token", None),
             mock.patch.object(gh, "_last_search", 0.0), mock.patch.object(gh, "_requests", 0), mock.patch("urllib.request.urlopen", urlopen),
+            mock.patch.object(gh, "_not_kept", False),
             mock.patch("subprocess.run", self.cli), mock.patch("time.sleep", sleep), mock.patch("time.time", lambda: self.now),
             mock.patch.dict("os.environ", {"GITHUB_TOKEN": TOKEN}),
         ):
@@ -214,16 +216,17 @@ class CacheWriteTests(GhCase):
     def kept(self):
         return {p.name: gzip.decompress(p.read_bytes()) for p in self.cache.iterdir()} if self.cache.exists() else {}
 
-    def test_a_write_that_fails_half_way_leaves_the_cache_as_it_was(self):
+    def test_a_write_that_fails_half_way_leaves_the_cache_as_it_was_and_the_run_goes_on(self):
         def half(path, data):
             with open(path, "wb") as f:
                 f.write(data[:len(data) // 2])
             raise OSError(28, "No space left on device")
 
         def write_fails():
-            for answer in (reply({"n": 2}), error(404)):
-                self.replies = [answer]
-                with mock.patch.object(Path, "write_bytes", half), self.assertRaisesRegex(OSError, "No space left"):
+            self.replies = [reply({"n": 2}), error(404)]
+            with mock.patch.object(Path, "write_bytes", half), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(gh.api("repos/a/b", use_cache=False), {"n": 2})
+                with self.assertRaises(gh.NotFound):
                     gh.api("repos/a/b", use_cache=False)
 
         write_fails()
@@ -234,6 +237,16 @@ class CacheWriteTests(GhCase):
         self.assertEqual(list(before.values()), [b'{"n": 1}'])
         write_fails()
         self.assertEqual(self.kept(), before)
+
+    def test_that_answers_cannot_be_kept_is_said_once_on_one_line_that_names_no_commit(self):
+        full, no_folder = OSError(28, "No space left on device"), PermissionError(13, "Permission denied")
+        for call, failure in (("write_bytes", full), ("mkdir", no_folder)):
+            self.replies, err = [reply({"n": i}) for i in range(3)], io.StringIO()
+            with self.subTest(call), mock.patch.object(gh, "_not_kept", False), mock.patch.object(Path, call, side_effect=failure), \
+                    contextlib.redirect_stderr(err):
+                self.assertEqual([gh.api(f"repos/a/{i}") for i in range(3)], [{"n": i} for i in range(3)])
+                self.assertEqual(err.getvalue(), f"Answers from GitHub cannot be kept in {self.cache} ({failure.strerror}). "
+                                                 "This run goes on without that, and the next one asks for them again.\n")
 
     def test_a_file_that_another_program_has_open_stays_and_the_answer_is_still_given(self):
         """Windows refuses to move a file onto one that is open."""
@@ -525,6 +538,42 @@ class RetryTests(GhCase):
         with self.assertRaises(gh.Unreachable) as caught:
             gh.api("repos/a/c")
         self.assertEqual(caught.exception.what, "GitHub answered with status 403 after 6 tries")
+
+    def secondary(self, code, **headers):
+        return error(code, b'{"message": "You have exceeded a secondary rate limit."}', **headers)
+
+    def test_a_limit_on_many_requests_at_once_without_a_header_is_waited_for_a_minute(self):
+        for code in (403, 429):
+            self.slept.clear()
+            self.replies = [self.secondary(code), self.secondary(code, X_RateLimit_Remaining=12), reply({})]
+            with self.subTest(code=code):
+                gh.api("repos/a/b", use_cache=False)
+                self.assertEqual(self.slept, [60, 60])
+
+    def test_a_header_goes_before_that_minute_and_another_refusal_does_not_get_it(self):
+        reset = int(self.now) + 300
+        for refusal, slept in ((self.secondary(403, Retry_After=5), 5), (self.secondary(429, Retry_After=90), 90),
+                               (self.secondary(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=reset), 302),
+                               (error(429, b"429: Too Many Requests"), 3), (error(503, b"secondary rate limit"), 3)):
+            self.slept.clear()
+            self.now = 1_000_000.0
+            self.replies = [refusal, reply({})]
+            with self.subTest(refusal=refusal, slept=slept):
+                gh.api("repos/a/b", use_cache=False)
+                self.assertEqual(self.slept, [slept])
+
+    def test_a_run_that_may_not_wait_a_minute_stops_at_that_limit(self):
+        for longest, slept in (("59", None), ("60", [60])):
+            gh.os.environ["CASES_MAX_WAIT"] = longest
+            self.replies = [self.secondary(403), reply({"n": 1})]
+            with self.subTest(longest=longest):
+                if slept:
+                    self.assertEqual(gh.api("repos/a/b"), {"n": 1})
+                    self.assertEqual(self.slept, slept)
+                else:
+                    with self.assertRaisesRegex(gh.RateLimited, "limit is used up. It is lifted in about 2 minutes"):
+                        gh.api("repos/a/b")
+                    self.assertEqual(self.slept, [])
 
     def test_a_used_up_rate_limit_waits_until_just_after_it_resets(self):
         self.replies = [error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) + 300), reply({})]
