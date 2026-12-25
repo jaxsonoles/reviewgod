@@ -68,6 +68,34 @@ jobs:
           python-version: '3.13'
       - run: python -m unittest discover -s tools/tests -v
 
+  schedule:
+    name: Dealt shifts stay the same
+    # Fails when a change re-deals a shift of the current season or an earlier one. Also runs on
+    # master, because a season may have begun between the last run on a pull request and its merge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A pull request is checked out as a merge commit, and its first parent is the tip of the
+      # base branch. Depth 2 has both.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # A push to master can bring several commits at once (a rebase merge, or a direct push), so
+      # the first parent is not always master as it was. Compare with the commit the push replaced.
+      - name: Fetch master as it was before this push
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: git fetch --no-tags --depth=1 origin "$BEFORE"
+      # The script and the schedule code import no packages, so there is nothing to install.
+      - name: Compare the dealt shifts
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD^1' }}
+        run: bun run check:schedule "$BASE"
+
   build:
     name: Web build
     runs-on: ubuntu-latest

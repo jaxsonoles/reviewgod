@@ -9,6 +9,7 @@
     "web": "expo start --web",
     "build:web": "expo export --platform web && node tools/prepare_dist.mjs && node tools/make_sw.mjs",
     "check:dist": "node tools/check_dist.mjs",
+    "check:schedule": "bun tools/check_schedule.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./lib ./components ./tools",
     "test:coverage": "bun test ./lib ./components ./tools --coverage",
