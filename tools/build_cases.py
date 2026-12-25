@@ -146,9 +146,9 @@ def pull(repo: str, c: dict) -> dict | None:
         return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
 
     def on_main(p: dict) -> bool:
-        """Whether it put this very commit on the main branch, which was perhaps called master then."""
-        main = {"base": p["base"]["repo"].get("default_branch")}
-        return p.get("merge_commit_sha") == c["sha"] and branch({"base": p["base"]["ref"]}) == branch(main)
+        """Whether it put this very commit on the main branch. The name must be exact: some projects have a master next to
+        their main, and one that renamed the branch is asked with one request more."""
+        return p.get("merge_commit_sha") == c["sha"] and p["base"]["ref"] == p["base"]["repo"].get("default_branch")
 
     try:
         listed = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]

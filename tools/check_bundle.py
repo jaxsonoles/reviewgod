@@ -4,7 +4,7 @@ The game ships both files, but they are committed, so they can be edited by hand
 
     python tools/check_bundle.py                 # what comes from the annotations. Needs no network
     python tools/check_bundle.py --base COMMIT   # also build the cases that differ from COMMIT's bundle again
-    python tools/check_bundle.py --all           # also build every case again (about 700 requests with an empty cache)
+    python tools/check_bundle.py --all           # also build every case again (about 730 requests with an empty cache)
 
 What comes from GitHub (code, titles, dates, pull requests) needs the second or third form. Three values are not
 compared with a new build, because they are different every day: `builtAt`, and `checked` and `headSha` of a clean
@@ -54,9 +54,13 @@ CAN_BE_NULL = ("pr", "diagnosis")
 FILE_URL = r"https://github\.com/{repo}/blob/(?:(?!\.\.?/)[A-Za-z0-9_.-]+/)+(?!\.\.?$)[A-Za-z0-9_.-]+"
 
 # GitHub gives the whole repository 1,000 requests an hour, shared by all its pull requests, so no bundle may make this
-# check ask for much. A full check of 67 cases needs about 315, some 5 for each case. A licence that is new or changed
-# needs 2, any other none. Raise the first number when there are 90 cases, and keep it under 500, because "Check changed
-# cases" in CI may make as many.
+# check ask for much. A full check of 67 cases needs 346: 2 to 4 for each commit they name, some 5 for each case. Today
+# that leaves 104 for what a pull request changes: 2 for each licence, and 1 or more for each project of a clean case.
+# With about 80 cases that room is too small. Raise it to 490 then, together with CASES_MAX_REQUESTS in ci.yml. That is the
+# most there can be, because two steps in CI may each make as many. If every commit needed all 4, it would be 472 today.
+#
+# An honest pull request that reaches the limit is not wrong. A maintainer reads it, and runs the same check on their own
+# computer, where the limit is 5,000 an hour: CASES_MAX_REQUESTS=1000 python tools/check_bundle.py --all --base COMMIT
 MOST_REQUESTS = 450
 # How long ago a clean case may have been checked, when that is new in a pull request. A rebuild sets it to today, so this
 # is the time a pull request has before it needs another one. The busiest project on the list (home-assistant/core, about
@@ -451,8 +455,8 @@ def main() -> int:
         try:
             problems = online(again, annotations, today, known) + online_licences(texts, today, known_texts)
         except gh.TooManyRequests as err:
-            print(f"{err}\nThe bundle could not be checked. It asks for more than a full check should need: see MOST_REQUESTS "
-                  "in tools/check_bundle.py.")
+            print(f"{err}\nThe bundle could not be checked. It asks for more than a full check should need. That can be "
+                  "honest: a maintainer can check it with a higher limit, see MOST_REQUESTS in tools/check_bundle.py.")
             return 2
         except (gh.BadToken, gh.RateLimited, RuntimeError) as err:
             print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")

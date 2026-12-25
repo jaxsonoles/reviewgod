@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -743,8 +744,10 @@ class MainTests(BundleCase):
         self.assertNotIn("run this again later", out)
 
     def test_the_most_requests_leave_room_for_a_full_check_and_for_a_second_run(self):
-        self.assertGreater(check_bundle.MOST_REQUESTS, 315 * 1.3)
+        self.assertGreater(check_bundle.MOST_REQUESTS, 346 * 1.3)
         self.assertLess(check_bundle.MOST_REQUESTS * 2, 1000)
+        workflow = (Path(check_bundle.__file__).parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"CASES_MAX_REQUESTS: (\d+)", workflow), [str(check_bundle.MOST_REQUESTS)])
 
     def test_a_problem_fails_and_says_what_to_do_without_asking_github(self):
         self.bug["why"] = "Edited by hand."

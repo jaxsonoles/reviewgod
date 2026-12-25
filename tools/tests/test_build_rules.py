@@ -454,7 +454,7 @@ class MergedTests(BuildCase):
         self.rejects(bug(), "never merged")
 
     def test_the_commit_a_pull_request_was_merged_as_costs_no_request(self):
-        for base, default, asks in (("main", "main", 0), ("master", "main", 0), ("dev", "dev", 0), ("8.1.x", "main", 1), ("dev", None, 1)):
+        for base, default, asks in (("main", "main", 0), ("master", "master", 0), ("master", "main", 1), ("dev", "dev", 0), ("8.1.x", "main", 1), ("dev", None, 1)):
             merged = pr(77, base=base, merge_commit=ORIGINAL)
             if default:
                 merged["base"]["repo"]["default_branch"] = default
@@ -463,6 +463,13 @@ class MergedTests(BuildCase):
             with self.subTest(base=base, default=default):
                 self.build(bug())
                 self.assertEqual(len(self.compared()), asks)
+
+    def test_a_commit_merged_into_a_master_that_is_not_the_main_branch_is_refused(self):
+        merged = pr(77, base="master", merge_commit=ORIGINAL)
+        merged["base"]["repo"]["default_branch"] = "main"
+        self.pulls(merged)
+        self.hub.compare(ORIGINAL, "HEAD", "diverged")
+        self.rejects(bug(), "^original .* was never merged into the main branch of")
 
     def test_a_commit_on_a_release_branch_only_is_accepted_when_the_annotation_means_two_branches(self):
         told = "It was merged into stable/8.1.x. The fix was merged into main."
