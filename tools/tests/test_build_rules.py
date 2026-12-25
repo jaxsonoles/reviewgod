@@ -299,6 +299,13 @@ class BugCaseTests(BuildCase):
             with self.subTest(options=options, correct=correct):
                 self.rejects(self.diagnosis(options, correct), "three options and a correct index")
 
+    def test_the_options_are_a_list_of_texts_and_nothing_is_asked_for_before_that_is_known(self):
+        for options in ("abc", {"a": 1, "b": 2, "c": 3}, ["a", ["b"], "c"], ["a", {"b": 1}, "c"], [1, 2, 3], None):
+            with self.subTest(options=options):
+                self.hub.asked.clear()
+                self.rejects(self.diagnosis(options), f"^{re.escape(f'diagnosis needs a list of three options, each a text: {options!r}')}$")
+                self.assertEqual(self.hub.asked, [])
+
     def test_an_option_holds_at_most_150_characters(self):
         self.build(self.diagnosis(["x" * 150] * 3))
         self.rejects(self.diagnosis(["x" * 151, "x" * 150, "x" * 150]), "limited to 150")

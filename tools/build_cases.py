@@ -339,6 +339,11 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     fix_named = a["kind"] == "clean" or (
         run.shaped(a.get("fix") not in (None, ""), "fix is missing")
         and run.check(is_hash(a.get("fix")), f"fix must be a commit hash: {a.get('fix')!r}"))
+    asked = a.get("diagnosis")
+    # A text has a length and letters too, so without this "abc" would be three options. A clean case has no diagnosis.
+    options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
+        isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
+        f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
     orig = None
     if repo_ok and named:
         with run.part():
@@ -418,9 +423,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         run.check(set(d) <= {"question", "options", "correct"},
                   f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
         run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
-        if run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
-                     "diagnosis needs three options and a correct index",
-                     shaped=lambda: isinstance(d["options"], list) and all(isinstance(x, str) for x in d["options"])):
+        if options_ok and run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
+                                    "diagnosis needs three options and a correct index"):
             run.check(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
             lengths = [len(x) for x in d["options"]]
             run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
