@@ -634,9 +634,11 @@ def replace_only(good: list[dict]) -> int:
         return 1
     path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"wrote content/cases.json: {len(good)} of {len(cases)} cases built again, the others are as they were")
-    if new_texts != texts:
-        licence_path.write_text(json.dumps(new_texts, indent=1, ensure_ascii=False), encoding="utf-8")
-        print("wrote content/licenses.json, because the list of projects changed")
+    # The text and not the values: two objects with the same keys in another order are equal in Python.
+    written = json.dumps(new_texts, indent=1, ensure_ascii=False)
+    if licence_path.read_text(encoding="utf-8") != written:
+        licence_path.write_text(written, encoding="utf-8")
+        print("wrote content/licenses.json, because the list of projects or their order changed")
     return 0
 
 

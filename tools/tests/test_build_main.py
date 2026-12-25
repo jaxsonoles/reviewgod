@@ -393,6 +393,17 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.check_against(master)[0], 0)
         self.assertEqual(self.licences.read_bytes(), master[1])
 
+    def test_licences_in_another_order_are_put_back_in_order(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library(fakes.bug(id="flask-case", repo=flask, since=2))
+        texts = json.loads(self.texts)
+        self.licences.write_text(json.dumps(dict(reversed(texts.items())), indent=1, ensure_ascii=False), encoding="utf-8")
+        self.only("click-total-none")
+        self.assertEqual(self.licences.read_bytes(), self.texts)
+
     def test_only_needs_a_bundle_that_can_be_read(self):
         self.library()
         self.bundle.write_text("<<<<<<< HEAD\n", encoding="utf-8")
