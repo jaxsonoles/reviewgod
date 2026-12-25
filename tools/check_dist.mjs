@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { FOREVER, hashOf, headersFor, inlineCode, parseHeaders } from './headers.mjs';
-import { extractHtmlAssets, extractRequiredAssets, toUrl } from './sw_manifest.mjs';
+import { extractHtmlAssets, extractRequiredAssets, toAddress, toUrl } from './sw_manifest.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -158,12 +158,15 @@ export function checkServiceWorker(dist) {
     return /** @type {string[]} */ (JSON.parse(m[1]));
   };
   const urls = list('FILES');
-  const real = new Set(listFiles(dist).map(toUrl));
-  for (const url of urls) need(real.has(url), `sw.js lists ${url}, which is not in the export`);
-  need(urls.includes('/index.html'), 'sw.js does not list /index.html');
-  for (const skip of ['/404.html', '/_headers', '/_sitemap.html', '/+not-found.html']) {
-    need(!urls.includes(skip), `sw.js must not list ${skip}`);
+  for (const skip of ['/404', '/_headers', '/_sitemap', '/+not-found']) {
+    for (const url of [skip, `${skip}.html`]) need(!urls.includes(url), `sw.js must not list ${url}`);
   }
+  const real = new Set(listFiles(dist).map(toAddress));
+  for (const url of urls) {
+    need(!url.endsWith('.html'), `sw.js lists ${url}, which Cloudflare Pages redirects. List the address without .html`);
+    need(real.has(url), `sw.js lists ${url}, which is not in the export`);
+  }
+  need(urls.includes('/'), 'sw.js does not list /, the start page');
   for (const url of list('REQUIRED')) need(urls.includes(url), `sw.js requires ${url} but does not list it`);
   return urls;
 }

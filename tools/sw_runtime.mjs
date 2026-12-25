@@ -4,7 +4,8 @@ export const NAV_TIMEOUT_MS = 3000;
 
 /**
  * A copy of a response that a page load accepts. Browsers refuse to answer a page load with a response
- * that followed a redirect, and some hosts redirect /page.html to /page.
+ * that followed a redirect. The pages are asked for at the addresses Cloudflare Pages does not redirect, but
+ * another host may still redirect one, such as /page to /page/.
  * @param {Response} res
  */
 function withoutRedirect(res) {
@@ -45,13 +46,16 @@ export async function precache(
 }
 
 /**
+ * The listed address that answers a page load. The list has the clean addresses (`/`, `/about`, `/guide/`);
+ * the path may also be written with .html, with /index or with another slash at the end.
  * @param {string} pathname
  * @param {Set<string>} files
  * @returns {string | null}
  */
 export function pageFor(pathname, files) {
   const clean = pathname.replace(/\/+$/, '');
-  for (const p of [clean, clean + '.html', clean + '/index.html']) {
+  const page = clean.replace(/\.html$/, '').replace(/\/index$/, '');
+  for (const p of [pathname, clean, page, page + '/']) {
     if (p && files.has(p)) return p;
   }
   return null;
@@ -70,7 +74,7 @@ async function cachedPage(pathname, files, origin, cachesApi) {
     const hit = await cachesApi.match(new URL(page, origin).href);
     if (hit) return hit;
   }
-  return (await cachesApi.match(new URL('/index.html', origin).href)) || null;
+  return (await cachesApi.match(new URL('/', origin).href)) || null;
 }
 
 /**
