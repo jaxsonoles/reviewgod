@@ -311,15 +311,15 @@ def unknown_keys(a: dict) -> list[str]:
     if a.get("kind") == "bug":
         for key in ("answer", "near"):
             if isinstance(a.get(key), list):
-                for x in a[key]:
+                for n, x in enumerate(a[key], 1):
                     if isinstance(x, dict):
-                        out += [unknown_key(k, LINE_KEYS, key) for k in sorted(set(x) - LINE_KEYS)]
+                        out += [unknown_key(k, LINE_KEYS, f"entry {n} of {key}") for k in sorted(set(x) - LINE_KEYS)]
         if isinstance(a.get("diagnosis"), dict):
             out += [unknown_key(k, DIAGNOSIS_KEYS, "diagnosis") for k in sorted(set(a["diagnosis"]) - DIAGNOSIS_KEYS)]
     if isinstance(a.get("links"), list):
-        for link in a["links"]:
+        for n, link in enumerate(a["links"], 1):
             if isinstance(link, dict):
-                out += [unknown_key(k, LINK_KEYS, "a link") for k in sorted(set(link) - LINK_KEYS)]
+                out += [unknown_key(k, LINK_KEYS, f"entry {n} of links") for k in sorted(set(link) - LINK_KEYS)]
     return out
 
 
@@ -412,18 +412,19 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     """Every rule for an annotation, written once for build() and draft(). Add a rule here, with run.check(), and a way to
     break it in tools/tests/test_build_agree.py. A helper that can raise Bad, as find() and diff_file() do with need(), must be
     called inside run.part(): called bare, it ends a draft at its first fault, with no list and no diff, and no test sees it.
+    What is wrong with one entry of a list says which entry, counted from 1, or names its path and line.
     Only a draft can come back as None, or without its answer and outcome."""
     def links() -> None:
         listed = a.get("links", [])
         if run.check(isinstance(listed, list), "links must be a list"):
-            for link in listed:
+            for n, link in enumerate(listed, 1):
                 # A list of the two names has the same set of them as an object with the two keys.
-                if not run.check(isinstance(link, dict), f"a link has a label and a url, and nothing else: {link}"):
+                if not run.check(isinstance(link, dict), f"entry {n} of links must be an object with a label and a url: {link}"):
                     continue
                 run.check(isinstance(link.get("label"), str) and bool(link["label"].strip()),
-                          f"the label of a link must be a text that is not empty: {link}")
+                          f"the label of entry {n} of links must be a text that is not empty: {link}")
                 run.check(isinstance(link.get("url"), str) and link["url"].startswith("https://"),
-                          f"bad link url, must start with https://: {link}")
+                          f"bad url in entry {n} of links, must start with https://: {link}")
 
     for why in unknown_keys(a):
         run.check(False, why)
@@ -479,11 +480,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                               "correct option is much longer than the others, which gives it away")
     # A text or an object also has a length and can be gone through, so each list is asked to be one.
     show_ok = run.check(isinstance(a.get("show"), list) and bool(a["show"]), "show must name at least one file")
-    show_paths_ok = show_ok and run.check(
-        all(isinstance(p, str) and bool(p.strip()) for p in a["show"]),
-        "show must name file paths")
+    show_paths_ok = show_ok
+    for n, p in enumerate(a["show"] if show_ok else [], 1):
+        if not run.check(isinstance(p, str) and bool(p.strip()), f"show must name file paths, and entry {n} is {p!r}"):
+            show_paths_ok = False
     if show_paths_ok:
-        run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
+        twice = sorted({p for p in a["show"] if a["show"].count(p) > 1})
+        run.check(not twice, f"show names a file twice: {twice}")
     near = a.get("near", [])
     counted = {} if kind != "bug" else {
         "answer": run.check(isinstance(a.get("answer"), list) and 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines"),
@@ -495,9 +498,9 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     lines: dict[str, list[dict]] = {"answer": [], "near": []}
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
-        for x in a.get(key, []) if counted.get(key) else []:
-            if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}") \
-                    and run.check(x["side"] in ("new", "old"), f"side must be new or old: {x}"):
+        for n, x in enumerate(a.get(key, []) if counted.get(key) else [], 1):
+            if run.check(is_line(x), f"entry {n} of {key} needs a path, a side and code, each a text, and a line that is a whole number: {x}") \
+                    and run.check(x["side"] in ("new", "old"), f"side must be new or old in entry {n} of {key}: {x}"):
                 ref_key = (x["path"], x["side"], x["line"])
                 if run.check(ref_key not in seen, f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"):
                     seen.add(ref_key)
@@ -522,7 +525,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     shown: list[str] = []
     if show_ok:
         if show_paths_ok:
-            run.check(set(a["show"]) <= set(src), f"show must be a subset of {src}")
+            unusable = [p for p in a["show"] if p not in src]
+            run.check(not unusable, f"show must be a subset of {src}, and names {unusable}")
         shown = list(dict.fromkeys(p for p in a["show"] if isinstance(p, str) and p in src))
     # A draft that does not say what to show yet is shown with all its source files.
     paths = (shown or src) if one_parent else []

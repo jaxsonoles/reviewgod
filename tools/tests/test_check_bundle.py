@@ -242,9 +242,9 @@ class HandEditTests(BundleCase):
     def test_an_unknown_key_only_in_the_annotation_is_found_without_the_network_and_told_once(self):
         a = self.annotations["click-total-none"]
         for key, value, told in (("nears", [], "unknown key 'nears' (did you mean 'near'?)"),
-                                 ("answer", [{**a["answer"][0], "sides": "old"}], "unknown key 'sides' in answer (did you mean 'side'?)"),
-                                 ("near", [{**a["near"][0], "sides": "new"}], "unknown key 'sides' in near (did you mean 'side'?)"),
-                                 ("links", [{**LINKS[0], "note": "x"}], "unknown key 'note' in a link"),
+                                 ("answer", [{**a["answer"][0], "sides": "old"}], "unknown key 'sides' in entry 1 of answer (did you mean 'side'?)"),
+                                 ("near", [{**a["near"][0], "sides": "new"}], "unknown key 'sides' in entry 1 of near (did you mean 'side'?)"),
+                                 ("links", [{**LINKS[0], "note": "x"}], "unknown key 'note' in entry 1 of links"),
                                  ("diagnosis", {**a["diagnosis"], "note": "x"}, "unknown key 'note' in diagnosis")):
             with self.subTest(told), mock.patch.dict(a, {key: value}):
                 self.assertEqual(self.problems(), [f"click-total-none: {told}"])

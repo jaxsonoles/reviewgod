@@ -644,8 +644,8 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--check")
         self.assertEqual(code, 1)
         self.assertIn("REJECTED null-hint.json: Bad: hint is missing", out)
-        self.assertIn("REJECTED null-link.json: Bad: bad link url", out)
-        self.assertIn("REJECTED null-code.json: Bad: answer needs", out)
+        self.assertIn("REJECTED null-link.json: Bad: bad url in entry 1 of links", out)
+        self.assertIn("REJECTED null-code.json: Bad: entry 1 of answer needs", out)
         self.assertIn("1 ok, 3 rejected", out)
 
     def test_a_file_that_does_not_exist_is_rejected_by_name(self):
@@ -755,14 +755,29 @@ class MainTests(unittest.TestCase):
             "unknown key 'nears' (did you mean 'near'?)",
             "hint is missing",
             "unknown key 'note' in diagnosis",
-            "unknown key 'sides' in answer (did you mean 'side'?)",
-            "unknown key 'note' in a link",
+            "unknown key 'sides' in entry 1 of answer (did you mean 'side'?)",
+            "unknown key 'note' in entry 1 of links",
         ):
             self.assertIn(f"  - {why}", out)
         blind = self.run_main("--blind", path)[1]
         self.assertIn("REJECTED click-total-none.json: 5 checks failed", blind)
         for secret in ("nears", "sides", "diagnosis", "answer", "note"):
             self.assertNotIn(secret, blind)
+
+    def test_show_says_which_entry_is_wrong_and_blind_only_counts_them(self):
+        line, link = fakes.bug()["answer"][0], {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        path = self.annotate(fakes.bug(answer=[line, {**line, "side": "Old"}, line], near=[{**line, "note": "x"}, 5],
+                                       links=[link, "x", {**link, "url": "x"}], show=[fakes.PATH, "", 7]))
+        out = self.run_main("--show", path)[1]
+        told = out[out.index("REJECTED"):].splitlines()[1:-1]
+        for why in ("side must be new or old in entry 2 of answer: ", f"{fakes.PATH}:2 (old) is listed twice in answer", "unknown key 'note' in entry 1 of near",
+                    "entry 2 of near needs a path", "entry 2 of links must be an object", "bad url in entry 3 of links",
+                    "show must name file paths, and entry 2 is ''", "show must name file paths, and entry 3 is 7",
+                    f"{fakes.PATH}:2 (old) is both an answer and a near line"):
+            self.assertEqual(len([t for t in told if t.startswith(f"  - {why}")]), 1, (why, told))
+        self.assertEqual(len(told), 9, told)
+        blind = self.run_main("--blind", path)[1]
+        self.assertEqual(blind[blind.index("REJECTED"):], "REJECTED click-total-none.json: 9 checks failed (run --show or --check to see them)\n0 ok, 1 rejected\n")
 
     def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
         for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):
@@ -807,7 +822,7 @@ class MainTests(unittest.TestCase):
         self.assertIn("--- FIX", show_out)
         self.assertIn("hint is missing", show_out)
         self.assertIn("annotation says 'if items is Nope:'", show_out)
-        self.assertIn("bad link", show_out)
+        self.assertIn("bad url in entry 1 of links", show_out)
         self.assertIn("quote is not in the fix commit message", show_out)
         self.assertIn("category must be one of", show_out)
 
