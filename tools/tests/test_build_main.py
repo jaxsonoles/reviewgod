@@ -3,6 +3,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ class MainTests(unittest.TestCase):
             (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
             # The day the season is worked out from. Tests that care set their own.
-            (build_cases, "current_season", lambda margin=0: 1),
+            (build_cases, "current_season", lambda: 1),
         ):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -281,7 +282,7 @@ class MainTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.only("click-total-none", refused=f"click-total-none had since 2 and now has {changes['since']}")
         self.annotate(fakes.bug(since=2, difficulty=3))
-        with mock.patch.object(build_cases, "current_season", lambda margin=0: 2):
+        with mock.patch.object(build_cases, "current_season", lambda: 2):
             self.only("click-total-none", refused="click-total-none had difficulty 1 and now has 3")
         self.only("click-total-none")  # nobody has been dealt season 2 yet
 
@@ -361,6 +362,48 @@ class MainTests(unittest.TestCase):
         self.assertIn("click-total-none", out)
         self.assertIn('"since": 4', out)
         self.assert_nothing_written()
+
+    def at(self, moment):
+        """The real season at a moment in UTC. Season 2 begins on 2027-01-13."""
+        for name, value in (("current_season", _REAL_SEASON), ("dt", fakes.frozen(moment))):
+            patch = mock.patch.object(build_cases, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_three_days_before_a_season_a_new_case_needs_the_one_after_it(self):
+        self.at("2027-01-10T09:00:00")
+        self.keep_old_bundle()
+        for since, ok in ((2, False), (3, True)):
+            self.annotate(fakes.bug(since=since))
+            with self.subTest(since=since):
+                code, out = self.run_main()
+                self.assertEqual(code, 0 if ok else 1, out)
+                self.assertEqual('click-total-none is new and would join a season already dealt. Give it "since": 3 or later' in out, not ok)
+                if not ok:
+                    self.assert_nothing_written()
+
+    def test_the_command_in_the_guide_prints_the_season_the_builder_asks_for(self):
+        guide = (Path(build_cases.__file__).parent.parent / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        (command,) = re.findall(r'^python -c "(import sys; .*)"$', guide, re.M)
+        self.at("2027-01-10T09:00:00")
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(sys, "path", list(sys.path)):
+            exec(command, {})
+        self.assertEqual(out.getvalue(), "3\n")
+
+    def test_a_full_build_does_not_change_the_kind_or_difficulty_of_a_case_that_was_dealt(self):
+        self.annotate(fakes.bug(since=2))
+        self.run_main()
+        before = self.bundle.read_bytes()
+        clean = {**fakes.clean(since=2), "id": "click-total-none"}
+        for a, why in ((fakes.bug(since=2, difficulty=3), "had difficulty 1 and now has 3"), (clean, "had kind bug and now has clean")):
+            self.annotate(a)
+            with self.subTest(why=why):
+                with mock.patch.object(build_cases, "current_season", lambda: 2):
+                    code, out = self.run_main()
+                self.assertEqual((code, self.bundle.read_bytes()), (1, before))
+                self.assertIn(f"click-total-none {why}, which decides when it is dealt", out)
+                self.assertIn("Put it back, or ask in an issue", out)
+        self.assertEqual(self.run_main()[0], 0)  # in season 1 nobody has been dealt it yet
 
     def test_reshuffle_writes_it_anyway(self):
         self.annotate(fakes.bug(since=1))

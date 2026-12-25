@@ -141,7 +141,7 @@ When the builder refuses, it writes nothing and says why:
 
 If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and `content/licenses.json`, and run the builder again.
 
-Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day. A maintainer then builds everything.
+Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day. The builder refuses such a change when players may already have shifts with the case. A season counts from three days before it begins.
 
 ### The blind review
 

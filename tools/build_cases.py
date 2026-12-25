@@ -553,8 +553,9 @@ def split(cases: list[dict]) -> list[str]:
     return out
 
 
-def current_season(margin: int = 0) -> int:
-    """The newest season any player is in right now, or will be in that many days, worked out as in lib/game/daily.ts."""
+def current_season() -> int:
+    """The newest season that counts as dealt: the one any player is in, or will be in SEASON_MARGIN_DAYS days, worked out
+    as in lib/game/daily.ts. A new case needs a later one."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
     launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
     length = re.search(r"SEASON_DAYS = (\d+)", source)
@@ -562,15 +563,8 @@ def current_season(margin: int = 0) -> int:
     # A day starts first at UTC+14. Players there are dealt a new season while the build machine
     # may still be on the day before, so the season is taken from their date.
     earliest = dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date()
-    days = (earliest - dt.date.fromisoformat(launch[1])).days + margin
+    days = (earliest - dt.date.fromisoformat(launch[1])).days + SEASON_MARGIN_DAYS
     return days // int(length[1]) + 1
-
-
-def reshuffled(old: list[dict], new: list[dict], season: int) -> list[str]:
-    """Cases whose `since` would change shifts that players have already been dealt."""
-    before = {c["id"]: c.get("since", 1) for c in old}
-    return [c["id"] for c in new
-            if before.get(c["id"], season + 1) != c["since"] and min(c["since"], before.get(c["id"], c["since"])) <= season]
 
 
 def retired(old: dict, cases: list[dict]) -> list[dict]:
@@ -583,9 +577,10 @@ def retired(old: dict, cases: list[dict]) -> list[dict]:
     return [c for i, c in sorted(facts.items()) if i not in active]
 
 
-def dealt_otherwise(old: list[dict], new: list[dict], season: int) -> list[str]:
-    """Why building only these cases again would deal other shifts. Nothing of a correction may do that.
-    lib/game/daily.ts deals a season from the id, `since`, `kind` and `difficulty` of its cases."""
+def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = False) -> list[str]:
+    """Which of these cases would change shifts that players may already have, up to this season, and why. A case built by
+    --only may not go to another season at all. lib/game/daily.ts deals a season from the id, `since`, `kind` and
+    `difficulty` of its cases."""
     before = {c["id"]: c for c in old}
     out = []
     for c in new:
@@ -596,7 +591,12 @@ def dealt_otherwise(old: list[dict], new: list[dict], season: int) -> list[str]:
             continue
         for key in ("since", "kind", "difficulty"):
             have = was.get(key, 1) if key == "since" else was[key]
-            if have != c[key] and (key == "since" or c["since"] <= season):
+            if have == c[key]:
+                continue
+            if min(c["since"], was.get("since", 1)) <= season:
+                out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. That changes shifts "
+                           "players may already have. Put it back, or ask in an issue")
+            elif only and key == "since":
                 out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. "
                            "Ask in an issue first. If it must change, build everything: python tools/build_cases.py")
     return out
@@ -618,7 +618,7 @@ def replace_only(good: list[dict]) -> int:
     # The order of a full build, which reads the annotations by file name.
     cases = sorted([*(c for c in old["cases"] if c["id"] not in ids), *good], key=lambda c: f"{c['id']}.json")
     bundle = {"builtAt": dt.date.today().isoformat(), "cases": cases, "retired": retired(old, cases)}
-    problems = dealt_otherwise(old["cases"], good, current_season(SEASON_MARGIN_DAYS))
+    problems = dealt_otherwise(old["cases"], good, current_season(), only=True)
     problems += check_bundle.offline(bundle, check_bundle.read_annotations(ANNOTATIONS))[0]
     if not problems:
         repos = {c["repo"] for c in cases}
@@ -721,11 +721,10 @@ def main() -> int:
         if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
             path = ROOT / "content" / "cases.json"
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
-            season = current_season()
-            changed = reshuffled(old["cases"], good, season)
+            changed = dealt_otherwise(old["cases"], good, current_season())
             if changed and not reshuffle:
-                print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
-                print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
+                print("\n".join(["NOT WRITTEN: this would change shifts already dealt:", *(f"  - {c}" for c in changed)]))
+                print("Before launch, pass --reshuffle instead.")
                 return 1
             bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
             # Everything is fetched before anything is written, so new cases never ship with old licences.
