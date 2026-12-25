@@ -281,8 +281,8 @@ test('finishing shifts on consecutive days builds a streak, and the share text s
   await expect(text(page, 'best streak 2')).toBeVisible();
 });
 
-/** A report to share, in a browser that refuses the clipboard in the given way. */
-async function shareRefused(page: Page, refusal: 'throws' | 'says no'): Promise<void> {
+/** Makes the browser refuse both ways to copy, the older one in the given way. */
+async function refuseClipboard(page: Page, refusal: 'throws' | 'says no'): Promise<void> {
   await page.addInitScript((how) => {
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: () => Promise.reject(new Error('blocked')) },
@@ -294,6 +294,11 @@ async function shareRefused(page: Page, refusal: 'throws' | 'says no'): Promise<
       return false;
     };
   }, refusal);
+}
+
+/** A report to share, in a browser that refuses the clipboard in the given way. */
+async function shareRefused(page: Page, refusal: 'throws' | 'says no'): Promise<void> {
+  await refuseClipboard(page, refusal);
   const reviews = plan.map((p) => madeReview(p.item, p.verdict, { day }));
   await seed(page, savedGame({ reviews, shift: packOf(day), packs: [packOf(day)] }));
   await page.goto('/report');
@@ -307,6 +312,36 @@ test('a clipboard that throws is not called copied', async ({ page }) => {
 
 test('a clipboard that says no is not called copied', async ({ page }) => {
   await shareRefused(page, 'says no');
+});
+
+test('the details of an error are called copied only when they were', async ({ page, errors }) => {
+  errors.allow(/broken for this test/);
+  await refuseClipboard(page, 'says no');
+  // The points of a report are written with this, and nothing on the error screen is.
+  await page.addInitScript(() => {
+    Number.prototype.toLocaleString = () => {
+      throw new Error('broken for this test');
+    };
+  });
+  const reviews = plan.map((p) => madeReview(p.item, p.verdict, { day }));
+  await seed(page, savedGame({ reviews, shift: packOf(day), packs: [packOf(day)] }));
+  await page.goto('/report');
+  await expect(heading(page, 'Something broke on our side', 1)).toBeVisible();
+  await button(page, 'Copy details').click();
+  await expect(page.getByRole('button', { name: /^(Copied|Could not copy)$/ })).toHaveText('Could not copy');
+
+  // The same button, once the browser allows it.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (copied: string) => void Object.assign(window, { copied }) },
+      configurable: true,
+    });
+  });
+  await button(page, 'Could not copy').click();
+  await expect(button(page, 'Copied')).toBeVisible();
+  const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+  expect(copied).toContain('broken for this test');
+  expect(copied).toContain('Route: /report');
 });
 
 test('without the clipboard API the older copy command still copies the whole text', async ({ page }) => {

@@ -1,8 +1,8 @@
+import { copyText } from '@/components/report/copy-text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { errorDetails, errorIssueUrl } from '@/lib/report';
-import * as Clipboard from 'expo-clipboard';
 import { router, useNavigationContainerRef, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { TriangleAlert } from 'lucide-react-native';
 import * as React from 'react';
@@ -66,8 +66,8 @@ function ErrorView({
   const details = () => errorDetails(error, { route: routerState.current?.route, platform: platformName() });
 
   const copyDetails = () => {
-    Clipboard.setStringAsync(details()).then(
-      (ok) => setCopy(ok === false ? 'failed' : 'copied'),
+    copyText(details()).then(
+      (ok) => setCopy(ok ? 'copied' : 'failed'),
       () => setCopy('failed')
     );
   };
