@@ -155,7 +155,7 @@ export function newRun(
  * The run's first review of each case, in recorded order, up to the miss that used up the error
  * budget. Anything recorded after that (a second tab, a stale screen) is not part of the run.
  */
-function runReviewsFor(runId: string, reviews: readonly Review[]): Review[] {
+export function runReviewsFor(runId: string, reviews: readonly Review[]): Review[] {
   const seen = new Set<string>();
   const out: Review[] = [];
   let misses = 0;

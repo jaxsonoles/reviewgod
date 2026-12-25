@@ -1,9 +1,9 @@
 /// <reference types="bun" />
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { mockPlatform, mockReactNative, resetPlatformMock } from '../test-mocks';
 
 mockReactNative();
-const { forgetAttempt, NEW_ATTEMPT, recallAttempt, rememberAttempt } = await import('./attempt-memory');
+const { attemptKeyFor, forgetAttempt, NEW_ATTEMPT, recallAttempt, rememberAttempt } = await import('./attempt-memory');
 
 const STORAGE_PREFIX = 'got-through-attempt:';
 
@@ -194,5 +194,29 @@ describe('attempt-memory', () => {
     expect(recallAttempt(key)).toEqual({ ms: 4000, hintUsed: true });
     expect(() => forgetAttempt(key)).not.toThrow();
     expect(recallAttempt(key)).toEqual(NEW_ATTEMPT);
+  });
+
+  it('omits the calendar day from on-call and practice attempt keys across midnight, and keeps shiftDay for shifts', () => {
+    try {
+      setSystemTime(new Date(2026, 11, 16, 23, 59, 0));
+      const onCallBefore = attemptKeyFor({ mode: 'oncall', caseId: 'c1', run: 'run-1', retry: false, shiftDay: null });
+      const practiceBefore = attemptKeyFor({ mode: 'practice', caseId: 'c1', run: null, retry: false, shiftDay: null });
+      const retryBefore = attemptKeyFor({ mode: 'practice', caseId: 'c1', run: null, retry: true, shiftDay: null });
+      const shiftDay1 = attemptKeyFor({ mode: 'shift', caseId: 'c1', run: null, retry: false, shiftDay: '2026-12-16' });
+
+      setSystemTime(new Date(2026, 11, 17, 0, 1, 0));
+      const onCallAfter = attemptKeyFor({ mode: 'oncall', caseId: 'c1', run: 'run-1', retry: false, shiftDay: null });
+      const practiceAfter = attemptKeyFor({ mode: 'practice', caseId: 'c1', run: null, retry: false, shiftDay: null });
+      const retryAfter = attemptKeyFor({ mode: 'practice', caseId: 'c1', run: null, retry: true, shiftDay: null });
+      const shiftDay2 = attemptKeyFor({ mode: 'shift', caseId: 'c1', run: null, retry: false, shiftDay: '2026-12-17' });
+
+      expect(onCallAfter).toBe(onCallBefore);
+      expect(practiceAfter).toBe(practiceBefore);
+      expect(retryAfter).toBe(retryBefore);
+      expect(retryBefore).not.toBe(practiceBefore);
+      expect(shiftDay1).not.toBe(shiftDay2);
+    } finally {
+      setSystemTime();
+    }
   });
 });

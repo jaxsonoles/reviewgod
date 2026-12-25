@@ -5,6 +5,7 @@ import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
 import { addDays, dailyCases, SCHEDULE_VERSION } from './daily';
 import saveV2 from './fixtures/save-v2.json';
+import { onCallState } from './oncall';
 import { mulberry32 } from './rng';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { shareText, stats, uptimeStrip, type Review } from './stats';
@@ -118,6 +119,7 @@ describe('useGame store', () => {
     const nextDayShift = makeReview({ caseId: 'c1', mode: 'shift', day: '2026-12-17', points: 150 });
     const onCall1 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', points: 100 });
     const onCall1Dup = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', points: 200 });
+    const onCall1NextDay = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-17', run: 'run-1', points: 250 });
     const onCall2 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-2', points: 150 });
 
     useGame.getState().addReview(r1);
@@ -126,12 +128,34 @@ describe('useGame store', () => {
     useGame.getState().addReview(nextDayShift);
     useGame.getState().addReview(onCall1);
     useGame.getState().addReview(onCall1Dup);
+    useGame.getState().addReview(onCall1NextDay);
     useGame.getState().addReview(onCall2);
 
     const reviews = useGame.getState().reviews;
     expect(reviews).toHaveLength(5);
     expect(reviews[0].points).toBe(100);
-    expect(reviews.filter((r) => r.mode === 'oncall').map((r) => r.run)).toEqual(['run-1', 'run-2']);
+    expect(reviews.filter((r) => r.mode === 'oncall').map((r) => [r.run, r.day, r.points])).toEqual([
+      ['run-1', '2026-12-16', 100],
+      ['run-2', '2026-12-16', 150],
+    ]);
+  });
+
+  it('keeps only the first on-call review across days when loading or merging saves', async () => {
+    const day1 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', at: 1000, points: 100 });
+    const day2 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-17', run: 'run-1', at: 2000, points: 200 });
+
+    const { raw } = makeMemoryStorage({
+      [SAVE_KEY]: JSON.stringify({
+        version: 3,
+        state: { reviews: [day1, day2] },
+      }),
+    });
+    const tab = await openTab(raw);
+    expect(tab.getState().reviews).toEqual([day1]);
+
+    const base = useGame.getState();
+    const merged = mergeSaves({ ...base, reviews: [day1] }, { ...base, reviews: [day2] });
+    expect(merged.reviews).toEqual([day1]);
   });
 
   it('normalizes seconds and updates settings, shift, onCall, and reset', () => {
@@ -325,6 +349,53 @@ describe('useGame store', () => {
     useGame.getState().finishOnCall();
     expect(useGame.getState().onCall.best).toEqual({ good: 2, points: 350 });
     expect(useGame.getState().onCall.run?.id).toBe(run2.id);
+  });
+
+  it('updates onCall.best in addReview as soon as the current run ends without calling finishOnCall', () => {
+    useGame.getState().startOnCall();
+    const run1 = useGame.getState().onCall.run!;
+
+    // Two good reviews and two misses: run is still open, best stays null.
+    useGame.getState().addReview(makeReview({ caseId: run1.order[0], mode: 'oncall', run: run1.id, verdict: 'caught', points: 150 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[1], mode: 'oncall', run: run1.id, verdict: 'clean-approve', points: 100 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[2], mode: 'oncall', run: run1.id, verdict: 'got-through', points: 0 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[3], mode: 'oncall', run: run1.id, verdict: 'false-alarm', points: 0 }));
+    expect(useGame.getState().onCall.best).toBeNull();
+
+    // Third miss ends the run and records the best in addReview itself.
+    useGame.getState().addReview(makeReview({ caseId: run1.order[4], mode: 'oncall', run: run1.id, verdict: 'wrong-line', points: 20 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 2, points: 270 });
+
+    // A short run cleared by answering its final case also updates best in addReview.
+    const [a, b, c] = CASES.slice(0, 3).map((x) => x.id);
+    useGame.setState({
+      reviews: [],
+      onCall: { run: { id: 'run-clear', startedAt: 2000, order: [a, b, c] }, best: { good: 2, points: 270 } },
+    });
+    useGame.getState().addReview(makeReview({ caseId: a, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 100 }));
+    useGame.getState().addReview(makeReview({ caseId: b, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 100 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 2, points: 270 });
+
+    useGame.getState().addReview(makeReview({ caseId: c, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 150 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
+
+    // A worse finished run does not overwrite the best.
+    useGame.setState({
+      reviews: [],
+      onCall: { run: { id: 'run-worse', startedAt: 3000, order: [a] }, best: { good: 3, points: 350 } },
+    });
+    useGame.getState().addReview(makeReview({ caseId: a, mode: 'oncall', run: 'run-worse', verdict: 'caught', points: 100 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
+
+    // A page of an older run, from a screen left open, does not touch it either, not even when the current
+    // run is over and its best is still to be recorded.
+    useGame.setState({
+      reviews: [makeReview({ caseId: a, mode: 'oncall', run: 'run-now', verdict: 'caught', points: 100 })],
+      onCall: { run: { id: 'run-now', startedAt: 4000, order: [a] }, best: null },
+    });
+    useGame.getState().addReview(makeReview({ caseId: b, mode: 'oncall', run: 'run-old', verdict: 'caught', points: 150 }));
+    expect(useGame.getState().reviews).toHaveLength(2);
+    expect(useGame.getState().onCall.best).toBeNull();
   });
 
   it('defers today’s unplayed shift cases in startOnCall using the saved pack when there is one', () => {
@@ -927,6 +998,36 @@ describe('two tabs on one save', () => {
     tab.getState().finishOnCall();
     await settle();
     expect(calls).toBe(0);
+  });
+
+  it('leaves the best unset when two tabs end a run together, until finishOnCall records it', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const one = await openTab(raw);
+    one.getState().startOnCall();
+    const run = one.getState().onCall.run!;
+    await settle();
+    const two = await openTab(raw);
+    const page = (i: number, more: Partial<Review>) => makeReview({ caseId: run.order[i], mode: 'oncall', run: run.id, at: 1000 + i, ...more });
+
+    // The second tab does not know the reviews of the first when it adds the third miss.
+    one.getState().addReview(page(0, { verdict: 'caught', points: 150 }));
+    one.getState().addReview(page(1, { verdict: 'got-through', points: 0 }));
+    one.getState().addReview(page(2, { verdict: 'got-through', points: 0 }));
+    await settle();
+    two.getState().addReview(page(3, { verdict: 'got-through', points: 0 }));
+    await settle();
+
+    // Together the run is over, and merging does not record its best.
+    const merged = savedState(map);
+    expect(onCallState(run, merged.reviews)).toMatchObject({ over: true, good: 1, misses: 3 });
+    expect(merged.onCall).toEqual({ run, best: null });
+    expect(two.getState().onCall.best).toBeNull();
+
+    // What the outcome and On call screens do as soon as they show a run that is over.
+    two.getState().finishOnCall();
+    expect(two.getState().onCall.best).toEqual({ good: 1, points: 150 });
+    await settle();
+    expect(savedState(map).onCall.best).toEqual({ good: 1, points: 150 });
   });
 
   it('merges reviews in the order they were made, once each', async () => {

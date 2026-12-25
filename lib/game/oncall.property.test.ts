@@ -3,7 +3,7 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { TUTORIAL_CASE_ID } from './cases';
 import { day, hostileReviews, makeCase, pool, reviewOf, runs } from './fixtures/arbitraries';
-import { ERROR_BUDGET, newRun, onCallState, unplayedShiftIds } from './oncall';
+import { ERROR_BUDGET, newRun, onCallState, runReviewsFor, unplayedShiftIds } from './oncall';
 import { isGood } from './scoring';
 import type { Review } from './stats';
 
@@ -138,6 +138,28 @@ describe('the state of a run, for any list of reviews', () => {
   const ids = ['bug-0', 'bug-1', 'clean-0', 'gone', 'constructor'];
   const library = [makeCase('bug-0', 'bug'), makeCase('bug-1', 'bug'), makeCase('clean-0', 'clean'), makeCase('bug-2', 'bug')];
   const run = { id: 'run-1', startedAt: 1, order: [...ids, 'bug-2'] };
+
+  /** On-call reviews of a case and run that an earlier review in the list already has, on another day. */
+  const repeats = (reviews: Review[]) =>
+    reviews.filter((r, i) => r.mode === 'oncall' && reviews.slice(0, i).some((x) => x.mode === 'oncall' && x.caseId === r.caseId && x.run === r.run && x.day !== r.day));
+
+  it('is tried with lists that have two reviews of one case and run on different days', async () => {
+    const lists = await fc.sample(hostileReviews, { seed: 1, numRuns: 200 });
+    expect(lists.filter((reviews) => repeats(reviews).some((r) => r.run === run.id)).length).toBeGreaterThan(20);
+  });
+
+  it('counts each case once, by its first review in the run', async () => {
+    await fc.assert(
+      fc.property(hostileReviews, (reviews) => {
+        const counted = runReviewsFor(run.id, reviews);
+        const own = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
+        expect(new Set(counted.map((r) => r.caseId)).size).toBe(counted.length);
+        for (const r of counted) expect(own.find((x) => x.caseId === r.caseId)).toBe(r);
+        expect(onCallState(run, reviews, library).handled).toBe(counted.length);
+      }),
+      runs(150),
+    );
+  });
 
   it('only ever loses budget, and never changes again once the budget is spent', async () => {
     await fc.assert(

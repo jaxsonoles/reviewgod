@@ -158,7 +158,7 @@ function sanitizeReview(value: unknown): Review | null {
 /** What makes two reviews the same one. The store keeps only the first of them. */
 function reviewKey(r: Review): string {
   return r.mode === 'oncall'
-    ? `${r.caseId}\0${r.mode}\0${r.day}\0${r.run ?? ''}`
+    ? `${r.caseId}\0${r.mode}\0${r.run ?? ''}`
     : `${r.caseId}\0${r.mode}\0${r.day}`;
 }
 
@@ -380,6 +380,14 @@ function betterBest(a: OnCallBest | null, b: OnCallBest | null): OnCallBest | nu
   return b.good > a.good || (b.good === a.good && b.points > a.points) ? b : a;
 }
 
+function withOnCallBest(onCall: OnCallStore, reviews: Review[], onlyIfOver: boolean): OnCallStore {
+  if (!onCall.run) return onCall;
+  const current = onCallState(onCall.run, reviews);
+  if (current.handled === 0 || (onlyIfOver && !current.over)) return onCall;
+  const best = betterBest(onCall.best, { good: current.good, points: current.points });
+  return best === onCall.best ? onCall : { run: onCall.run, best };
+}
+
 /** Stored reviews in their order, with the ones only `mine` has slotted in by time after what `mine` had before them. */
 function mergeReviews(stored: Review[], mine: Review[]): Review[] {
   const place = new Map(stored.map((r, i) => [reviewKey(r), i]));
@@ -458,6 +466,9 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
     earned: withEarned(mergeEarned(a.earned, b.earned), reviews, packs),
     onCall: {
       run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
+      // Two tabs can end a run together, each without the other's last reviews. The best of that run is not worked
+      // out here: a third tab may hold a newer run, and the result would depend on which two were merged first.
+      // `finishOnCall` records it when the outcome or the On call screen shows the run, or a new run starts.
       best: betterBest(a.onCall.best, b.onCall.best),
     },
     replacedAt,
@@ -787,7 +798,13 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             const key = reviewKey(clean);
             if (state.reviews.some((r) => reviewKey(r) === key)) return state;
             const reviews = [...state.reviews, clean];
-            return { reviews, earned: withEarned(state.earned, reviews, state.packs) };
+            const earned = withEarned(state.earned, reviews, state.packs);
+            const run = state.onCall.run;
+            if (clean.mode === 'oncall' && run && clean.run === run.id) {
+              const onCall = withOnCallBest(state.onCall, reviews, true);
+              if (onCall !== state.onCall) return { reviews, earned, onCall };
+            }
+            return { reviews, earned };
           }),
         setSetting: (key, value) =>
           set((state) => {
@@ -820,12 +837,8 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
           }),
         finishOnCall: () =>
           set((state) => {
-            if (!state.onCall.run) return state;
-            const current = onCallState(state.onCall.run, state.reviews);
-            if (current.handled === 0) return state;
-            const best = betterBest(state.onCall.best, { good: current.good, points: current.points });
-            if (best === state.onCall.best) return state;
-            return { onCall: { run: state.onCall.run, best } };
+            const onCall = withOnCallBest(state.onCall, state.reviews, false);
+            return onCall === state.onCall ? state : { onCall };
           }),
         reset: () =>
           replace(

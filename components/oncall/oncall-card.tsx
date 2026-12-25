@@ -10,10 +10,11 @@ import { ArrowRight, Radio } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 import { ErrorBudget } from './error-budget';
-import { continueRun, startRun } from './start-run';
+import { continueRun, startRun, useReadyToOpen } from './start-run';
 
 /** One line with a button, for pages where on call is a side door (Practice). */
 export function OnCallRow() {
+  useReadyToOpen();
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
   const state = React.useMemo(() => (run ? onCallState(run, reviews) : null), [run, reviews]);
@@ -36,6 +37,7 @@ export function OnCallRow() {
 
 /** The way into on call. Quiet while today's shift is open, inviting once it is done. */
 export function OnCallCard({ inviting }: { inviting: boolean }) {
+  useReadyToOpen();
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
   const best = useGame((s) => s.onCall.best);

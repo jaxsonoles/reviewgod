@@ -23,6 +23,7 @@ import * as React from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar } from './action-bar';
+import { attemptKeyFor } from './attempt-memory';
 import { attemptSink } from './attempt-sink';
 import { CommentBox } from './comment-box';
 import { Description } from './description';
@@ -95,7 +96,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     existing ? { name: 'outcome', review: existing, fresh: false, moments: null } : { name: 'review' }
   );
   // One undecided attempt at this case. Leaving and coming back keeps its clock and its hint.
-  const [attemptKey] = React.useState(() => `${mode}|${item.id}|${run ?? ''}|${retry ? 'retry' : ''}|${shiftDay ?? dayKey()}`);
+  const [attemptKey] = React.useState(() => attemptKeyFor({ mode, caseId: item.id, run, retry, shiftDay }));
   const [carried] = React.useState(() => sink.recall(attemptKey));
   // Time on the diff, from first sight to the decision, paused while the app or tab is hidden.
   const readMs = useActiveMs(phase.name === 'review', carried.ms);

@@ -97,7 +97,10 @@ export interface History {
 }
 
 /** What identifies a review to the store, which never keeps two with the same key. */
-export const reviewKey = (r: Review) => JSON.stringify([r.caseId, r.mode, r.day, r.mode === 'oncall' ? r.run : null]);
+export const reviewKey = (r: Review) =>
+  r.mode === 'oncall'
+    ? JSON.stringify([r.caseId, r.mode, r.run ?? ''])
+    : JSON.stringify([r.caseId, r.mode, r.day]);
 
 const attempt = fc.record({
   /** more hits than misses, so that streaks and commendations do come up */
@@ -172,6 +175,9 @@ export function history({ maxSteps = 14 }: { maxSteps?: number } = {}): fc.Arbit
 /**
  * Any list of reviews the types allow: the clock jumps, verdicts do not fit the case, and most cases are not in
  * any library. Points are what the game can award, and times are ones a date can hold: the store refuses others.
+ *
+ * Unlike the store, it keeps on-call reviews of one case and run made on different days: `onCallState` and
+ * `runReviewsFor` have to count such a pair once, whoever made the list.
  */
 export const hostileReviews: fc.Arbitrary<Review[]> = fc
   .array(
@@ -190,4 +196,4 @@ export const hostileReviews: fc.Arbitrary<Review[]> = fc
     }),
     { maxLength: 60, size: 'max' },
   )
-  .map((reviews) => [...new Map(reviews.map((r) => [reviewKey(r), r])).values()]);
+  .map((reviews) => [...new Map(reviews.map((r) => [JSON.stringify([reviewKey(r), r.day]), r])).values()]);

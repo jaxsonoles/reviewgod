@@ -59,6 +59,19 @@ describe('runPage', () => {
     expect(runPage(ids[1], run, lost, run.id)).toEqual({ pos: 2, existing: lost[1] });
     expect(runPage(TUTORIAL_CASE_ID, run, [], run.id)).toBeNull();
   });
+
+  it('ignores duplicate reviews and reviews recorded after the third miss', () => {
+    const dup = answered(ids[0], 'caught');
+    const second = answered(ids[1], 'got-through');
+    const third = answered(ids[2], 'got-through');
+    const fourth = answered(ids[3], 'got-through');
+    const afterOver = answered(ids[4], 'caught');
+    const reviews = [answered(ids[0], 'clean-approve'), dup, second, third, fourth, afterOver];
+
+    expect(runPage(ids[1], run, reviews, run.id)).toEqual({ pos: 2, existing: second });
+    expect(runPage(ids[3], run, reviews, run.id)).toEqual({ pos: 4, existing: fourth });
+    expect(runPage(ids[4], run, reviews, run.id)).toBeNull();
+  });
 });
 
 describe('the run a tab opened a case in', () => {

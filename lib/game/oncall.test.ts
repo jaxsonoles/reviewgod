@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CASES } from './cases';
 import { dailyCases } from './daily';
-import { ERROR_BUDGET, newRun, onCallShareText, onCallState, unplayedShiftIds, type OnCallRun } from './oncall';
+import { ERROR_BUDGET, newRun, onCallShareText, onCallState, runReviewsFor, unplayedShiftIds, type OnCallRun } from './oncall';
 import type { Verdict } from './scoring';
 import type { Review } from './stats';
 import type { Difficulty, GameCase } from './types';
@@ -424,6 +424,27 @@ describe('onCallState', () => {
       over: true,
       cleared: false,
     });
+  });
+
+  it('runReviewsFor keeps only the first review of each case in the run and stops at the third miss', () => {
+    const reviews = [
+      makeReview({ caseId: pool[0].id, mode: 'practice', run: undefined, at: 50 }),
+      makeReview({ caseId: pool[0].id, run: 'run-other', at: 60 }),
+      makeReview({ caseId: pool[0].id, run: run.id, day: '2026-12-16', verdict: 'caught', at: 100 }),
+      makeReview({ caseId: pool[0].id, run: run.id, day: '2026-12-17', verdict: 'got-through', at: 110 }),
+      makeReview({ caseId: pool[1].id, run: run.id, verdict: 'got-through', at: 120 }),
+      makeReview({ caseId: pool[2].id, run: run.id, verdict: 'false-alarm', at: 130 }),
+      makeReview({ caseId: pool[3].id, run: run.id, verdict: 'wrong-line', at: 140 }),
+      makeReview({ caseId: pool[4].id, run: run.id, verdict: 'caught', at: 150 }),
+    ];
+    const kept = runReviewsFor(run.id, reviews);
+    expect(kept.map((r) => [r.caseId, r.day, r.verdict])).toEqual([
+      [pool[0].id, '2026-12-16', 'caught'],
+      [pool[1].id, '2026-12-16', 'got-through'],
+      [pool[2].id, '2026-12-16', 'false-alarm'],
+      [pool[3].id, '2026-12-16', 'wrong-line'],
+    ]);
+    expect(kept).toHaveLength(onCallState(run, reviews, pool).handled);
   });
 
   it('skips unknown case ids in an old run without crashing', () => {

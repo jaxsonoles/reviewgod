@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
 import { addDays, dailyCases } from '../lib/game/daily';
-import { isGood, type Verdict } from '../lib/game/scoring';
+import { isGood, points as scorePoints, type Verdict } from '../lib/game/scoring';
 import type { GameCase } from '@/lib/game/types';
 import {
   button,
@@ -14,6 +14,7 @@ import {
   expectSaved,
   goTo,
   heading,
+  HOME_ZONE,
   LABEL,
   madeReview,
   openQueue,
@@ -28,6 +29,7 @@ import {
   text,
   TODAY,
   type Played,
+  zonedTime,
 } from './helpers';
 
 /** The order of the run in progress, as cases. */
@@ -136,6 +138,63 @@ test('a page of the run that is no longer in the game is named under the rows, w
   await expect(text(page, `1 pull request from this run is no longer in the game. It earned ${gone.points} pts.`)).toBeVisible();
 });
 
+test('the On call list shows only the pages counted in the run, matching handled count', async ({ page }) => {
+  const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID && decisionFor(c, c.kind === 'bug' ? 'got-through' : 'false-alarm')).slice(0, 4);
+  const miss = (c: GameCase) => (c.kind === 'bug' ? 'got-through' : 'false-alarm');
+  const onCall = { day: TODAY, mode: 'oncall', run: 'run-over' } as const;
+  const reviews = [
+    madeReview(pool[0], miss(pool[0]), { ...onCall, at: 1000 }),
+    madeReview(pool[1], miss(pool[1]), { ...onCall, at: 2000 }),
+    madeReview(pool[2], miss(pool[2]), { ...onCall, at: 3000 }),
+    // Recorded after the third miss (e.g. from another tab) and must not appear in the run's list.
+    madeReview(pool[3], answer(pool[3], true).verdict, { ...onCall, at: 4000 }),
+  ];
+  await seed(
+    page,
+    savedGame({
+      reviews,
+      onCall: { run: { id: 'run-over', startedAt: 1, order: pool.map((c) => c.id) }, best: null },
+    })
+  );
+  await page.goto('/oncall');
+  await expect(heading(page, 'Out of error budget')).toBeVisible();
+  await expect(text(page, 'You handled 3 pages first.')).toBeVisible();
+  for (const c of pool.slice(0, 3)) await expect(row(page, c)).toBeVisible();
+  await expect(row(page, pool[3])).toBeHidden();
+});
+
+test('leaving the last page of a run at the diagnosis question shows the new best on the Queue card', async ({ page }) => {
+  const finalCase = caseWith(['caught'], (c) => c.diagnosis !== null);
+  const firstCase = CASES.find((c) => c.id !== TUTORIAL_CASE_ID && c !== finalCase && decisionFor(c, c.kind === 'bug' ? 'caught' : 'clean-approve'))!;
+  const firstRev = madeReview(firstCase, firstCase.kind === 'bug' ? 'caught' : 'clean-approve', {
+    day: TODAY,
+    mode: 'oncall',
+    run: 'run-last',
+  });
+  await seed(
+    page,
+    savedGame({
+      reviews: [firstRev],
+      onCall: { run: { id: 'run-last', startedAt: 1000, order: [firstCase.id, finalCase.id] }, best: null },
+    })
+  );
+
+  await openQueue(page);
+  await expect(text(page, /Best run:/)).toBeHidden();
+  await button(page, 'Continue the run').click();
+  await expect(text(page, 'Page 2', true)).toBeVisible();
+  await decide(page, finalCase, decisionFor(finalCase, 'caught')!);
+  await expect(heading(page, finalCase.diagnosis!.question)).toBeVisible();
+
+  // Leave before answering the diagnosis question: commitOnLeave records the review and ends the run.
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+
+  const totalPoints = firstRev.points + scorePoints(finalCase, 'caught', { hintUsed: false, diagnosisCorrect: null });
+  await expect(text(page, `Best run: 2 handled well, ${totalPoints.toLocaleString('en-US')} pts`)).toBeVisible();
+  await expect.poll(async () => (await readSave(page)).state.onCall.best).toEqual({ good: 2, points: totalPoints });
+});
+
 test('a run can be left and picked up at the same page, with the same budget', async ({ page }) => {
   await seed(page, savedGame());
   await page.goto('/oncall');
@@ -201,6 +260,124 @@ test('on call can be started from Practice too', async ({ page }) => {
   await goTo(page, 'Practice');
   await button(page, 'Take the pager').click();
   await expect(text(page, 'Page 1', true)).toBeVisible();
+});
+
+test('a fast double tap on Take the pager opens one on-call page and Back returns to where the player started', async ({ page }) => {
+  const pushed: string[] = [];
+  await page.exposeFunction('recordPush', (url: string) => void pushed.push(url));
+  await page.addInitScript(() => {
+    const orig = History.prototype.pushState;
+    History.prototype.pushState = function (state, title, url) {
+      if (url != null) (window as unknown as { recordPush: (u: string) => void }).recordPush(String(url));
+      return orig.call(this, state, title, url);
+    };
+  });
+  await seed(page, savedGame());
+  await openQueue(page);
+  const btn = button(page, 'Take the pager');
+  await btn.evaluate((el) => {
+    (el as HTMLElement).click();
+    (el as HTMLElement).click();
+  });
+  await expect(text(page, 'Page 1', true)).toBeVisible();
+  const order = await runOrder(page);
+  await expectReviewing(page, order[0]);
+  const opened = await page.evaluate(() =>
+    Object.keys(sessionStorage)
+      .filter((k) => k.startsWith('got-through-oncall:'))
+      .map((k) => [k, sessionStorage.getItem(k)])
+  );
+  expect(opened).toHaveLength(1);
+  expect(pushed.filter((u) => u.startsWith('/review/'))).toHaveLength(1);
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+  await expect(text(page, 'From the library')).toBeHidden();
+});
+
+test('a second tap that is handled late, long after the first, still opens one on-call page', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  // A busy phone handles the second tap late, while the first page is still opening.
+  await button(page, 'Take the pager').evaluate((el) => {
+    const { now } = Date;
+    (el as HTMLElement).click();
+    Date.now = () => now() + 60_000;
+    (el as HTMLElement).click();
+    Date.now = now;
+  });
+  await expect(text(page, 'Page 1', true)).toBeVisible();
+  const opened = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('got-through-oncall:')));
+  expect(opened).toHaveLength(1);
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+});
+
+test.describe('a tap right after coming back is not taken for a double tap', () => {
+  /** Stops the time of day, so that however slow this machine is, no time passes between the taps. */
+  const stopTime = (page: Page) => page.clock.setFixedTime(zonedTime(TODAY, '10:30:00', HOME_ZONE));
+
+  const runId = async (page: Page) => (await readSave(page)).state.onCall.run?.id;
+
+  /** A run with one page handled, and two more whose right answer is to approve. */
+  async function seedRun(page: Page): Promise<GameCase[]> {
+    const done = caseWith(['got-through']);
+    // A run skips the cases of today's shift.
+    const today = new Set(dailyCases(TODAY).map((c) => c.id));
+    const cleans = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID && c.kind === 'clean' && !today.has(c.id)).slice(0, 2);
+    await seed(
+      page,
+      savedGame({
+        reviews: [madeReview(done, 'got-through', { day: TODAY, mode: 'oncall', run: 'run-1' })],
+        onCall: { run: { id: 'run-1', startedAt: 1, order: [done, ...cleans].map((c) => c.id) }, best: null },
+      })
+    );
+    return cleans;
+  }
+
+  for (const tab of ['Queue', 'Practice'] as const) {
+    test(`Take the pager on ${tab}, Back, and Take the pager again`, async ({ page }) => {
+      await seed(page, savedGame());
+      await openQueue(page);
+      if (tab === 'Practice') await goTo(page, 'Practice');
+      await stopTime(page);
+      await button(page, 'Take the pager').click();
+      await expect(text(page, 'Page 1', true)).toBeVisible();
+      const first = await runId(page);
+      await page.goBack();
+      await expect(text(page, 'Page 1', true)).toBeHidden();
+
+      await button(page, 'Take the pager').click();
+      await expect(text(page, 'Page 1', true)).toBeVisible();
+      await expect.poll(() => runId(page)).not.toBe(first);
+    });
+  }
+
+  test('Continue the run, Back, and Start over', async ({ page }) => {
+    await seedRun(page);
+    await page.goto('/oncall');
+    await stopTime(page);
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 2', true)).toBeVisible();
+    await page.goBack();
+    await button(page, 'Start over').click();
+    await button(page, 'Start a new run').click();
+    await expect(text(page, 'Page 1', true)).toBeVisible();
+    await expect(budget(page, 3)).toBeVisible();
+    await expect.poll(() => runId(page)).not.toBe('run-1');
+  });
+
+  test('Continue the run, Approve, Take a break, and Continue the run', async ({ page }) => {
+    const [second, third] = await seedRun(page);
+    await page.goto('/oncall');
+    await stopTime(page);
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 2', true)).toBeVisible();
+    await play(page, answer(second, true));
+    await button(page, 'Take a break').click();
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 3', true)).toBeVisible();
+    await expectReviewing(page, third);
+  });
 });
 
 test('starting on call puts today’s unplayed shift cases last, and continuing an older run skips them', async ({ page }) => {
@@ -303,6 +480,53 @@ test.describe('reloading an open on-call page', () => {
     await button(page, 'Next page').click();
     await expect(text(page, 'Page 3', true)).toBeVisible();
     await expectReviewing(page, others[1]);
+  });
+
+  test('keeps a hint taken before midnight on on-call and practice pages after midnight', async ({ page }) => {
+    const todayIds = new Set(dailyCases(TODAY).map((c) => c.id));
+    const tomorrowIds = new Set(dailyCases(addDays(TODAY, 1)).map((c) => c.id));
+    const onCallCase = caseWith(['clean-approve'], (c) => !todayIds.has(c.id) && !tomorrowIds.has(c.id));
+    const practiceCase = CASES.find((c) => c.id !== TUTORIAL_CASE_ID && c !== onCallCase && !todayIds.has(c.id) && !tomorrowIds.has(c.id))!;
+
+    await seed(
+      page,
+      savedGame({
+        onCall: { run: { id: 'run-hint', startedAt: 1000, order: [onCallCase.id, practiceCase.id] }, best: null },
+      })
+    );
+
+    // Ask for the hint on an on-call page before midnight, then leave.
+    await page.goto(`/review/${onCallCase.id}?mode=oncall`);
+    await expectReviewing(page, onCallCase);
+    await button(page, 'Ask a teammate').click();
+    await expect(text(page, onCallCase.hint)).toBeVisible();
+
+    // Ask for the hint on a practice page before midnight, then leave.
+    await page.goto(`/review/${practiceCase.id}?mode=practice`);
+    await expectReviewing(page, practiceCase);
+    await button(page, 'Ask a teammate').click();
+    await expect(text(page, practiceCase.hint)).toBeVisible();
+
+    await page.goto('/oncall');
+    await expect(heading(page, 'On call', 1)).toBeVisible();
+
+    // Cross midnight and come back to both pages: both hints must still be applied.
+    await page.clock.fastForward('10:00');
+
+    await page.goto(`/review/${onCallCase.id}?mode=oncall`);
+    await expectReviewing(page, onCallCase);
+    await expect(text(page, onCallCase.hint)).toBeVisible();
+    await expect(button(page, 'Ask a teammate')).toBeHidden();
+    await decide(page, onCallCase, { type: 'approve' });
+    await expect(text(page, '+70 points', true)).toBeVisible();
+    await expect
+      .poll(async () => (await readSave(page)).state.reviews.find((r) => r.caseId === onCallCase.id)?.hintUsed)
+      .toBe(true);
+
+    await page.goto(`/review/${practiceCase.id}?mode=practice`);
+    await expectReviewing(page, practiceCase);
+    await expect(text(page, practiceCase.hint)).toBeVisible();
+    await expect(button(page, 'Ask a teammate')).toBeHidden();
   });
 });
 

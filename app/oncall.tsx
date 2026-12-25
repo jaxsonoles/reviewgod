@@ -4,7 +4,7 @@ import { plural } from '@/components/game/dates';
 import { firstReviewMap, reviewHref } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { ErrorBudget } from '@/components/oncall/error-budget';
-import { continueRun, startRun } from '@/components/oncall/start-run';
+import { continueRun, startRun, useReadyToOpen } from '@/components/oncall/start-run';
 import { PrRow } from '@/components/queue/pr-row';
 import { ShareButton } from '@/components/report/share-button';
 import { SectionTitle } from '@/components/shell/page';
@@ -26,7 +26,7 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
-import { ERROR_BUDGET, onCallShareText, onCallState, type OnCallState } from '@/lib/game/oncall';
+import { ERROR_BUDGET, onCallShareText, onCallState, runReviewsFor, type OnCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { ArrowRight, Hourglass, Inbox, Radio, Shuffle, Siren, Trophy } from 'lucide-react-native';
@@ -44,6 +44,7 @@ const RULES = [
 export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function OnCallScreen() {
+  useReadyToOpen();
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
@@ -57,10 +58,7 @@ export default function OnCallScreen() {
     if (state?.over) finishOnCall();
   }, [state?.over, finishOnCall]);
 
-  const runReviews = React.useMemo(
-    () => (run ? reviews.filter((r) => r.mode === 'oncall' && r.run === run.id) : []),
-    [run, reviews]
-  );
+  const runReviews = React.useMemo(() => (run ? runReviewsFor(run.id, reviews) : []), [run, reviews]);
 
   const firsts = React.useMemo(() => firstReviewMap(reviews), [reviews]);
   // A case removed by an update still counts for the run, but there is nothing left to show in a row.
