@@ -42,13 +42,32 @@ jobs:
       actions: read
       deployments: write
     steps:
+      # A CI run that is run again later, or that finishes after a newer one, must not put an older
+      # build back on the live site.
+      - name: Check this build is still the newest on master
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$REPO/git/ref/heads/master" --jq .object.sha)
+          if [ "$tip" = "$HEAD_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not deployed: master is at ${tip:0:7}, and this build is ${HEAD_SHA:0:7}."
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.newest.outputs.deploy == 'true'
         with:
           name: web-dist
           path: dist
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - uses: cloudflare/wrangler-action@v3
+        if: steps.newest.outputs.deploy == 'true'
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -103,13 +122,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PREVIEW_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url || steps.deploy.outputs.deployment-url }}
         run: |
           set -euo pipefail
-          number=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          # By head branch, not by commit: in a stack of pull requests every layer above contains this commit too.
+          number=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$OWNER:$HEAD_BRANCH" --jq '.[0].number // empty')
           if [ -z "$number" ]; then
-            echo "No open pull request for $HEAD_SHA, so there is nowhere to post $PREVIEW_URL"
+            echo "No open pull request for $HEAD_BRANCH, so there is nowhere to post $PREVIEW_URL"
             exit 0
           fi
           body="Preview of \`${HEAD_SHA:0:7}\`: $PREVIEW_URL"
