@@ -30,7 +30,7 @@ The game puts these things in the address of a page, and nothing else:
 | `&retry=1` on a review | the player asked to try the case again |
 | `/report?day=` | the day of the shift report |
 
-None of these is unique to a player, a visit or a run. Before [issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) was fixed, an on-call review also had `&run=` with the number of the run, which is the time it started. Such an address can still be in a history or a bookmark. The host gets the number once more each time a bookmark like that is opened. The game then takes it out of the address, so a reload no longer sends it.
+None of these is unique to a player, a visit or a run. Before [issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) was fixed, an on-call review also had `&run=` with the number of the run, which is the time it started. Such an address can still be in a history or a bookmark. Each time one like that is opened, the whole page load sends the number to the host: once in the address of the page, and once more with every file the page then asks the host for, because each of those requests names the page that needs the file. Without the offline copy that is 11 requests at the time of writing: the page, two scripts, a style sheet and seven fonts. With the offline copy in use it is only the page itself. The game then takes the number out of the address, so a reload sends it no more.
 
 Addresses also stay in the browser's history. Anyone who gets a copied address can read what it holds.
 
@@ -122,7 +122,7 @@ It cannot find:
 - requests made by the service worker and the other scripts in `tools/`
 - a new form field, a new value stored on the device, or something new in a page address, a report or a shared text
 
-`e2e/oncall-address.e2e.ts` plays an on-call run against a server that writes down every request, the service worker's included. It fails if an address holds anything but the game's own paths and the values in the table of addresses. It does not visit every screen.
+`e2e/oncall-address.e2e.ts` plays an on-call run against a server that writes down every request, the service worker's included. It also reads the links on the screens of the run and the addresses the game gives the browser. It fails if one of them holds anything but the game's own paths and the values in the table of addresses, or if a screen is handed the number of the run. It does not visit every screen.
 
 So the pull request template also asks whether a change adds a network request or stores anything new, and reviewers check the second list by hand.
 
