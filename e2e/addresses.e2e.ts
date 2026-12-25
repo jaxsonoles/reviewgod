@@ -88,14 +88,18 @@ for (const [what, query] of [
   });
 }
 
-// Product bug: a first attempt opened with ?retry=1 is called "Retry, no points" and then earns them.
-test.fixme('a retry link for a case never reviewed does not promise no points and then give them', async ({ page }) => {
+test('a retry link for a case never reviewed does not promise no points and then give them', async ({ page }) => {
   await seed(page, savedGame());
   await page.goto(`/review/${clean.id}?retry=1`);
   await expectReviewing(page, clean);
   await expect(text(page, 'Retry, no points')).toBeHidden();
   await button(page, 'Approve').click();
   await expect(text(page, /^\+\d+ points$/)).toBeVisible();
+  // From now on the same address is a retry, and is called one.
+  await expect.poll(async () => (await readSave(page)).state.reviews.length).toBe(1);
+  await page.reload();
+  await expectReviewing(page, clean);
+  await expect(text(page, 'Retry, no points')).toBeVisible();
 });
 
 test('a report for a day without a shift says so, and a broken date means today', async ({ page }) => {
