@@ -86,7 +86,8 @@ export interface GameCase {
         quote: string;
         files: DiffFile[];
       }
-    | { type: 'held'; checked: string; headSha: string; yearsLive: number };
+    /** every added line was still on the default branch at `headSha`, on the day `checked` */
+    | { type: 'held'; checked: string; headSha: string };
   happened: string;
   why: string;
   lesson: string;

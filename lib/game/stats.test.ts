@@ -31,7 +31,7 @@ function makeCase(id: string, kind: 'bug' | 'clean', category: Category | null =
     answer: kind === 'clean' ? [] : [{ path: 'a.py', side: 'new', line: 1 }],
     near: [],
     diagnosis: null,
-    outcome: { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 },
+    outcome: { type: 'held', checked: '2026-01-01', headSha: 'b' },
     happened: 'h',
     why: 'w',
     lesson: 'l',

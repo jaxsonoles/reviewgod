@@ -24,7 +24,7 @@ function makeCase(id: string, difficulty: Difficulty): GameCase {
     answer: [{ path: 'a.py', side: 'new', line: 1 }],
     near: [],
     diagnosis: { question: 'q', options: ['a', 'b', 'c'], correct: 0 },
-    outcome: { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 },
+    outcome: { type: 'held', checked: '2026-01-01', headSha: 'b' },
     happened: 'h',
     why: 'w',
     lesson: 'l',

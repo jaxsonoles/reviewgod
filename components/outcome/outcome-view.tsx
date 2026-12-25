@@ -1,5 +1,6 @@
 import { DiffView } from '@/components/diff/diff-view';
 import type { LineNote } from '@/components/diff/line-note';
+import { formatDay } from '@/components/game/dates';
 import type { Moments } from '@/components/game/moments';
 import type { ReviewMode } from '@/components/game/progress';
 import { VERDICT } from '@/components/game/verdict-meta';
@@ -104,7 +105,13 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
         ) : null}
         <View className="flex-row flex-wrap gap-2">
           <Badge variant="outline">
-            <Text>{item.kind === 'bug' ? (out.type === 'revert' ? 'Reverted' : 'Hotfixed') : 'Still running'}</Text>
+            <Text>
+              {out.type === 'held'
+                ? `Not reverted as of ${formatDay(out.checked, { year: true })}`
+                : out.type === 'revert'
+                  ? 'Reverted'
+                  : 'Hotfixed'}
+            </Text>
           </Badge>
           {item.category ? (
             <Badge variant="muted">

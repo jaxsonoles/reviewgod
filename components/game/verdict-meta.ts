@@ -54,8 +54,8 @@ export const VERDICT: Record<Verdict, VerdictMeta> = {
   'clean-approve': {
     tone: 'good',
     icon: CircleCheck,
-    label: 'Shipped clean',
-    title: 'Shipped clean',
+    label: 'Approved clean',
+    title: 'Approved clean',
     line: 'Nothing was wrong with this one, and you let it go. That is half of the job.',
   },
   'false-alarm': {

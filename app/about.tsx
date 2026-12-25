@@ -20,7 +20,7 @@ export default function AboutScreen() {
           {`Every pull request here is a real commit from an open-source Python project. There are ${CASES.length} cases from ${repos} projects right now, and more arrive with updates.`}
         </Prose>
         <Prose>
-          Bug cases are changes that were later reverted or fixed because they broke something, and the fix says what went wrong. Clean cases are changes that are still on the project's default branch, checked against the repository.
+          Bug cases are changes that were later reverted or fixed because they broke something, and the fix says what went wrong. Clean cases are changes that were still on the project's main branch when we last checked the repository. Each one shows that date.
         </Prose>
       </Section>
       <Section title="Checked by hand, then by a script">

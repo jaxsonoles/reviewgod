@@ -28,7 +28,7 @@ function makeCase(overrides: Partial<GameCase> & { id: string }): GameCase {
     diagnosis: kind === 'clean' ? null : { question: 'q', options: ['a', 'b', 'c'], correct: 0 },
     outcome:
       kind === 'clean'
-        ? { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 }
+        ? { type: 'held', checked: '2026-01-01', headSha: 'b' }
         : {
             type: 'hotfix',
             fix: { sha: 'f', url: 'https://example.com/fix', date: '2024-02-01', subject: 'fix' },
