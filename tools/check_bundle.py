@@ -398,6 +398,8 @@ def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset(
                 else:
                     wrong.append(f"{part} is not what {repo} has{' or ever had' if old else f' or had in the last {MOST_DAYS} days'}: "
                                  f"{short(have[part], now[part])}, but should be {short(now[part], have[part])}")
+        except build_cases.Bad as err:
+            wrong.append(str(err))
         except gh.NotFound as err:
             wrong.append(f"GitHub does not have {err}")
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as err:

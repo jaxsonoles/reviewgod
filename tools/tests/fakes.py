@@ -36,7 +36,7 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self.responses: dict[str, object] = {}
-        self.files: dict[tuple[str, str], str] = {}
+        self.files: dict[tuple[str, str], str | bytes] = {}
         self.asked: list[str] = []
 
     def add_commit(self, c: dict, repo: str = REPO) -> None:
@@ -62,7 +62,8 @@ class FakeGitHub:
             sha = self.responses[f"repos/{repo}/commits/HEAD"]["sha"]
         if (sha, path) not in self.files:
             raise gh.NotFound(path)
-        return self.files[(sha, path)]
+        found = self.files[(sha, path)]
+        return found.decode("utf-8") if isinstance(found, bytes) else found  # as gh.raw does
 
 
 def github() -> FakeGitHub:

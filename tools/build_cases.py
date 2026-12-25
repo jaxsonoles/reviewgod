@@ -468,10 +468,20 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
-def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
-    """The file with plain line endings, or None if there was none. One that is there but blocked is an error."""
+def licence_text(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
+    """A licence or notice file with plain line endings. The game shows it word for word, so its encoding is not guessed."""
     try:
         return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
+    except UnicodeDecodeError as err:
+        raise Bad(f"{path} of {repo} is not UTF-8 text (byte 0x{err.object[err.start]:02x} at position {err.start}), and the tools do not "
+                  "guess how to read it. Add no case of this project, and ask in an issue. Cases of the projects that have a licence "
+                  "in the bundle can still be built again with --only") from err
+
+
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """The same, or None if there was no such file. One that is there but blocked is an error."""
+    try:
+        return licence_text(repo, sha, path, use_cache)
     except gh.NotFound as err:
         if getattr(err.__cause__, "code", 404) != 404:
             raise
@@ -492,7 +502,7 @@ def licences(repos: list[str]) -> dict:
         out[repo] = {
             "spdx": REPOS[repo],
             "url": res["html_url"],
-            "text": gh.raw(repo, sha, res["path"]).replace("\r\n", "\n"),
+            "text": licence_text(repo, sha, res["path"]),
             "notice": notice_at(repo, sha),
         }
     return out
@@ -598,7 +608,11 @@ def replace_only(good: list[dict]) -> int:
     problems += check_bundle.offline(bundle, check_bundle.read_annotations(ANNOTATIONS))[0]
     if not problems:
         repos = {c["repo"] for c in cases}
-        added = licences(sorted(repos - set(texts)))
+        try:
+            added = licences(sorted(repos - set(texts)))
+        except Bad as err:
+            print(f"NOT WRITTEN: {err}")
+            return 1
         kept = {r: t for r, t in texts.items() if r in repos}
         new_texts = dict(sorted({**kept, **added}.items()))
         problems = check_bundle.licence_problems(new_texts, bundle)
@@ -706,7 +720,11 @@ def main() -> int:
                 return 1
             bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
             # Everything is fetched before anything is written, so new cases never ship with old licences.
-            texts = licences([c["repo"] for c in good])
+            try:
+                texts = licences([c["repo"] for c in good])
+            except Bad as err:
+                print(f"NOT WRITTEN: {err}")
+                return 1
             path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
             (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
             print("wrote content/cases.json and content/licenses.json")

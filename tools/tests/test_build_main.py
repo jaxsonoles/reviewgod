@@ -337,6 +337,28 @@ class MainTests(unittest.TestCase):
         self.only("flask-case")
         self.assertEqual(self.licences.read_bytes(), self.texts)
 
+    def test_a_licence_or_notice_that_is_not_utf_8_is_refused_by_name_and_the_check_says_the_same(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the full build works too
+        files, before = dict(self.hub.files), self.both()
+        for name in ("LICENSE.txt", "NOTICE.md"):
+            self.hub.files = {**files, (fakes.HEAD, name): "Copyright Jos\u00e9".encode("latin-1")}
+            for repo, args in ((fakes.REPO, []), (flask, ["--only", "flask-case"])):
+                with self.subTest(name=name, args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual((code, self.both()), (1, before))
+                    (said,) = re.findall(r"^NOT WRITTEN: (.*)$", out, re.M)
+                    self.assertIn(f"{name} of {repo} is not UTF-8 text (byte 0xe9 at position 13)", said)
+                    self.assertIn("ask in an issue", said)
+                    licence = {repo: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{repo}/blob/main/LICENSE.txt"}}
+                    for known in (set(), {repo}):
+                        self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), known), [f"{repo}: {said}"])
+
     def check_against(self, base):
         """check_bundle.py --base, where the base has these two files. GitHub answers as before."""
         cases, licences = (json.loads(b.decode("utf-8")) for b in base)
