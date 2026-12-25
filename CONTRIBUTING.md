@@ -131,7 +131,7 @@ It names every value that differs and says what to do. On your pull request, Git
 
 5. Run `bun run test`. It needs the app set up, see [Change the app](#change-the-app).
 
-If the builder rejects a case that you did not touch, it writes nothing. Open the pull request with your annotation alone and say so. The checks fail until a maintainer has rebuilt the bundle on your branch, and that is not your fault. If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and run the builder again.
+If the builder or a check rejects a case that you did not touch, that is not your fault: its project may have changed the code since. The builder then writes nothing. Open the pull request with your annotation alone, say which case it was and ask a maintainer to take over. The checks fail until they have rebuilt the bundle. If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and run the builder again.
 
 Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day.
 
@@ -169,6 +169,10 @@ python tools/build_cases.py --blind content/annotations/ID.json
 5. Afterwards, clean up. For a new case, delete the file with `git clean -f content/annotations/ID.json`. For a correction, put the old one back with `git restore content/annotations/ID.json`. Then go back to your own branch with `git switch -`, or `git switch NAME` if you have moved since.
 
 The same steps work for the next pull request.
+
+### For maintainers
+
+GitHub Actions runs the workflow, the tools and the tests as they are in the pull request. If a pull request also changes `.github/workflows/`, `tools/` or a test, green checks prove nothing about its cases, because they are its own version of the checks. Read those changes first. Then rebuild the bundle on your own computer before you merge, with the tools from `master` unless you have read and want the new ones.
 
 ## Change the app
 
