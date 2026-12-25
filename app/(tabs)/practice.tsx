@@ -156,9 +156,7 @@ export default function PracticeScreen() {
                         <Text className="text-muted-foreground text-xs">{CATEGORY_LABELS[c.category]}</Text>
                       ) : undefined
                     }
-                    onPress={() =>
-                      router.push(inShift ? reviewHref(c.id, 'shift', { pos }) : reviewHref(c.id, 'practice'))
-                    }
+                    href={inShift ? reviewHref(c.id, 'shift', { pos }) : reviewHref(c.id, 'practice')}
                   />
                 );
               })}

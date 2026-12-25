@@ -75,7 +75,7 @@ export default function PostmortemsScreen() {
                         {formatDay(r.day)}
                       </Text>
                     }
-                    onPress={() => router.push(reviewHref(c.id, 'practice'))}
+                    href={reviewHref(c.id, 'practice')}
                   />
                 ))}
               </View>
