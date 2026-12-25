@@ -18,6 +18,7 @@ import check_bundle
 import gh
 
 TODAY = dt.date(2026, 12, 20)
+_REAL_API = gh.api
 LINKS = [{"label": "Issue #5", "url": "https://github.com/pallets/click/issues/5"}]
 
 
@@ -37,7 +38,8 @@ class Hub(fakes.FakeGitHub):
 
     def happened(self, sha, date, *parents):
         self.history.insert(0, {"sha": sha, "commit": {"committer": {"date": date}}, "parents": [{"sha": p} for p in parents]})
-        self.responses[f"repos/{fakes.REPO}/commits/HEAD"] = {"sha": sha}
+        self.responses[f"repos/{fakes.REPO}/commits/HEAD"] = self.history[0]
+        self.responses[f"repos/{fakes.REPO}/commits/{sha}"] = self.responses.get(f"repos/{fakes.REPO}/commits/{sha}", {}) | self.history[0]
 
     def api(self, path, use_cache=True, **params):
         if path != f"repos/{fakes.REPO}/commits":
@@ -65,6 +67,7 @@ class BundleCase(unittest.TestCase):
             (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
             (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
+            (check_bundle, "dt", fakes.frozen("2026-12-20T09:00:00")),
         ):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -150,6 +153,68 @@ class HandEditTests(BundleCase):
                 self.assertRegex(" ".join(self.problems()), rf"^{where}: (outcome\.)?message should not be there$")
             del at["message"]
 
+    def objects(self, value, where=""):
+        """Every object inside a value, and where it is."""
+        if isinstance(value, dict):
+            yield where, value
+            for k, v in list(value.items()):
+                yield from self.objects(v, f"{where}.{k}" if where else k)
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                yield from self.objects(v, f"{where}[{i}]")
+
+    def retire_one(self):
+        self.bundle["retired"] = [{"id": "old", "repo": fakes.REPO, "kind": "clean", "category": None, "difficulty": 1, "daysLive": None}]
+
+    def test_the_keys_of_every_object_inside_a_case_are_checked_without_the_network(self):
+        self.retire_one()
+        places = set()
+        for case, prefix in ((self.bug, "click-total-none: "), (self.clean, "click-total-simplify: "),
+                             (self.bundle["retired"], "the bundle: ")):
+            for where, at in list(self.objects(case, "retired" if case is self.bundle["retired"] else "")):
+                places.add("".join(c for c in where if not c.isdigit()))
+                name = f"{prefix}{where}{'.' if where else ''}"
+                with self.subTest(where=name):
+                    at["extra"] = "x"
+                    self.assertIn(f"{name}extra should not be there", self.problems())
+                    del at["extra"]
+                    for key in list(at):
+                        if where or key not in ("id", "kind"):
+                            old = at.pop(key)
+                            self.assertIn(f"{name}{key} is missing", self.problems())
+                            at[key] = old
+        self.assertEqual(places, {
+            "", "pr", "original", "files[]", "files[].hunks[]", "files[].hunks[].lines[]", "answer[]", "near[]", "diagnosis",
+            "links[]", "outcome", "outcome.fix", "outcome.files[]", "outcome.files[].hunks[]", "outcome.files[].hunks[].lines[]",
+            "retired[]"})
+        self.assertEqual(self.problems(), [])
+
+    def test_an_object_or_a_list_in_the_place_of_something_else_is_found_without_the_network(self):
+        self.retire_one()
+        for at, key, value, where in (
+            (self.bug, "title", {"a": 1}, "click-total-none: title"), (self.bug, "hiddenFiles", [1], "click-total-none: hiddenFiles"),
+            (self.bug, "original", None, "click-total-none: original"), (self.bug, "files", {}, "click-total-none: files"),
+            (self.bug["files"][0], "hunks", [None], "click-total-none: files[0].hunks[0]"),
+            (self.bug["files"][0]["hunks"][0]["lines"][0], "s", {"a": 1}, "click-total-none: files[0].hunks[0].lines[0].s"),
+            (self.clean, "outcome", "held", "click-total-simplify: outcome"), (self.bundle, "retired", [7], "the bundle: retired[0]"),
+            (self.bundle, "cases", None, "the bundle: cases"), (self.bundle, "cases", [None], "the bundle: cases[0]"),
+        ):
+            with self.subTest(where=where), mock.patch.dict(at, {key: value}):
+                self.assertTrue(any(p.startswith(f"{where} should ") for p in self.problems()), self.problems())
+
+    def test_an_unknown_key_that_is_in_the_annotation_too_is_found(self):
+        for a, case in ((self.annotations["click-total-none"], self.bug), (self.annotations["click-total-simplify"], self.clean)):
+            for part in ("diagnosis", "links"):
+                if not a.get(part):
+                    continue
+                for x in (a, case):
+                    (x[part][0] if part == "links" else x[part])["extra"] = "x"
+                with self.subTest(id=case["id"], part=part):
+                    where = "links[0]" if part == "links" else part
+                    self.assertIn(f"{case['id']}: {where}.extra should not be there", self.problems())
+                for x in (a, case):
+                    del (x[part][0] if part == "links" else x[part])["extra"]
+
     def test_a_missing_key_is_found_without_the_network(self):
         for key in ("builtAt", "cases", "retired"):
             bundle = {k: v for k, v in self.bundle.items() if k != key}
@@ -170,11 +235,9 @@ class HandEditTests(BundleCase):
         self.assertEqual(self.problems(), ["click-total-none: difficulty is true, but should be 1"])
 
     def test_a_case_with_a_part_missing_is_a_problem_and_not_a_crash(self):
-        for part in ("files", "original", "pr"):
-            case = {**copy.deepcopy(self.bug), part: [1]}
-            with self.subTest(part=part):
-                problems, _ = check_bundle.offline({**self.bundle, "cases": [case, self.clean]}, self.annotations)
-                self.assertRegex(problems[0], "^click-total-none: the case or its annotation is not complete")
+        for field in ("quote", "original", "kind"):
+            with self.subTest(field=field), mock.patch.dict(self.annotations["click-total-none"], {field: None}):
+                self.assertRegex(self.problems()[0], "^click-total-none: the case or its annotation is not complete")
 
     def test_cases_in_another_order_or_there_twice_are_found(self):
         for cases in ([self.clean, self.bug], [self.bug, self.bug, self.clean]):
@@ -205,6 +268,13 @@ class ForgottenRebuildTests(BundleCase):
         self.annotations["click-total-none"].update(
             original=fakes.ORIGINAL[:9].upper(), fix=fakes.FIX[:7], quote=" Callers do pass None\n  when the option is unset. ")
         self.assertEqual(self.problems(), [])
+
+    def test_too_little_of_a_hash_does_not_name_a_commit(self):
+        for field in ("original", "fix"):
+            for size in (0, 1, 6):
+                short = self.annotations["click-total-none"][field][:size]
+                with self.subTest(field=field, size=size), mock.patch.dict(self.annotations["click-total-none"], {field: short}):
+                    self.assertIn("sha is ", self.problems()[0])
 
     def test_a_new_annotation_is_not_a_problem_but_is_named(self):
         for a in ({**fakes.bug(), "id": "a-new-case"}, None):
@@ -259,7 +329,7 @@ class BaseTests(BundleCase):
         self.assertEqual(self.against_base()[0], ["retired[0].daysLive is 999, but should be 12"])
 
     def test_a_case_is_not_retired_and_active_at_once(self):
-        self.bundle["retired"] = [{"id": "click-total-none"}]
+        self.bundle["retired"] = build_cases.retired(self.bundle, [])[:1]
         self.assertEqual(self.problems(), ["click-total-none: is both a case and a retired case"])
 
 
@@ -269,7 +339,8 @@ class UpstreamTests(BundleCase):
         self.hub.happened(later, "2027-07-01T00:00:00Z", fakes.HEAD)
         self.hub.files[(later, fakes.PATH)] = "nothing is left of it\n"
         with mock.patch.object(build_cases, "dt", fakes.frozen("2027-08-01T00:00:00")):
-            self.assertEqual(self.online(), [])
+            known = {self.clean["id"]}
+            self.assertEqual(check_bundle.online(self.bundle["cases"], self.annotations, dt.date(2027, 8, 1), known), [])
             # The builder itself does turn the case down from then on.
             with self.assertRaisesRegex(build_cases.Bad, "no longer on the main branch"):
                 build_cases.build(self.annotations["click-total-simplify"])
@@ -294,7 +365,7 @@ class UpstreamTests(BundleCase):
         self.hub.history.clear()
         self.hub.happened(fakes.HEAD, "2026-03-01T12:00:00Z", fakes.FIX)
         self.assertEqual(self.check_head(fakes.HEAD), [])
-        self.hub.happened("11" * 20, "2026-12-21T00:00:00Z", fakes.HEAD)
+        self.hub.happened("11" * 20, "2026-12-20T08:00:00Z", fakes.HEAD)
         self.assertEqual(self.check_head(fakes.HEAD), [])
 
     def test_the_commit_may_be_replaced_on_the_day_before_the_check_but_not_earlier(self):
@@ -309,7 +380,7 @@ class UpstreamTests(BundleCase):
         self.hub.history.clear()
         self.hub.happened(fakes.HEAD, "2026-12-01T12:00:00Z", fakes.FIX)
         self.hub.happened("22" * 20, "2026-12-10T12:00:00Z", fakes.HEAD)
-        self.hub.happened("33" * 20, "2026-12-22T12:00:00Z", fakes.HEAD, "22" * 20)
+        self.hub.happened("33" * 20, "2026-12-20T08:00:00Z", fakes.HEAD, "22" * 20)
         self.assertEqual(self.check_head(fakes.HEAD), [])
         # The commit of the branch was never the newest of the main branch.
         self.assertIn("was not the newest commit", self.check_head("22" * 20)[0])
@@ -317,7 +388,7 @@ class UpstreamTests(BundleCase):
     def test_the_main_branch_is_followed_over_more_than_one_page(self):
         self.hub.happened("1" * 40, "2026-12-19T12:00:00Z", fakes.HEAD)
         for i in range(250):
-            self.hub.happened(f"{i:040}", f"2027-01-01T{i // 60:02}:{i % 60:02}:00Z", self.hub.history[0]["sha"])
+            self.hub.happened(f"{i:040}", f"2026-12-20T{i // 60:02}:{i % 60:02}:00Z", self.hub.history[0]["sha"])
         self.assertEqual(self.check_head(fakes.HEAD), [])
         self.assertEqual(self.hub.asked.count(f"repos/{fakes.REPO}/commits"), 3)
         self.assertIn("was not the newest commit", self.check_head(fakes.FIX)[0])
@@ -327,6 +398,54 @@ class UpstreamTests(BundleCase):
         self.hub.happened(fakes.HEAD, "2026-12-20T00:00:00Z")
         self.assertEqual(self.check_head(fakes.HEAD), [])
         self.assertIn("was not the newest commit", self.check_head(fakes.FIX)[0])
+
+    # The history of a project can be thousands of pages, and all runs share the requests of one hour.
+
+    def lookups(self):
+        return [a for a in self.hub.asked if a.startswith(f"repos/{fakes.REPO}/commits") and a.endswith(("/commits", "/HEAD"))]
+
+    def test_a_case_checked_too_long_ago_is_not_looked_up_at_all(self):
+        for day, ok in (("1970-01-01", False), ("2026-12-05", False), ("2026-12-06", True)):
+            self.clean["outcome"]["checked"] = day
+            self.hub.asked.clear()
+            with self.subTest(day=day):
+                problems = self.check_head(fakes.HEAD if ok else "9a" * 20)
+                self.assertEqual("more than 14 days ago" in " ".join(problems), not ok)
+                self.assertEqual(self.lookups() == [], not ok)
+                if not ok:
+                    self.assertIn("python tools/build_cases.py", problems[0])
+
+    def test_the_search_stops_at_a_number_of_pages(self):
+        for i in range(2500):
+            self.hub.history.insert(0, {"sha": f"{i:040}", "commit": {"committer": {"date": "2026-12-19T12:00:00Z"}},
+                                        "parents": [{"sha": self.hub.history[0]["sha"]}]})
+        self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = self.hub.history[0]
+        (problem,) = self.check_head("9a" * 20)
+        self.assertIn("more than 2000 commits", problem)
+        self.assertEqual(self.hub.asked.count(f"repos/{fakes.REPO}/commits"), 20)
+
+    def test_a_commit_made_after_the_day_of_the_check_is_refused(self):
+        for date, ok in (("2026-12-11T23:59:59Z", True), ("2026-12-12T00:00:00Z", False)):
+            for replaced in (False, True):  # the newest commit there is, or one found on the way back
+                self.clean["outcome"]["checked"] = "2026-12-10"
+                self.hub.history.clear()
+                self.hub.happened(fakes.HEAD, date, fakes.FIX)
+                if replaced:
+                    self.hub.happened("11" * 20, "2026-12-15T00:00:00Z", fakes.HEAD)
+                with self.subTest(date=date, replaced=replaced):
+                    problems = self.check_head(fakes.HEAD)
+                    self.assertEqual(not problems, ok)
+                    if not ok:
+                        self.assertIn(f"was made on {date}, after the day in outcome.checked (2026-12-10)", problems[0])
+
+    def test_the_newest_commit_there_is_costs_one_request(self):
+        for date in ("2026-12-20T08:00:00Z", "2026-03-01T12:00:00Z"):
+            self.hub.history.clear()
+            self.hub.happened(fakes.HEAD, date, fakes.FIX)
+            self.hub.asked.clear()
+            with self.subTest(date=date):
+                self.assertEqual(self.check_head(fakes.HEAD), [])
+                self.assertEqual(self.lookups(), [f"repos/{fakes.REPO}/commits/HEAD"])
 
     def test_a_case_that_did_not_change_is_not_looked_up_on_the_main_branch_again(self):
         self.assertEqual(check_bundle.online([self.clean], self.annotations, TODAY, {self.clean["id"]}), [])
@@ -390,6 +509,53 @@ class MainTests(BundleCase):
             with self.subTest(old=old):
                 self.assertEqual(self.run_main("--all", "--base", "x")[0], 0)
                 self.assertEqual(f"repos/{fakes.REPO}/commits/HEAD" in self.hub.asked, asked)
+
+    def test_cases_that_did_not_change_for_a_year_still_pass(self):
+        with mock.patch.object(check_bundle, "dt", fakes.frozen("2027-12-20T09:00:00")):
+            for args in (["--base", "x"], ["--all", "--base", "x"], ["--all"]):
+                self.hub.asked.clear()
+                with self.subTest(args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 0, out)
+                    self.assertNotIn(f"repos/{fakes.REPO}/commits/HEAD", self.hub.asked)
+                    self.assertEqual("headSha not looked up, because they were checked more than 14 days ago: click-total-simplify" in out,
+                                     args == ["--all"])
+            self.base["cases"][1]["outcome"]["checked"] = "2026-12-19"
+            code, out = self.run_main("--base", "x")
+            self.assertEqual(code, 1)
+            self.assertIn("more than 14 days ago", out)
+
+    def test_one_run_makes_no_more_than_a_fixed_number_of_requests(self):
+        requests = []
+
+        def urlopen(req, timeout=None):
+            requests.append(req.full_url)
+            return io.BytesIO(b'{"parents": [{"sha": "%s"}], "files": [], "sha": "x", "commit": {"message": "m"}}' % (b"a" * 40))
+
+        for i in range(300):  # each of them asks for two commits of its own
+            a = {**fakes.bug(links=LINKS, since=3), "id": f"case-{i:03}", "original": f"{i:040x}", "fix": f"{i + 1000:040x}"}
+            case = copy.deepcopy(self.bug)
+            case["id"] = a["id"]
+            for c, sha in ((case["original"], a["original"]), (case["outcome"]["fix"], a["fix"])):
+                c.update(sha=sha, url=f"https://github.com/{fakes.REPO}/commit/{sha}")
+            self.annotations[a["id"]] = a
+            self.bundle["cases"].append(case)
+        self.bundle["cases"].sort(key=lambda c: c["id"])
+        for show in self.annotations.values():
+            show.setdefault("near", [])
+        with mock.patch.object(gh, "api", _REAL_API), mock.patch.object(gh, "CACHE", self.root / "cache"), \
+                mock.patch.object(gh, "_token", "t"), mock.patch.object(gh, "_requests", 0), \
+                mock.patch.object(check_bundle, "MOST_REQUESTS", 50), mock.patch("urllib.request.urlopen", urlopen):
+            code, out = self.run_main("--all")
+        self.assertEqual(code, 2)
+        self.assertEqual(len(requests), 50)
+        self.assertIn("50 requests", out)
+        self.assertIn("could not be checked", out)
+        self.assertNotIn("run this again later", out)
+
+    def test_the_most_requests_leave_room_for_a_full_check_and_for_a_second_run(self):
+        self.assertGreater(check_bundle.MOST_REQUESTS, 301 * 1.3)
+        self.assertLess(check_bundle.MOST_REQUESTS * 2, 1000)
 
     def test_a_problem_fails_and_says_what_to_do_without_asking_github(self):
         self.bug["why"] = "Edited by hand."

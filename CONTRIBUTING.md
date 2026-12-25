@@ -120,7 +120,7 @@ Here you do have to rebuild the bundle. The game shows the text in `content/case
 python tools/build_cases.py
 ```
 
-3. Commit your annotation together with `content/cases.json`, and `content/licenses.json` if it changed. The builder also updates the day on which it checked the clean cases. That is fine.
+3. Commit your annotation together with `content/cases.json`, and `content/licenses.json` if it changed. The builder also updates the day on which it checked the clean cases. That is fine. If your pull request is still open 14 days after that day and you push to it again, the checks ask you to rebuild once more.
 4. Check that the two agree. This needs no token and no network:
 
 ```sh
