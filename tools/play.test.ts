@@ -26,7 +26,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'got-through-play-'));
   dist = join(root, 'dist');
   for (const f of ['secret.txt', 'secret.html', 'index.html', 'dist.html', 'dist-old/secret.txt']) write(f, 'SECRET');
-  for (const f of ['index.html', 'practice.html', '+not-found.html', 'review/some-case.html', 'guide/index.html', 'sw.js',
+  for (const f of ['index.html', 'practice.html', '404.html', '+not-found.html', '_headers', 'review/some-case.html', 'guide/index.html', 'sw.js',
     'manifest.json', 'favicon.ico', 'icon-192.png', 'logo.svg', 'data.bin', 'with space.txt', 'both.html', 'both/index.html',
     ENTRY, '_expo/static/css/global-abc.css', 'assets/font.ttf', 'assets/font.woff2']) write(`dist/${f}`);
 });
@@ -76,8 +76,8 @@ describe('finding the file for a path', () => {
     expect(found('/both')).toBe('both.html');
   });
 
-  it('finds nothing for a missing page or a folder without an index page', () => {
-    for (const path of ['/nope', '/review', '/review/', '/review/other', '/assets']) expect(found(path)).toBeNull();
+  it('finds nothing for a missing page, _headers, or a folder without an index page', () => {
+    for (const path of ['/nope', '/_headers', '/_HEADERS', '/review', '/review/', '/review/other', '/assets']) expect(found(path)).toBeNull();
   });
 
   it('never leaves the export, however the way out is written', () => {
@@ -151,11 +151,11 @@ describe('answering a request', () => {
 
   it('answers a missing page with the 404 page, which is never kept', async () => {
     const port = await start();
-    for (const path of ['/nope', '/_expo/static/js/web/entry-old.js', '/assets/gone.png']) {
+    for (const path of ['/nope', '/_headers', '/_expo/static/js/web/entry-old.js', '/assets/gone.png']) {
       const res = await fetch(`http://127.0.0.1:${port}${path}`);
       expect({ path, status: res.status, cache: res.headers.get('cache-control') }).toEqual({ path, status: 404, cache: 'no-cache' });
       expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
-      expect(await res.text()).toBe('dist/+not-found.html');
+      expect(await res.text()).toBe('dist/404.html');
     }
   });
 

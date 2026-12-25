@@ -31,6 +31,8 @@ function isFile(path) {
 export function resolveFile(dist, pathname) {
   const base = normalize(join(dist, pathname));
   if (base !== dist && !base.startsWith(dist + sep)) return null;
+  // Cloudflare Pages never serves its own _headers file.
+  if (base.slice(dist.length + 1).toLowerCase() === '_headers') return null;
   // The root itself has no '.html' twin: `dist` + '.html' is a file beside the export.
   const candidates = base === dist ? [join(base, 'index.html')] : [base, base + '.html', join(base, 'index.html')];
   return candidates.find(isFile) ?? null;
@@ -52,7 +54,7 @@ export function createHandler(distDir, { open = createReadStream } = {}) {
       return;
     }
     const hit = resolveFile(dist, pathname);
-    const file = hit ?? join(dist, '+not-found.html');
+    const file = hit ?? join(dist, '404.html');
     const hashed = pathname.startsWith('/_expo/') || pathname.startsWith('/assets/');
     const stream = open(file);
     // Answer only once the file is open: it can vanish at any moment while dist/ is being rebuilt.
