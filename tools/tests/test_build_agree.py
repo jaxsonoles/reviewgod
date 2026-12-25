@@ -45,6 +45,7 @@ def different_branches(hub):
 # One way to break each rule in examine(), alone. The third part is for a field that is not filled in: draft() says so,
 # where build() fails on it in some other way.
 BROKEN = {
+    "an unknown top-level key": (bug(nears=[]),),
     "repo not listed": (bug(repo="someone/private"),),
     "no repo": (without("repo"),),
     "kind": (bug(kind="maybe"),),
@@ -98,11 +99,13 @@ BROKEN = {
     "an answer that is not in the diff": (bug(answer=[{**LINE, "line": 99}]),),
     "an answer without a path": (bug(answer=[{k: v for k, v in LINE.items() if k != "path"}]),),
     "an answer on line true": (bug(answer=[{**LINE, "line": True}]),),
+    "an unknown key in answer": (bug(answer=[{**LINE, "sides": "old"}]),),
     "the same answer line twice": (bug(answer=[LINE, LINE]),),
     "near is null": (bug(near=None),),
     "near is an object": (bug(near={}),),
     "nine near lines": (bug(near=bug()["near"] * 9),),
     "a near line with other code": (bug(near=[{**bug()["near"][0], "code": "x"}]),),
+    "an unknown key in near": (bug(near=[{**bug()["near"][0], "sides": "new"}]),),
     "the same near line twice": (bug(near=bug()["near"] * 2),),
     "a near line that is an answer too": (bug(near=[LINE]),),
     "no diagnosis": (without("diagnosis"),),

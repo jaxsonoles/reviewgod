@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import difflib
 import json
 import os
 import re
@@ -48,6 +49,14 @@ ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still 
 NOT_THIS_PROJECT = ("Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the bundle "
                     "can still be built again with --only")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
+ANNOTATION_KEYS = {
+    "id", "kind", "since", "repo", "original", "fix", "outcome", "show",
+    "prompt", "hint", "category", "difficulty", "answer", "near", "diagnosis",
+    "happened", "why", "quote", "lesson", "twoBranches", "links",
+}
+LINE_KEYS = {"path", "side", "line", "code"}
+LINK_KEYS = {"label", "url"}
+DIAGNOSIS_KEYS = {"question", "options", "correct"}
 
 
 class Bad(Exception):
@@ -279,6 +288,33 @@ def is_line(x: object) -> bool:
     return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
 
 
+def unknown_key(key: str, known: set[str], where: str = "") -> str:
+    """Message for a key the builder does not know, with the closest known key if one is close."""
+    by_lower = {k.lower(): k for k in sorted(known)}
+    close = difflib.get_close_matches(key.lower(), list(by_lower), n=1, cutoff=0.6)
+    place = f" in {where}" if where else ""
+    hint = f" (did you mean {by_lower[close[0]]!r}?)" if close else ""
+    return f"unknown key {key!r}{place}{hint}"
+
+
+def unknown_keys(a: dict) -> list[str]:
+    """Every key in an annotation, or in its lines, links or diagnosis, that the builder does not know."""
+    out = [unknown_key(k, ANNOTATION_KEYS) for k in sorted(set(a) - ANNOTATION_KEYS)]
+    if a.get("kind") == "bug":
+        for key in ("answer", "near"):
+            if isinstance(a.get(key), list):
+                for x in a[key]:
+                    if isinstance(x, dict):
+                        out += [unknown_key(k, LINE_KEYS, key) for k in sorted(set(x) - LINE_KEYS)]
+        if isinstance(a.get("diagnosis"), dict):
+            out += [unknown_key(k, DIAGNOSIS_KEYS, "diagnosis") for k in sorted(set(a["diagnosis"]) - DIAGNOSIS_KEYS)]
+    if isinstance(a.get("links"), list):
+        for link in a["links"]:
+            if isinstance(link, dict):
+                out += [unknown_key(k, LINK_KEYS, "a link") for k in sorted(set(link) - LINK_KEYS)]
+    return out
+
+
 def on_main_now(repo: str, head: str, path: str) -> str:
     """The file as it is on the main branch."""
     try:
@@ -376,10 +412,15 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                 # A list of the two names has the same set of them as an object with the two keys.
                 if not run.check(isinstance(link, dict), f"a link has a label and a url, and nothing else: {link}"):
                     continue
-                if run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}"):
-                    run.check(isinstance(link["label"], str) and bool(link["label"].strip()), f"the label of a link must be a text that is not empty: {link}")
-                    run.check(isinstance(link["url"], str) and link["url"].startswith("https://"), f"bad link url, must start with https://: {link}")
+                for k in sorted(set(link) - LINK_KEYS):
+                    run.check(False, unknown_key(k, LINK_KEYS, "a link"))
+                run.check(isinstance(link.get("label"), str) and bool(link["label"].strip()),
+                          f"the label of a link must be a text that is not empty: {link}")
+                run.check(isinstance(link.get("url"), str) and link["url"].startswith("https://"),
+                          f"bad link url, must start with https://: {link}")
 
+    for k in sorted(set(a) - ANNOTATION_KEYS):
+        run.check(False, unknown_key(k, ANNOTATION_KEYS))
     repo_ok = (run.check(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
                and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
     repo = a.get("repo")
@@ -415,8 +456,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if kind == "bug":
         d = a.get("diagnosis")
         if run.check(isinstance(d, dict), "diagnosis is missing" if d is None else f"diagnosis must be an object: {d!r}"):
-            run.check(set(d) <= {"question", "options", "correct"},
-                      f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
+            for k in sorted(set(d) - DIAGNOSIS_KEYS):
+                run.check(False, unknown_key(k, DIAGNOSIS_KEYS, "diagnosis"))
             run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
             # A text has a length and letters too, so without this "abc" would be three options.
             options_ok = run.check(
@@ -451,6 +492,9 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
         for x in a.get(key, []) if counted.get(key) else []:
+            if isinstance(x, dict):
+                for k in sorted(set(x) - LINE_KEYS):
+                    run.check(False, unknown_key(k, LINE_KEYS, key))
             if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}"):
                 ref_key = (x["path"], x["side"], x["line"])
                 if run.check(ref_key not in seen, f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"):

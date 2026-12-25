@@ -427,10 +427,35 @@ class BugCaseTests(BuildCase):
 
     def test_a_link_and_a_diagnosis_have_no_other_keys(self):
         link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
-        for bad in ({**link, "extra": "x"}, {"url": link["url"]}):
-            with self.subTest(link=bad):
-                self.rejects(bug(links=[bad]), "a link has a label and a url")
-        self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "diagnosis has a question, options and correct")
+        self.rejects(bug(links=[{**link, "extra": "x"}]), "^unknown key 'extra' in a link$")
+        self.rejects(bug(links=[{**link, "urls": link["url"]}]), r"^unknown key 'urls' in a link \(did you mean 'url'\?\)$")
+        self.rejects(bug(links=[{"url": link["url"]}]), "^the label of a link must be a text that is not empty: ")
+        self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "^unknown key 'extra' in diagnosis$")
+        self.rejects(bug(diagnosis={**bug()["diagnosis"], "optinos": []}), r"^unknown key 'optinos' in diagnosis \(did you mean 'options'\?\)$")
+
+    def test_unknown_keys_are_refused_with_a_suggestion_when_close_and_before_fetching(self):
+        cases = (
+            ("top-level nears", bug(nears=[]), "^unknown key 'nears' \\(did you mean 'near'\\?\\)$"),
+            ("top-level link", bug(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
+            ("top-level twoBranch", bug(twoBranch=True), "^unknown key 'twoBranch' \\(did you mean 'twoBranches'\\?\\)$"),
+            ("top-level unrelated", bug(xyz=1), "^unknown key 'xyz'$"),
+            ("clean unknown key", clean(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
+            ("answer sides", bug(answer=[{**bug()["answer"][0], "sides": "old"}]),
+             "^unknown key 'sides' in answer \\(did you mean 'side'\\?\\)$"),
+            ("answer unrelated", bug(answer=[{**bug()["answer"][0], "xyz": 1}]), "^unknown key 'xyz' in answer$"),
+            ("near sides", bug(near=[{**bug()["near"][0], "sides": "new"}]),
+             "^unknown key 'sides' in near \\(did you mean 'side'\\?\\)$"),
+            ("near unrelated", bug(near=[{**bug()["near"][0], "xyz": 1}]), "^unknown key 'xyz' in near$"),
+            ("link labels", bug(links=[{"label": "Issue", "url": "https://github.com/pallets/click/issues/1", "labels": "x"}]),
+             "^unknown key 'labels' in a link \\(did you mean 'label'\\?\\)$"),
+            ("diagnosis questions", bug(diagnosis={**bug()["diagnosis"], "questions": "?"}),
+             "^unknown key 'questions' in diagnosis \\(did you mean 'question'\\?\\)$"),
+        )
+        for name, a, why in cases:
+            with self.subTest(name=name):
+                self.hub.asked.clear()
+                self.rejects(a, why)
+                self.assertEqual(self.hub.asked, [])
 
     def test_a_link_has_a_label_and_nothing_is_asked_for_before_that_is_known(self):
         for label in ("", " \n", None, 5, ["Issue"]):

@@ -182,6 +182,7 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             wrong = differences(c, from_annotation(a, c))
             shown = [f["path"] for f in c["files"]]
             wrong += differences(shown, a["show"], "the list of files shown")
+            wrong += build_cases.unknown_keys(a)
             if not wrong:
                 for ref in [*a.get("answer", []), *a.get("near", [])]:
                     build_cases.find(c["files"], ref)

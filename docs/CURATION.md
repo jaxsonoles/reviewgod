@@ -21,6 +21,8 @@ Keep a clean case only if the change is real logic that a nervous reviewer might
 Aim for variety in repository, category and difficulty.
 
 ## Fields
+Only the fields listed below are allowed, and the same goes for the keys inside `answer`, `near`, `diagnosis` and `links`. The builder refuses any unknown key.
+
 - `id`: `<project>-<short-slug>`, same as the file name. The slug must not describe the bug any more than the PR title does.
 - `show`: source files to display. Show all changed source files unless one is irrelevant.
 - `original` and `fix`: the hashes of the two commits, as they are in the history of the main branch. When a pull request was squashed, that is the commit it was merged as, not one from its list of commits. GitHub also shows commits of forks and of pull requests that were never merged, and the builder rejects those. Each of the two must have exactly one parent: where a project merges without squashing, name the commit inside the merge that made the change, not the merge commit. With `twoBranches`, a commit may also be in the release branch its pull request was merged into. A change has one case: the builder rejects an `original` that another case has, or one in `content/rejected/`, where the file says why it was turned down.

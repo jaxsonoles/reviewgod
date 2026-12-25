@@ -744,11 +744,25 @@ class MainTests(unittest.TestCase):
 
     def test_show_lists_keys_that_should_not_be_there_next_to_other_failed_checks(self):
         link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
-        path = self.annotate(fakes.bug(hint="", links=[{**link, "note": "x"}], diagnosis={**fakes.bug()["diagnosis"], "note": "x"}))
+        path = self.annotate(fakes.bug(
+            hint="", nears=[],
+            answer=[{**fakes.bug()["answer"][0], "sides": "old"}],
+            links=[{**link, "note": "x"}],
+            diagnosis={**fakes.bug()["diagnosis"], "note": "x"},
+        ))
         out = self.run_main("--show", path)[1]
-        for why in ("hint is missing", "a link has a label and a url, and nothing else", "diagnosis has a question, options and correct, and nothing else"):
+        for why in (
+            "unknown key 'nears' (did you mean 'near'?)",
+            "hint is missing",
+            "unknown key 'note' in diagnosis",
+            "unknown key 'sides' in answer (did you mean 'side'?)",
+            "unknown key 'note' in a link",
+        ):
             self.assertIn(f"  - {why}", out)
-        self.assertIn("REJECTED click-total-none.json: 3 checks failed", self.run_main("--blind", path)[1])
+        blind = self.run_main("--blind", path)[1]
+        self.assertIn("REJECTED click-total-none.json: 5 checks failed", blind)
+        for secret in ("nears", "sides", "diagnosis", "answer", "note"):
+            self.assertNotIn(secret, blind)
 
     def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
         for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):

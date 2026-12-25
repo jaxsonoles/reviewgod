@@ -239,6 +239,13 @@ class HandEditTests(BundleCase):
                 for x in (a, case):
                     del (x[part][0] if part == "links" else x[part])["extra"]
 
+    def test_an_unknown_key_only_in_the_annotation_is_found_without_the_network(self):
+        a = self.annotations["click-total-none"]
+        with mock.patch.dict(a, {"nears": []}):
+            self.assertIn("click-total-none: unknown key 'nears' (did you mean 'near'?)", self.problems())
+        with mock.patch.dict(a["answer"][0], {"sides": "old"}):
+            self.assertIn("click-total-none: unknown key 'sides' in answer (did you mean 'side'?)", self.problems())
+
     def test_a_missing_key_is_found_without_the_network(self):
         for key in ("builtAt", "cases", "retired"):
             bundle = {k: v for k, v in self.bundle.items() if k != key}
