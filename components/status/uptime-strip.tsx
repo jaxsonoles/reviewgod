@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { CASES } from '@/lib/game/cases';
 import { shiftNumber, type SavedShift } from '@/lib/game/daily';
-import { uptimeStrip, type DayStatus, type Review } from '@/lib/game/stats';
+import { formatUptime, uptimeStrip, uptimeTenths, type DayStatus, type Review } from '@/lib/game/stats';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
@@ -87,7 +87,7 @@ export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }
   }, [step]);
 
   const todayStatus = days[days.length - 1];
-  const uptimeTenths = useCountUp(uptime === null ? 0 : Math.round(uptime * 1000), { play: celebrate, duration: 900, delay: 500 });
+  const shownTenths = useCountUp(uptime === null ? 0 : uptimeTenths(uptime), { play: celebrate, duration: 900, delay: 500 });
   const detail = selected ? describe(selected, today) : '';
 
   return (
@@ -102,7 +102,7 @@ export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }
             <Text className="text-muted-foreground font-sans-medium text-sm leading-7">No data yet</Text>
           ) : (
             <Text className="font-mono-semibold text-[22px] leading-7 tracking-tight">
-              {`${Number((uptimeTenths / 10).toFixed(1))}%`}
+              {formatUptime(shownTenths / 1000)}
             </Text>
           )}
           <Text className="text-muted-foreground text-xs">uptime</Text>

@@ -4,12 +4,14 @@ import { PUBLIC_URL } from '../public-url';
 import { addDays, dailyCases } from './daily';
 import type { Verdict } from './scoring';
 import {
+  formatUptime,
   RANKS,
   rankFor,
   reviewedInLibrary,
   shareText,
   shiftDays,
   stats,
+  streakAfter,
   uptimeStrip,
   type Review,
 } from './stats';
@@ -209,7 +211,7 @@ describe('a stray shift review, for a case outside the pack of its day', () => {
   it('is not shown in the report of that day', () => {
     const all = [stray, ...own];
     expect(state(all)).toEqual({ day, state: 'ok', good: 5, total: 5 });
-    expect(shareText(day, all, packs, '').split('\n').slice(1)).toEqual(['🟩🟩🟩🟩🟩', '5/5 · 83% uptime']);
+    expect(shareText(day, all, packs, '').split('\n').slice(1)).toEqual(['🟩🟩🟩🟩🟩', '5/5 · 100% uptime']);
   });
 
   it('still counts on a day without a saved pack, but never as a sixth page', () => {
@@ -351,6 +353,45 @@ describe('uptimeStrip', () => {
   });
 });
 
+describe('formatUptime', () => {
+  it.each([
+    [0, '0%'],
+    [0.6, '60%'],
+    [2 / 3, '66.6%'],
+    [0.375, '37.5%'],
+    [0.995, '99.5%'],
+    [0.9995, '99.9%'],
+    [999_999 / 1_000_000, '99.9%'],
+    [1, '100%'],
+  ])('shows %d as %s', (uptime, shown) => {
+    expect(formatUptime(uptime)).toBe(shown);
+  });
+
+  it('does not lose a tenth where a ratio is a whole number of tenths', () => {
+    for (let tenths = 0; tenths <= 1000; tenths++) expect(formatUptime(tenths / 1000)).toBe(`${tenths / 10}%`);
+  });
+});
+
+describe('streakAfter', () => {
+  const good: Verdict[] = ['caught', 'caught', 'caught', 'caught', 'caught'];
+  const reviews = [
+    ...makeShiftReviews('2026-12-16', 'a', good),
+    ...makeShiftReviews('2026-12-17', 'b', good),
+    ...makeShiftReviews('2026-12-18', 'c', good.slice(0, 2)),
+    ...makeShiftReviews('2026-12-19', 'd', good),
+  ];
+
+  it.each([
+    ['2026-12-16', 1],
+    ['2026-12-17', 2],
+    ['2026-12-18', 0], // left unfinished, which ended it
+    ['2026-12-19', 1],
+    ['2026-12-20', 0],
+  ])('at the end of %s was %d', (day, streak) => {
+    expect(streakAfter(shiftDays(reviews), day)).toBe(streak);
+  });
+});
+
 describe('RANKS and rankFor', () => {
   it('defines 7 ranks from Intern to ReviewGod with dry student blurbs and no em dashes', () => {
     expect(RANKS).toHaveLength(7);
@@ -398,9 +439,34 @@ describe('shareText', () => {
     expect(shareText('2026-12-27', wrongLine)).toContain('🟨🟨🟨🟨🟨\n0/5 · 100% uptime');
 
     const text = shareText('2026-12-27', reviews, [], '');
-    expect(text).toBe('Got Through #12\n🟩🟩🟥🟩🟩\n4/5 · 67% uptime');
+    expect(text).toBe('Got Through #12\n🟩🟩🟥🟩🟩\n4/5 · 80% uptime');
     expect(text).not.toContain('secret-org');
     expect(text).not.toContain('c1');
+  });
+
+  it('stays the same after later practice, on-call runs and shifts', () => {
+    const day = '2026-12-17';
+    const good: Verdict[] = ['caught', 'caught', 'caught', 'clean-approve', 'close'];
+    const before = [
+      ...makeShiftReviews('2026-12-16', 'a', good),
+      ...makeShiftReviews(day, 'b', ['caught', 'got-through', 'false-alarm', 'wrong-line', 'close']),
+    ];
+    const text = 'Got Through #2\n🟩🟥🟥🟨🟩\n2/5 · 60% uptime\nStreak 2 days';
+    expect(shareText(day, before, [], '')).toBe(text);
+    const later = [
+      makeReview({ caseId: 'p-1', day, mode: 'practice', verdict: 'got-through', points: 0 }),
+      makeReview({ caseId: 'o-1', day, mode: 'oncall', run: 'r', verdict: 'false-alarm', points: 0 }),
+      ...makeShiftReviews('2026-12-18', 'c', good),
+      ...makeShiftReviews('2026-12-20', 'd', ['got-through']),
+    ];
+    expect(shareText(day, [...before, ...later], [], '')).toBe(text);
+  });
+
+  it('never says 100% once a bug got through', () => {
+    const day = '2026-12-16';
+    const reviews = makeShiftReviews(day, 'a', [...Array<Verdict>(199).fill('caught'), 'got-through']);
+    const packs = [{ day, ids: reviews.map((r) => r.caseId) }];
+    expect(shareText(day, reviews, packs, '')).toEndWith('\n199/200 · 99.5% uptime');
   });
 
   it('ends with the public link only when there is one', () => {

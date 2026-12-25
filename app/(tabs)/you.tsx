@@ -13,7 +13,7 @@ import { SettingsPanel } from '@/components/you/settings-panel';
 import { CASES } from '@/lib/game/cases';
 import { commendations } from '@/lib/game/commendations';
 import { dayKey } from '@/lib/game/daily';
-import { stats } from '@/lib/game/stats';
+import { formatUptime, stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { APP_VERSION, problemIssueUrl } from '@/lib/report';
 import { Bug, FileText, GraduationCap, Info } from 'lucide-react-native';
@@ -54,7 +54,7 @@ export default function YouScreen() {
                 <Stat label="False alarms" value={pct(falseAlarmRate)} empty="No clean ones yet" note="clean changes blocked" />
               </StatGroup>
               <StatGroup>
-                <Stat label="Uptime" value={pct(st.uptime)} empty="No reviews yet" note="no incident" />
+                <Stat label="Uptime" value={st.uptime === null ? null : formatUptime(st.uptime)} empty="No reviews yet" note="no incident" />
                 <Stat label="Reviewed" value={String(st.reviewed)} note={`best streak ${st.bestStreak}`} />
               </StatGroup>
             </View>

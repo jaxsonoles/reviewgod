@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import type { Review } from '@/lib/game/stats';
+import { CASES } from '../lib/game/cases';
 import { addDays, dailyCases, shiftNumber } from '../lib/game/daily';
 import { isGood, points, type Verdict } from '../lib/game/scoring';
 import { shareText } from '../lib/game/stats';
@@ -276,6 +278,101 @@ test('finishing shifts on consecutive days builds a streak, and the share text s
   await button(page, 'Queue').click();
   await goTo(page, 'You');
   await expect(text(page, 'best streak 2')).toBeVisible();
+});
+
+test.describe('a report of an older day', () => {
+  // The day before, so that the shift of today can be left alone.
+  const before = addDays(day, -1);
+  const older = (reviews: Review[], pack = packOf(before)) => savedGame({ reviews, packs: [pack] });
+  const good = (on: string, count = 5) =>
+    dailyCases(on).slice(0, count).map((c) => madeReview(c, c.kind === 'bug' ? 'caught' : 'clean-approve', { day: on }));
+
+  /** Opens it the way a player does, from the strip on the queue. */
+  async function openOlder(page: Page): Promise<void> {
+    await openQueue(page);
+    await page.getByRole('slider', { name: 'Daily uptime' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.getByRole('button', { name: /^Open the shift report for / }).click();
+    await expect(heading(page, `Shift ${shiftNumber(before)} report`, 1)).toBeVisible();
+  }
+
+  test('says that the shift was not finished when it was not', async ({ page }) => {
+    await seed(page, older(good(before, 2)));
+    await openOlder(page);
+    await expect(text(page, 'Shift not finished', true)).toBeVisible();
+    await expect(text(page, 'Shift complete')).toHaveCount(0);
+    await expect(text(page, '0 days', true)).toBeVisible();
+  });
+
+  test('says that the shift is complete, with the streak of that day', async ({ page }) => {
+    // Three days ago and the day before that. The streak has ended since.
+    const last = addDays(day, -3);
+    const days = [addDays(last, -1), last];
+    await seed(page, savedGame({ reviews: days.flatMap((d) => good(d)), packs: days.map(packOf) }));
+    await openQueue(page);
+    await expect(text(page, '0 days', true)).toBeVisible();
+    await page.goto(`/report?day=${last}`);
+    await expect(text(page, 'Shift complete')).toBeVisible();
+    await expect(text(page, '2 days', true)).toBeVisible();
+  });
+
+  test('opens the review made in that shift, not the first one of the case', async ({ page }) => {
+    const { item } = plan.find((p) => p.verdict === 'got-through')!;
+    expect(decisionFor(item, 'caught')).toBeDefined();
+    const first = madeReview(item, 'got-through', { day: addDays(before, -1), mode: 'practice' });
+    const again = madeReview(item, 'caught', { day: before });
+    // The case was dealt that day in place of the first one of the pack.
+    const pack = { ...packOf(before), ids: [item.id, ...packOf(before).ids.slice(1)] };
+    await seed(page, older([first, again], pack));
+    await openOlder(page);
+    await expect(row(page, item)).toContainText(`${again.points} pts`);
+    await row(page, item).click();
+    await expectVerdict(page, 'caught', again.points);
+    await expect(text(page, 'Practice retry, no points')).toHaveCount(0);
+    // The address alone is enough.
+    await page.reload();
+    await expectVerdict(page, 'caught', again.points);
+    // Without the day it is the first one, as from the post-mortems.
+    await page.goto(`/review/${item.id}?mode=practice`);
+    await expectVerdict(page, 'got-through', 0);
+  });
+
+  test('shows and shares the same uptime after more was played', async ({ page }) => {
+    const shares = await catchShares(page);
+    const shift = good(before).map((r, i) => (i === 0 ? { ...r, verdict: 'got-through' as const, points: 0 } : r));
+    const read = async (reviews: Review[]) => {
+      await seed(page, older(reviews));
+      await page.goto(`/report?day=${before}`);
+      await expect(text(page, '80% uptime', true)).toBeVisible();
+      await button(page, 'Share').click();
+      await expect(button(page, 'Copied to clipboard')).toBeVisible();
+      return (await shares())[0];
+    };
+    const shared = await read(shift);
+    expect(shared).toContain('4/5 · 80% uptime');
+    const bugs = CASES.filter((c) => c.kind === 'bug' && !shift.some((r) => r.caseId === c.id) && decisionFor(c, 'got-through'));
+    const later = [
+      madeReview(bugs[0], 'got-through', { day, mode: 'practice' }),
+      madeReview(bugs[1], 'got-through', { day, mode: 'oncall', run: 'run-1' }),
+    ];
+    expect(await read([...shift, ...later])).toBe(shared);
+  });
+});
+
+test('uptime reads the same on the queue, the report, the shared text and the You page', async ({ page }) => {
+  const shares = await catchShares(page);
+  // Two of three without an incident: 66.66…%, which used to be 66.7% on one screen and 67% on the others.
+  const reviews = [...plan].sort((a, b) => Number(b.verdict === 'got-through') - Number(a.verdict === 'got-through')).slice(0, 3)
+    .map((p, i) => madeReview(p.item, i === 0 ? 'got-through' : p.item.kind === 'bug' ? 'caught' : 'clean-approve', { day }));
+  await seed(page, savedGame({ reviews, shift: packOf(day), packs: [packOf(day)] }));
+  await openQueue(page);
+  await expect(text(page, '66.6%', true)).toBeVisible();
+  await goTo(page, 'You');
+  await expect(text(page, '66.6%', true)).toBeVisible();
+  await page.goto('/report');
+  await expect(text(page, '66.6% uptime', true)).toBeVisible();
+  await button(page, 'Share').click();
+  await expect.poll(async () => (await shares())[0]).toContain('2/3 · 66.6% uptime');
 });
 
 /** Makes the browser refuse both ways to copy, the older one in the given way. */
