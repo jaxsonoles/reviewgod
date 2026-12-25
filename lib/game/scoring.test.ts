@@ -116,6 +116,29 @@ describe('points', () => {
   });
 });
 
+describe('the diagnosis bonus', () => {
+  it('is 50 points on a hit, whatever the difficulty and with or without a hint', () => {
+    for (const verdict of ['caught', 'close'] as const) {
+      for (const difficulty of [1, 2, 3] as const) {
+        for (const hintUsed of [false, true]) {
+          const c = makeCase({ difficulty });
+          const without = points(c, verdict, { hintUsed, diagnosisCorrect: false });
+          expect(points(c, verdict, { hintUsed, diagnosisCorrect: true })).toBe(without + 50);
+          expect(points(c, verdict, { hintUsed, diagnosisCorrect: null })).toBe(without);
+        }
+      }
+    }
+  });
+
+  it('is never paid for a verdict that is not a hit', () => {
+    const right = { hintUsed: false, diagnosisCorrect: true };
+    expect(points(makeCase(), 'got-through', right)).toBe(0);
+    expect(points(makeCase(), 'false-alarm', right)).toBe(0);
+    expect(points(makeCase(), 'wrong-line', right)).toBe(20);
+    expect(points(makeCase({ kind: 'clean' }), 'clean-approve', right)).toBe(100);
+  });
+});
+
 describe('isGood', () => {
   it('returns true only for caught, close, and clean-approve', () => {
     expect(isGood('caught')).toBe(true);

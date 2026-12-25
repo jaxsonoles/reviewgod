@@ -50,6 +50,7 @@ export function judge(c: GameCase, d: Decision): Verdict {
   return 'wrong-line';
 }
 
+/** The diagnosis question is only asked after a hit, so its bonus counts for no other verdict. */
 export function points(
   c: GameCase,
   v: Verdict,
@@ -57,7 +58,8 @@ export function points(
 ): number {
   const base = BASE_POINTS[v] * DIFFICULTY_MULTIPLIER[c.difficulty];
   const afterHint = o.hintUsed ? base * HINT_MULTIPLIER : base;
-  const bonus = o.diagnosisCorrect === true ? DIAGNOSIS_BONUS : 0;
+  const asked = v === 'caught' || v === 'close';
+  const bonus = asked && o.diagnosisCorrect === true ? DIAGNOSIS_BONUS : 0;
   return Math.round(afterHint + bonus);
 }
 

@@ -115,6 +115,23 @@ describe('dayKey, shiftNumber, and DST-safe calendar math', () => {
   });
 });
 
+describe('a malformed day', () => {
+  const malformed = ['', 'today', '2026-12', '2026-1-5', '16-12-2026', '2026-12-16T00:00', '2026-12-16\n', ' 2026-12-16', '+2026-12-16', '12026-12-16'];
+
+  it.each(malformed)('%j is refused with an error that names it', (day) => {
+    const message = `Not a YYYY-MM-DD day: ${JSON.stringify(day)}`;
+    for (const use of [dayIndex, shiftNumber, seasonNumber, (d: string) => dailyCases(d), (d: string) => dailyCases(d, [])]) {
+      expect(() => use(day)).toThrow(new RangeError(message));
+    }
+  });
+
+  it('is not the same as a date that is not on the calendar, which rolls over', () => {
+    expect(dayIndex('2026-02-31')).toBe(dayIndex('2026-03-03'));
+    expect(dayIndex('2027-13-01')).toBe(dayIndex('2028-01-01'));
+    expect(dailyCases('2026-99-99', makePool(10, 5))).toHaveLength(5);
+  });
+});
+
 describe('dailyCases', () => {
   it('handles small pools (0, 1, 3, 5) without throwing', () => {
     expect(dailyCases('2026-12-16', [])).toEqual([]);
@@ -265,6 +282,17 @@ describe('dailyCases', () => {
     }
 
     expect(minGap).toBeGreaterThanOrEqual(3);
+  });
+
+  it('deals full packs of clean cases when the pool has no bugs', () => {
+    const pool = makePool(0, 12);
+    for (let d = 0; d < SEASON_DAYS; d++) {
+      const pack = dailyCases(addDays(LAUNCH_DAY, d), pool);
+      expect(pack).toHaveLength(5);
+      expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+      expect(pack.every((c) => c.kind === 'clean')).toBe(true);
+    }
+    expect(dailyCases(LAUNCH_DAY, makePool(0, 1)).map((c) => c.id)).toEqual(['clean-000']);
   });
 
   it('handles pools with no Easy cases cleanly without throwing', () => {

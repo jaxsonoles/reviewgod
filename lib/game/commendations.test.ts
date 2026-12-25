@@ -146,6 +146,21 @@ describe('commendation conditions and timestamps', () => {
     expect(map.get('unassisted-hard')).toBe(400);
   });
 
+  it.each([
+    [364, null],
+    [365, 1000],
+    [366, 1000],
+  ])('gives cold-case for a bug that was live for %i days: %p', (daysLive, earnedAt) => {
+    const bug = makeCase({ id: 'cold' });
+    if (bug.outcome.type !== 'held') bug.outcome.daysLive = daysLive;
+    for (const verdict of ['caught', 'close'] as const) {
+      expect(earnedMap([makeReview({ caseId: 'cold', verdict })], [bug]).get('cold-case')).toBe(earnedAt);
+    }
+    for (const verdict of ['wrong-line', 'got-through'] as const) {
+      expect(earnedMap([makeReview({ caseId: 'cold', verdict })], [bug]).get('cold-case')).toBeNull();
+    }
+  });
+
   it('earns clean-shift, three-day-streak, and week-streak on the completing shift review', () => {
     const reviews: Review[] = [];
     for (let d = 0; d < 7; d++) {
