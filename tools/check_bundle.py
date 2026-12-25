@@ -67,9 +67,9 @@ WHAT_TO_DO = f"""
 {BUNDLE} is made by a tool and never edited by hand. To change a case:
   1. Change its file in content/annotations/.
   2. Merge the newest master of the main repository into your branch, and take its {BUNDLE}.
-  3. Run: python tools/build_cases.py
+  3. Run: python tools/build_cases.py --only ID      (the id of your case; more than one is fine)
   4. Commit your annotation and {BUNDLE} together.
-If the builder rejects a case you did not touch, leave the bundle alone and say so in the pull request: a
+If the problem is in a case you did not touch, leave the bundle alone and say so in the pull request: a
 maintainer rebuilds it. See "Correct a case that is already in the game" in CONTRIBUTING.md.
 {LICENCES} is made by the same tool. It has one licence for each project that has a case."""
 
@@ -150,6 +150,11 @@ def from_annotation(a: dict, case: dict) -> dict:
     }
 
 
+def days_after_build(bundle: dict, day: str) -> int:
+    """One run of the builder sets both days, `builtAt` in local time and `checked` in UTC, so they can be 1 apart."""
+    return (dt.date.fromisoformat(day) - dt.date.fromisoformat(bundle["builtAt"])).days
+
+
 def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list[str]]:
     """What is wrong with the bundle, and the annotations that are not in it yet. Reads no clock and no network."""
     out = [f"the bundle: {w}" for w in misshapen(bundle, {"builtAt": None, "cases": [dict], "retired": [RETIRED]})]
@@ -175,9 +180,8 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
                 for ref in [*a.get("answer", []), *a.get("near", [])]:
                     build_cases.find(c["files"], ref)
             if a["kind"] == "clean":
-                # One run of the builder sets both, `builtAt` in local time and `checked` in UTC.
-                days = dt.date.fromisoformat(c["outcome"]["checked"]) - dt.date.fromisoformat(bundle["builtAt"])
-                if abs(days.days) > 1:
+                # It can be older: --only builds one case and leaves the others as they were. See against_base.
+                if days_after_build(bundle, c["outcome"]["checked"]) > 1:
                     wrong.append(f"outcome.checked is {c['outcome']['checked']}, but the bundle was built on {bundle['builtAt']}")
         except build_cases.Bad as err:
             wrong = [str(err)]
@@ -214,14 +218,23 @@ def licence_problems(licences: dict, bundle: dict) -> list[str]:
     return out
 
 
-def against_base(bundle: dict, base: dict, annotations: dict[str, dict]) -> tuple[list[str], list[dict]]:
-    """What went missing since the base commit, and the cases that are not the same as there."""
+def against_base(bundle: dict, base: dict, annotations: dict[str, dict], today: dt.date) -> tuple[list[str], list[dict]]:
+    """What went missing or cannot be true since the base commit, and the cases that are not the same as there."""
     before = {c["id"]: c for c in base["cases"]}
     active = {c["id"] for c in bundle["cases"]}
     out = [f"{i}: was taken out of the bundle, but content/annotations/{i}.json is still there"
            for i in before if i not in active and i in annotations]
     out += differences(bundle["retired"], build_cases.retired(base, bundle["cases"]), "retired")
-    return out, [c for c in bundle["cases"] if not same(c, before.get(c["id"]))]
+    changed = [c for c in bundle["cases"] if not same(c, before.get(c["id"]))]
+    if bundle["builtAt"] != base["builtAt"] and \
+            not (days_after_build(base, bundle["builtAt"]) >= -1 and days_after_build(bundle, today.isoformat()) >= -1):
+        out.append(f"the bundle: builtAt is {bundle['builtAt']}, but it was {base['builtAt']} and today is {today}")
+    for c in changed:
+        # Only the cases that are as they were may have been checked by an earlier run.
+        if c["kind"] == "clean" and days_after_build(bundle, c["outcome"]["checked"]) < -1:
+            out.append(f"{c['id']}: outcome.checked is {c['outcome']['checked']}, but the bundle was built on {bundle['builtAt']}. "
+                       f"Build it again, together with the other cases you change: python tools/build_cases.py --only {c['id']}")
+    return out, changed
 
 
 def head_problem(repo: str, sha: str, day: dt.date) -> str | None:
@@ -292,7 +305,7 @@ def online(cases: list[dict], annotations: dict[str, dict], today: dt.date, know
                 build_cases.need(day <= today, f"outcome.checked is in the future: {day}")
                 if c["id"] not in known:
                     build_cases.need(not too_old(c, today), f"outcome.checked is more than {MOST_DAYS} days ago: {day}. "
-                                     "Build the bundle again: python tools/build_cases.py")
+                                     f"Build it again: python tools/build_cases.py --only {c['id']}")
                     key = c["repo"], sha, day
                     if key not in heads:
                         heads[key] = head_problem(*key)
@@ -372,15 +385,19 @@ def licences_of(commit: str) -> dict:
     return json_of(commit, LICENCES)
 
 
-def read() -> tuple[dict, dict[str, dict]]:
-    """The bundle, and every annotation by its file name. One that is not JSON is None, as if it were not there."""
+def read_annotations(folder: Path) -> dict[str, dict]:
+    """Every annotation by its file name. One that is not JSON is None, as if it were not there."""
     annotations = {}
-    for p in (ROOT / "content" / "annotations").glob("*.json"):
+    for p in folder.glob("*.json"):
         try:
             annotations[p.stem] = json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
             annotations[p.stem] = None
-    return json.loads((ROOT / BUNDLE).read_text(encoding="utf-8")), annotations
+    return annotations
+
+
+def read() -> tuple[dict, dict[str, dict]]:
+    return json.loads((ROOT / BUNDLE).read_text(encoding="utf-8")), read_annotations(ROOT / "content" / "annotations")
 
 
 def read_licences() -> dict:
@@ -409,7 +426,7 @@ def main() -> int:
     again: list[dict] = []
     known: set[str] = set()
     if args.base and not problems:
-        more, again = against_base(bundle, bundle_of(args.base), annotations)
+        more, again = against_base(bundle, bundle_of(args.base), annotations, today)
         problems += more
         known = {c["id"] for c in bundle["cases"]} - {c["id"] for c in again}
         old = licences_of(args.base)

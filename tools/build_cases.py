@@ -4,10 +4,11 @@ People (or models) only write the explanations and point at line numbers. All
 code, dates, messages and links are fetched here from the real commits, and a
 case is rejected if anything it claims does not match them.
 
-The bundle is written only when no files are named. Naming files checks them and
-writes nothing, whatever the other options are.
+The bundle is written only when no files are named, or by --only, which takes ids.
+Naming files checks them and writes nothing, whatever the other options are.
 
     python tools/build_cases.py                 # build everything
+    python tools/build_cases.py --only ID ID    # build only these cases again and leave the others as they are in the bundle
     python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
     python tools/build_cases.py --reshuffle     # build even if it changes shifts already dealt (before launch only)
     python tools/build_cases.py a.json          # validate some annotations
@@ -37,6 +38,8 @@ CATEGORIES = {"none-handling", "edge-case", "wrong-condition", "type-mismatch", 
               "error-handling", "api-contract", "concurrency", "performance", "encoding-parsing"}
 CONTEXT = 12
 LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220}
+# A season counts as dealt this many days before it starts: MARGIN_DAYS in tools/check_schedule.ts, which checks it in CI.
+SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
@@ -550,8 +553,8 @@ def split(cases: list[dict]) -> list[str]:
     return out
 
 
-def current_season() -> int:
-    """The newest season any player is in right now, worked out as in lib/game/daily.ts."""
+def current_season(margin: int = 0) -> int:
+    """The newest season any player is in right now, or will be in that many days, worked out as in lib/game/daily.ts."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
     launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
     length = re.search(r"SEASON_DAYS = (\d+)", source)
@@ -559,7 +562,7 @@ def current_season() -> int:
     # A day starts first at UTC+14. Players there are dealt a new season while the build machine
     # may still be on the day before, so the season is taken from their date.
     earliest = dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date()
-    days = (earliest - dt.date.fromisoformat(launch[1])).days
+    days = (earliest - dt.date.fromisoformat(launch[1])).days + margin
     return days // int(length[1]) + 1
 
 
@@ -580,15 +583,79 @@ def retired(old: dict, cases: list[dict]) -> list[dict]:
     return [c for i, c in sorted(facts.items()) if i not in active]
 
 
+def dealt_otherwise(old: list[dict], new: list[dict], season: int) -> list[str]:
+    """Why building only these cases again would deal other shifts. Nothing of a correction may do that.
+    lib/game/daily.ts deals a season from the id, `since`, `kind` and `difficulty` of its cases."""
+    before = {c["id"]: c for c in old}
+    out = []
+    for c in new:
+        was = before.get(c["id"])
+        if was is None:
+            if c["since"] <= season:
+                out.append(f'{c["id"]} is new and would join a season already dealt. Give it "since": {season + 1} or later')
+            continue
+        for key in ("since", "kind", "difficulty"):
+            have = was.get(key, 1) if key == "since" else was[key]
+            if have != c[key] and (key == "since" or c["since"] <= season):
+                out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. "
+                           "Ask in an issue first. If it must change, build everything: python tools/build_cases.py")
+    return out
+
+
+def replace_only(good: list[dict]) -> int:
+    """Write the bundle with these cases in it and every other case as it was. The other annotations are read, to see
+    that the result is what they make, but their projects are not asked for anything."""
+    # Here, because check_bundle imports this module.
+    import check_bundle
+    path, licence_path = ROOT / "content" / "cases.json", ROOT / "content" / "licenses.json"
+    try:
+        old, texts = (json.loads(p.read_text(encoding="utf-8")) for p in (path, licence_path))
+    except (OSError, ValueError) as err:
+        print(f"NOT WRITTEN: --only needs the two files as they are on master, and one cannot be read ({err}). "
+              f"Take content/{path.name} and content/{licence_path.name} from the newest master, and run this again.")
+        return 1
+    ids = {c["id"] for c in good}
+    # The order of a full build, which reads the annotations by file name.
+    cases = sorted([*(c for c in old["cases"] if c["id"] not in ids), *good], key=lambda c: f"{c['id']}.json")
+    bundle = {"builtAt": dt.date.today().isoformat(), "cases": cases, "retired": retired(old, cases)}
+    problems = dealt_otherwise(old["cases"], good, current_season(SEASON_MARGIN_DAYS))
+    problems += check_bundle.offline(bundle, check_bundle.read_annotations(ANNOTATIONS))[0]
+    if not problems:
+        repos = {c["repo"] for c in cases}
+        added = licences(sorted(repos - set(texts)))
+        kept = {r: t for r, t in texts.items() if r in repos}
+        new_texts = dict(sorted({**kept, **added}.items()))
+        problems = check_bundle.licence_problems(new_texts, bundle)
+    if problems:
+        print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
+        print("If you changed the annotation of another case too, name it as well: --only ID ID")
+        return 1
+    path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"wrote content/cases.json: {len(good)} of {len(cases)} cases built again, the others are as they were")
+    if new_texts != texts:
+        licence_path.write_text(json.dumps(new_texts, indent=1, ensure_ascii=False), encoding="utf-8")
+        print("wrote content/licenses.json, because the list of projects changed")
+    return 0
+
+
 def main() -> int:
     args = sys.argv[1:]
     reshuffle = "--reshuffle" in args
     args = [a for a in args if a != "--reshuffle"]
     sys.stdout.reconfigure(encoding="utf-8")
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
-    if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind", "--split"):
+    if mode == "--only":
+        args = [a for a in args if a != "--only"]
+    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--split") \
+            or (mode == "--only" and (reshuffle or not args or any(a.startswith("-") for a in args))):
         print(__doc__)
         return 2
+    if mode == "--only":
+        named = [a for a in args if not re.fullmatch(r"[A-Za-z0-9_-]+", a)]
+        if named:
+            print(f"--only takes the id of a case, which is the name of its file without .json. This is not one: {', '.join(named)}")
+            return 2
+        args = [str(ANNOTATIONS / f"{a}.json") for a in dict.fromkeys(args)]
     if mode == "--split":
         print("\n".join(split(json.loads((ROOT / "content" / "cases.json").read_text(encoding="utf-8"))["cases"])))
         return 0
@@ -649,6 +716,8 @@ def main() -> int:
                 bad += 1
                 print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
         print(f"{len(good)} ok, {bad} rejected")
+        if mode == "--only" and not bad:
+            return replace_only(good)
         if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
             path = ROOT / "content" / "cases.json"
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}

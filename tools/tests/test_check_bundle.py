@@ -310,10 +310,17 @@ class ForgottenRebuildTests(BundleCase):
 
     def test_the_day_a_clean_case_was_checked_belongs_to_the_day_of_the_build(self):
         # The builder writes one in local time and the other in UTC.
-        for day, ok in (("2026-12-18", False), ("2026-12-19", True), ("2026-12-21", True), ("2026-12-22", False)):
+        base = copy.deepcopy(self.bundle)
+        base["cases"] = [self.bug]
+        for day, ok, changed_ok in (("2026-12-18", True, False), ("2026-12-19", True, True), ("2026-12-21", True, True),
+                                    ("2026-12-22", False, False)):
             self.clean["outcome"]["checked"] = day
             with self.subTest(day=day):
                 self.assertEqual(not self.problems(), ok)
+                # An older day is right for a case that an earlier run built. Then the base has it.
+                against = check_bundle.against_base(self.bundle, base, self.annotations, TODAY)[0]
+                self.assertEqual(not self.problems() + against, changed_ok)
+                self.assertEqual(check_bundle.against_base(self.bundle, self.bundle, self.annotations, TODAY)[0], [])
 
 
 class BaseTests(BundleCase):
@@ -322,7 +329,7 @@ class BaseTests(BundleCase):
         self.base = copy.deepcopy(self.bundle)
 
     def against_base(self):
-        problems, changed = check_bundle.against_base(self.bundle, self.base, self.annotations)
+        problems, changed = check_bundle.against_base(self.bundle, self.base, self.annotations, TODAY)
         return problems, [c["id"] for c in changed]
 
     def test_only_cases_that_differ_are_built_again(self):
@@ -331,6 +338,13 @@ class BaseTests(BundleCase):
         self.assertEqual(self.against_base(), ([], ["click-total-none"]))
         self.base["cases"] = [self.bug]
         self.assertEqual(self.against_base(), ([], ["click-total-simplify"]))
+
+    def test_the_day_of_the_build_is_not_before_the_last_one_and_not_after_today(self):
+        for before, day, ok in (("2026-12-10", "2026-12-20", True), ("2026-12-10", "2026-12-21", True), ("2026-12-10", "2026-12-22", False),
+                                ("2026-12-20", "2026-12-19", True), ("2026-12-20", "2026-12-18", False), ("2027-01-10", "2027-01-10", True)):
+            self.base["builtAt"], self.bundle["builtAt"] = before, day
+            with self.subTest(before=before, day=day):
+                self.assertEqual([p for p in self.against_base()[0] if p.startswith("the bundle: builtAt")] == [], ok)
 
     def test_a_case_taken_out_by_hand_is_found(self):
         self.bundle["cases"] = [self.clean]

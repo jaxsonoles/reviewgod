@@ -114,13 +114,15 @@ Commit only your file in `content/annotations/` and open a pull request. GitHub 
 Here you do have to rebuild the bundle. The game shows the text in `content/cases.json`, not the annotation. The checks fail when the two disagree, so a correction without the rebuilt bundle cannot pass.
 
 1. Change the file in `content/annotations/` and run `--check` on it.
-2. Rebuild the bundle. This needs the token too, and takes several minutes the first time, because it reads every case again:
+2. Rebuild that one case in the bundle. This needs the token too. Give the id, which is the file name without `.json`:
 
 ```sh
-python tools/build_cases.py
+python tools/build_cases.py --only django-shallow-where-clone
 ```
 
-3. Commit your annotation together with `content/cases.json`, and `content/licenses.json` if it changed. The builder also updates the day on which it checked the clean cases. That is fine. If your pull request is still open 14 days after that day and you push to it again, the checks ask you to rebuild once more.
+It replaces your case in `content/cases.json`, sets the day the bundle was built, and leaves every other case as it was. If you corrected more than one case, name them all, one after the other.
+
+3. Commit your annotation together with `content/cases.json`. `content/licenses.json` only changes when the list of projects does. Commit it then too. If you corrected a clean case, your pull request is still open 14 days later and you push to it again, the checks ask you to rebuild it once more.
 4. Check that the two agree. This needs no token and no network:
 
 ```sh
@@ -131,9 +133,15 @@ It names every value that differs and says what to do. On your pull request, Git
 
 5. Run `bun run test`. It needs the app set up, see [Change the app](#change-the-app).
 
-If the builder or a check rejects a case that you did not touch, that is not your fault: its project may have changed the code since. The builder then writes nothing. Open the pull request with your annotation alone, say which case it was and ask a maintainer to take over. The checks fail until they have rebuilt the bundle. If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and run the builder again.
+When the builder refuses, it writes nothing and says why:
 
-Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day.
+- `REJECTED` and the name of your case: something in it does not match the real commits. Run `--show` on the file to see every check that failed. If it is a clean case whose lines are `no longer on the main branch`, its project has changed them since. The case may have to be retired, so say so in the pull request and leave the bundle alone.
+- `NOT WRITTEN` and the name of another case: you changed that annotation too, so name it as well. If you did not touch it, your branch may be behind: merge the newest `master` into it. If that does not help, open the pull request with your annotation alone, say which case it was and ask a maintainer to take over. The checks fail until they have rebuilt the bundle.
+- `NOT WRITTEN` and `decides when it is dealt`: you changed `kind`, `difficulty` or `since`. See below.
+
+If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and `content/licenses.json`, and run the builder again.
+
+Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day. A maintainer then builds everything.
 
 ### The blind review
 
@@ -173,6 +181,10 @@ The same steps work for the next pull request.
 ### For maintainers
 
 GitHub Actions runs the workflow, the tools and the tests as they are in the pull request. If a pull request also changes `.github/workflows/`, `tools/` or a test, green checks prove nothing about its cases, because they are its own version of the checks. Read those changes first. Then rebuild the bundle on your own computer before you merge, with the tools from `master` unless you have read and want the new ones.
+
+To add new cases, retire a case or bring in the newest licence texts, build everything with `python tools/build_cases.py`. It reads every case again, which takes several minutes the first time, and writes nothing when one of them no longer builds. Most often that is a clean case whose lines were changed upstream: correct it, or retire it by moving its annotation out of `content/annotations/`. Until then, `--only` still works for the other cases, also for new ones. Run `bun run check:schedule` afterwards: it fails when shifts change that players may already have.
+
+A project that changes its licence file does not fail anyone's checks. The checks print a note about it when the tools change, and the next full build brings the new text in.
 
 ## Change the app
 
