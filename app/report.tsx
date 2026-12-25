@@ -34,14 +34,15 @@ export default function ReportScreen() {
   const params = useLocalSearchParams<{ day?: string }>();
   const client = useIsClient();
   const today = useToday();
-  const day = linkedDay(params.day, today);
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const packs = useGame((s) => s.packs);
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
 
-  const played = React.useMemo(() => shiftDays(reviews, packs).get(day), [reviews, packs, day]);
+  const days = React.useMemo(() => shiftDays(reviews, packs), [reviews, packs]);
+  const day = linkedDay(params.day, today, days);
+  const played = days.get(day);
   const list = played?.reviews ?? [];
   const st = React.useMemo(() => stats(reviews, today, CASES, { packs }), [reviews, today, packs]);
   const shift = useShift();

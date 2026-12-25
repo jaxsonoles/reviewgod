@@ -153,6 +153,16 @@ describe('linkedDay', () => {
   ])('means today for %s', (_what, asked) => {
     expect(linkedDay(asked, today)).toBe(today);
   });
+
+  it('opens a day after today only if its shift was played, as when the date has gone back', () => {
+    const played = new Set([addDays(today, 1)]);
+    expect(linkedDay(addDays(today, 1), today, played)).toBe(addDays(today, 1));
+    expect(linkedDay(addDays(today, 2), today, played)).toBe(today);
+  });
+
+  it.each(['2026-99-99', '2028-02-30', addDays(LAUNCH_DAY, -1)])('means today for %s, even if a save has it', (asked) => {
+    expect(linkedDay(asked, today, new Set([asked]))).toBe(today);
+  });
 });
 
 describe('dailyCases', () => {

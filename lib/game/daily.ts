@@ -55,10 +55,14 @@ export function addDays(key: string, delta: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-/** The day a link asks for, or `today` if that is not a date on the calendar from launch day up to today. */
-export function linkedDay(asked: unknown, today: string): string {
+/**
+ * The day a link asks for, or `today` if that is not a date on the calendar from launch day up to today.
+ * A day after today counts too if its shift is in `played`: the local date can go back after a shift, on a
+ * flight over the date line or when a clock is put right.
+ */
+export function linkedDay(asked: unknown, today: string, played?: { has(day: string): boolean }): string {
   if (typeof asked !== 'string' || !DAY_KEY.test(asked) || addDays(asked, 0) !== asked) return today;
-  return asked >= LAUNCH_DAY && asked <= today ? asked : today;
+  return asked >= LAUNCH_DAY && (asked <= today || played?.has(asked)) ? asked : today;
 }
 
 const LAUNCH_INDEX = dayIndex(LAUNCH_DAY);
