@@ -4,13 +4,17 @@ import { isGood, type Verdict } from '../lib/game/scoring';
 import type { GameCase } from '@/lib/game/types';
 import {
   button,
+  caseWith,
+  decide,
   decisionFor,
+  diagnose,
   expect,
   expectReviewing,
   expectSaved,
   goTo,
   heading,
   LABEL,
+  madeReview,
   openQueue,
   play,
   readSave,
@@ -19,6 +23,7 @@ import {
   seed,
   test,
   text,
+  TODAY,
   type Played,
 } from './helpers';
 
@@ -77,6 +82,34 @@ test('a run goes on until the third mistake, then reports what happened', async 
   await openQueue(page);
   await expect(text(page, '0 of 5 reviewed', true)).toBeVisible();
   await expect(text(page, '0 days', true)).toBeVisible();
+});
+
+test('a page reviewed before the run earns nothing, and the rows add up to the points of the run', async ({ page }) => {
+  const seen = caseWith(['caught', 'got-through'], (c) => c.difficulty === 3 && c.diagnosis !== null);
+  const fresh = caseWith(['clean-approve']);
+  const later = caseWith(['got-through'], (c) => c !== seen);
+  await seed(
+    page,
+    savedGame({
+      reviews: [madeReview(seen, 'got-through', { day: TODAY, mode: 'practice' })],
+      onCall: { run: { id: 'run-1', startedAt: 1, order: [seen.id, fresh.id, later.id] }, best: null },
+    })
+  );
+  await page.goto(`/review/${seen.id}?mode=oncall&run=run-1`);
+  await expect(text(page, 'Page 1', true)).toBeVisible();
+  await decide(page, seen, decisionFor(seen, 'caught')!);
+  await diagnose(page, seen, true, { counted: false });
+  await expect(heading(page, 'Caught it', 1)).toBeVisible();
+  await expect(text(page, 'Seen before, no points').first()).toBeVisible();
+  await button(page, 'Next page').click();
+  const done = await play(page, answer(fresh, true));
+  await button(page, 'Take a break').click();
+
+  await expect(text(page, `2 pages handled, 2 went well, ${done.points} points from first attempts.`)).toBeVisible();
+  await expect(row(page, seen).getByText('Seen before', { exact: true })).toBeVisible();
+  await expect(row(page, seen).getByText('0 pts', { exact: true })).toBeVisible();
+  await expect(row(page, fresh).getByText(`${done.points} pts`, { exact: true })).toBeVisible();
+  await expect(row(page, fresh).getByText('Seen before')).toBeHidden();
 });
 
 test('a run can be left and picked up at the same page, with the same budget', async ({ page }) => {

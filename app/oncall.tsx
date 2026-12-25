@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/common/empty-state';
 import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { plural } from '@/components/game/dates';
-import { reviewHref } from '@/components/game/progress';
+import { firstReviewMap, reviewHref } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { continueRun, startRun } from '@/components/oncall/start-run';
@@ -63,6 +63,8 @@ export default function OnCallScreen() {
     [run, reviews]
   );
 
+  const firsts = React.useMemo(() => firstReviewMap(reviews), [reviews]);
+
   let body: React.ReactNode;
   if (!hydrated) {
     body = <Skeleton className="h-64 w-full" />;
@@ -91,8 +93,16 @@ export default function OnCallScreen() {
           <View className="border-border overflow-hidden rounded-lg border border-b-0">
             {runReviews.map((r) => {
               const c = getCase(r.caseId);
+              // A page earns points only on the first ever attempt, so the rows add up to the points of the run.
+              const counted = firsts.get(r.caseId) === r;
               return c ? (
-                <PrRow key={r.caseId} item={c} review={r} onPress={() => router.push(reviewHref(c.id, 'oncall', { run: r.run }))} />
+                <PrRow
+                  key={r.caseId}
+                  item={c}
+                  review={counted ? r : { ...r, points: 0 }}
+                  extra={counted ? undefined : <Text className="text-muted-foreground text-xs">Seen before</Text>}
+                  onPress={() => router.push(reviewHref(c.id, 'oncall', { run: r.run }))}
+                />
               ) : null;
             })}
           </View>
