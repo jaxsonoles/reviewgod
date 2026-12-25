@@ -218,7 +218,7 @@ describe('shiftFor', () => {
 });
 
 describe('reviewHref', () => {
-  it('builds the base route params and includes pos, retry, and run only when truthy', () => {
+  it('builds the base route params and includes pos, retry, and day only when given', () => {
     expect(reviewHref('case-1', 'shift')).toEqual({
       pathname: '/review/[id]',
       params: { id: 'case-1', mode: 'shift' },
@@ -237,6 +237,11 @@ describe('reviewHref', () => {
     expect(reviewHref('case-1', 'oncall', { pos: 2, retry: true })).toEqual({
       pathname: '/review/[id]',
       params: { id: 'case-1', mode: 'oncall', pos: '2', retry: '1' },
+    });
+
+    expect(reviewHref('case-1', 'practice', { day: '2026-12-16' })).toEqual({
+      pathname: '/review/[id]',
+      params: { id: 'case-1', mode: 'practice', day: '2026-12-16' },
     });
 
     // Falsy optional values are omitted rather than serialized as "0" / "false" / "".

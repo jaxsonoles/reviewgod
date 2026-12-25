@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { CASES, CATEGORY_LABELS } from '@/lib/game/cases';
-import { reviewedInLibrary } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import type { Category } from '@/lib/game/types';
 import { router } from 'expo-router';
@@ -30,11 +29,17 @@ export default function PracticeScreen() {
   const [status, setStatus] = React.useState(ANY);
   const [difficulty, setDifficulty] = React.useState(ANY);
   const [repo, setRepo] = React.useState(ANY);
-  const [category, setCategory] = React.useState(ANY);
+  const [pickedCategory, setCategory] = React.useState(ANY);
 
-  const seen = React.useMemo(() => firstReviewMap(reviews), [reviews]);
   const shift = useShift();
   const pending = React.useMemo(() => pendingShiftIds(shift), [shift]);
+  // A case that waits in today's shift counts as not reviewed here, in the rows and in the filters: what an older
+  // review says would give the case away.
+  const seen = React.useMemo(() => {
+    const first = firstReviewMap(reviews);
+    for (const id of pending) first.delete(id);
+    return first;
+  }, [reviews, pending]);
   const next = React.useMemo(() => nextUnreviewed(reviews, shift), [reviews, shift]);
 
   const repoOptions: FilterOption[] = React.useMemo(
@@ -47,6 +52,9 @@ export default function PracticeScreen() {
     for (const c of CASES) if (seen.has(c.id) && c.category) cats.add(c.category);
     return [{ value: ANY, label: 'All categories' }, ...[...cats].sort().map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))];
   }, [seen]);
+  // A category can leave the list while it is chosen: at midnight its last case can go into the new shift.
+  const category = categoryOptions.some((o) => o.value === pickedCategory) ? pickedCategory : ANY;
+  const reviewedCount = CASES.filter((c) => seen.has(c.id)).length;
 
   const list = CASES.filter((c) => {
     const reviewed = seen.has(c.id);
@@ -91,7 +99,7 @@ export default function PracticeScreen() {
   return (
     <Page
       title="Practice"
-      subtitle={`Every case in the library. ${hydrated ? `${reviewedInLibrary(reviews)} of ${CASES.length} reviewed. ` : ''}Retries are for learning and earn nothing.`}
+      subtitle={`Every case in the library. ${hydrated ? `${reviewedCount} of ${CASES.length} reviewed. ` : ''}Retries are for learning and earn nothing.`}
       aside={hydrated ? nextButton : undefined}>
       {!hydrated ? (
         <ListSkeleton rows={6} />

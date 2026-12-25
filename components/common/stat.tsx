@@ -41,7 +41,7 @@ export function StatGroup({ children, className }: { children: React.ReactNode; 
   );
 }
 
-/** A ratio as a whole percentage, or null when there is nothing to measure yet. */
+/** A ratio as a whole percentage, or null when there is nothing to measure yet. Not for uptime, see `formatUptime`. */
 export function pct(ratio: number | null): string | null {
   return ratio === null ? null : `${Math.round(ratio * 100)}%`;
 }

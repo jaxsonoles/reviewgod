@@ -12,7 +12,7 @@ Expo app (iOS, Android, web) with expo-router. Works offline, no account, no ser
 2. **Review.** Read the description and diff. Tap a line to leave a blocking comment there, then "Request changes"; or "Approve". One optional hint ("Ask a teammate").
 3. **Diagnose.** Only after a direct or near hit: pick what breaks, from three options. Bonus points.
 4. **What actually happened.** Verdict, real timeline (merged, days unfixed, reverted), the real quote from the fix, why, the real fix diff, the lesson, links to the commits.
-5. **Shift report** after five. Score, what got through, streak, share text.
+5. **Shift report** after five. Score, what got through, streak, share text. All of it is about that shift: its uptime is of its own reviews, and an older report shows the streak as it stood at the end of that day.
 
 Other places: **Practice** (every case, filter by status, category, difficulty), **Post-mortems** (everything you reviewed, the ones that got through first, retry), **Performance review** (rank, catch rate, false alarms, accuracy by category, settings, licences).
 
@@ -30,7 +30,7 @@ Other places: **Practice** (every case, filter by status, category, difficulty),
 
 Points = base x difficulty multiplier (1, 1.5, 2), minus 30% if the hint was used, plus 50 for a correct diagnosis. Rounded to whole numbers.
 
-Signature idea: **your uptime.** The home screen has a status-page strip, one bar per day, whose shape and colour show how that day's shift went. A bug you approve is an incident in your production. Uptime is the share of counted reviews with no incident (nothing got through, no false alarm). Blocking on the wrong line is amber, not an incident.
+Signature idea: **your uptime.** The home screen has a status-page strip, one bar per day, whose shape and colour show how that day's shift went. A bug you approve is an incident in your production. Uptime is the share of counted reviews with no incident (nothing got through, no false alarm). Blocking on the wrong line is amber, not an incident. It is shown with one decimal, rounded down, and the same everywhere (`formatUptime`): 100% means that there was no incident at all.
 
 ## Honesty rules
 - Anything presented as history must come from the case data. Invented flavour (pager alerts, ranks) must read as the game, never as something that happened to the real project.
@@ -67,7 +67,10 @@ export interface DayStatus { day: string; state: 'none'|'partial'|'ok'|'degraded
 export function uptimeStrip(reviews: Review[], today: string, days: number, all?: GameCase[], packs?: SavedShift[]): DayStatus[]; // oldest first
 export interface Rank { id: string; title: string; min: number; blurb: string }
 export const RANKS: Rank[]; export function rankFor(points: number): { rank: Rank; next: Rank | null; progress: number };
-export function shareText(day: string, reviews: Review[], packs?: SavedShift[], url?: string): string; // no titles, repos or ids; a streak of 2 or more; `expo.extra.publicUrl` last, if set
+export function uptimeOf(counted: Review[]): number | null; // of the reviews it is given
+export function formatUptime(uptime: number): string; // '99.5%', never '100%' after an incident
+export function streakAfter(byDay: Map<string, ShiftDay>, day: string): number; // at the end of `day`; 0 if that shift was not finished
+export function shareText(day: string, reviews: Review[], packs?: SavedShift[], url?: string): string; // that shift's uptime; no titles, repos or ids; a streak of 2 or more; `expo.extra.publicUrl` last, if set
 // store.ts  (zustand + AsyncStorage, versioned, survives corrupt data)
 export const useGame: // { hydrated, reviews, settings: { haptics, theme: 'system'|'light'|'dark', onboarded }, addReview, setSetting, reset }
 ```

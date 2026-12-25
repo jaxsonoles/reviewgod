@@ -106,10 +106,14 @@ export type ReviewMode = Review['mode'];
 /** What the review screen can be showing. The tutorial is never saved, so no review has it as its mode. */
 export type FlowMode = ReviewMode | 'tutorial';
 
-/** All of this ends up in the address on web, which the host sees: nothing that is unique to a player or a run. */
-export function reviewHref(id: string, mode: ReviewMode, extra?: { pos?: number; retry?: boolean }) {
-  const params: { id: string; mode: ReviewMode; pos?: string; retry?: string } = { id, mode };
+/**
+ * `day` is for a page of an older shift: the review made in that shift, not the player's first one.
+ * All of this ends up in the address on web, which the host sees: nothing that is unique to a player or a run.
+ */
+export function reviewHref(id: string, mode: ReviewMode, extra?: { pos?: number; retry?: boolean; day?: string }) {
+  const params: { id: string; mode: ReviewMode; pos?: string; retry?: string; day?: string } = { id, mode };
   if (extra?.pos) params.pos = String(extra.pos);
   if (extra?.retry) params.retry = '1';
+  if (extra?.day) params.day = extra.day;
   return { pathname: '/review/[id]' as const, params };
 }

@@ -155,9 +155,20 @@ export function countedReviews(reviews: readonly Review[]): Review[] {
   return reviews.filter((r) => counted.delete(r));
 }
 
-function uptimeOf(counted: readonly Review[]): number | null {
+/** The share of these reviews without an incident, or null when there are none. */
+export function uptimeOf(counted: readonly Review[]): number | null {
   if (counted.length === 0) return null;
   return counted.filter((r) => !isIncident(r.verdict)).length / counted.length;
+}
+
+/** Uptime in tenths of a percent, rounded down: 1000 only when there was no incident at all. */
+export function uptimeTenths(uptime: number): number {
+  return Math.floor(uptime * 1000);
+}
+
+/** Uptime as every screen and the shared text show it, such as "99.5%". */
+export function formatUptime(uptime: number): string {
+  return `${uptimeTenths(uptime) / 10}%`;
 }
 
 function shiftPackTarget(poolSize: number): number {
@@ -240,6 +251,14 @@ function computeStreaks(
   }
 
   return { streak, bestStreak };
+}
+
+/**
+ * The streak as it stood at the end of `day`, whatever was played later.
+ * An unfinished day has none: the one before it ended there.
+ */
+export function streakAfter(byDay: Map<string, ShiftDay>, day: string): number {
+  return byDay.get(day)?.finished ? computeStreaks(byDay, day).streak : 0;
 }
 
 export function stats(
@@ -372,7 +391,10 @@ function square(v: Verdict): string {
   return isIncident(v) ? '🟥' : '🟨';
 }
 
-/** What the player shares about one shift: no titles, projects or answers. `url` goes last, if there is one. */
+/**
+ * What the player shares about one shift: no titles, projects or answers. `url` goes last, if there is one.
+ * All of it is about that shift alone, so it reads the same however much is played later.
+ */
 export function shareText(
   day: string,
   reviews: Review[],
@@ -381,15 +403,13 @@ export function shareText(
 ): string {
   const byDay = shiftDays(reviews, packs);
   const shift = byDay.get(day)?.reviews ?? [];
-  // As it stood on that day, so sharing an old report does not borrow today's streak.
-  // An unfinished day has none: the one before it may have ended there.
-  const streak = byDay.get(day)?.finished ? computeStreaks(byDay, day).streak : 0;
-  const uptime = uptimeOf(countedReviews(reviews));
+  const streak = streakAfter(byDay, day);
+  const uptime = uptimeOf(shift);
   const score = `${shift.filter((r) => isGood(r.verdict)).length}/${shift.length}`;
   return [
     `Got Through #${shiftNumber(day)}`,
     shift.map((r) => square(r.verdict)).join(''),
-    uptime === null ? score : `${score} · ${Math.round(uptime * 100)}% uptime`,
+    uptime === null ? score : `${score} · ${formatUptime(uptime)} uptime`,
     streak >= 2 ? `Streak ${streak} days` : '',
     url,
   ]

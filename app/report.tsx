@@ -1,6 +1,5 @@
 import { EmptyState } from '@/components/common/empty-state';
 import { ScreenErrorBoundary } from '@/components/common/error-view';
-import { pct } from '@/components/common/stat';
 import { formatDay, plural } from '@/components/game/dates';
 import { reviewHref, useShift } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
@@ -24,7 +23,7 @@ import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
 import { linkedDay, shiftNumber } from '@/lib/game/daily';
 import { isGood } from '@/lib/game/scoring';
-import { shareText, shiftDays, stats } from '@/lib/game/stats';
+import { formatUptime, shareText, shiftDays, stats, streakAfter, uptimeOf } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -54,6 +53,9 @@ export default function ReportScreen() {
   const shift = useShift();
   const isToday = day === today;
   const unfinished = isToday && !shift.complete && shift.next >= 0;
+  // Today's streak can still grow. That of another day stays as that day left it.
+  const streak = isToday ? st.streak : streakAfter(days, day);
+  const uptime = uptimeOf(list);
   const points = list.reduce((n, r) => n + r.points, 0);
   const shownPoints = useCountUp(points, { duration: 900, delay: 300 });
   const gotThrough = list.filter((r) => r.verdict === 'got-through');
@@ -73,7 +75,7 @@ export default function ReportScreen() {
       <EmptyState
         icon={ClipboardList}
         title="No report for this day"
-        body={isToday ? 'Review today’s pull requests and the report writes itself.' : 'There was no shift that day.'}
+        body={isToday ? 'Review today’s pull requests and the report writes itself.' : 'You did not review anything in that shift.'}
         action={
           <Button onPress={() => router.dismissTo('/')}>
             <Text>Go to the queue</Text>
@@ -100,11 +102,11 @@ export default function ReportScreen() {
             <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-2">
               <Fact label="Went well" value={`${list.filter((r) => isGood(r.verdict)).length} of ${list.length}`} />
               <Fact label="Got through" value={String(gotThrough.length)} />
-              <Fact label="Streak" value={plural(st.streak, 'day')} />
+              <Fact label="Streak" value={plural(streak, 'day')} />
             </View>
           </View>
           <View className={cn('gap-3', wide ? 'w-[360px]' : 'w-full max-w-[440px]')}>
-            <ShareCard shiftNo={shiftNumber(day)} date={formatDay(day, { weekday: true, year: true })} reviews={list} uptime={pct(st.uptime) ?? 'No'} />
+            <ShareCard shiftNo={shiftNumber(day)} date={formatDay(day, { weekday: true, year: true })} reviews={list} uptime={uptime === null ? 'No' : formatUptime(uptime)} />
             <ShareButton text={shareText(day, reviews, packs)} />
           </View>
         </View>
@@ -115,7 +117,7 @@ export default function ReportScreen() {
             {list.map((r) => {
               const c = getCase(r.caseId);
               return c ? (
-                <PrRow key={r.caseId} item={c} review={r} href={reviewHref(c.id, isToday ? 'shift' : 'practice')} />
+                <PrRow key={r.caseId} item={c} review={r} href={isToday ? reviewHref(c.id, 'shift') : reviewHref(c.id, 'practice', { day })} />
               ) : null;
             })}
           </View>

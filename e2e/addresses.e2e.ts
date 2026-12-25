@@ -107,7 +107,7 @@ test('a report for a day without a shift says so, and a broken date means today'
   await openQueue(page);
   await page.goto(`/report?day=${LAUNCH_DAY}`);
   await expect(heading(page, 'Shift 1 report', 1)).toBeVisible();
-  await expect(text(page, 'There was no shift that day.')).toBeVisible();
+  await expect(text(page, 'You did not review anything in that shift.')).toBeVisible();
   await page.goto('/report?day=yesterday');
   await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
   await button(page, 'Go to the queue').click();
