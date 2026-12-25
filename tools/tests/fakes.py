@@ -48,7 +48,7 @@ class FakeGitHub:
 
     def api(self, path: str, /, use_cache: bool = True, trust: object = None, **params) -> object:
         self.asked.append(path)
-        if path.endswith(("/commits/HEAD", "/license")) and use_cache:
+        if path.endswith(("/commits/HEAD", "/license")) and use_cache and not (trust and path.endswith("/license")):
             raise AssertionError("a cached HEAD or licence can be days old")
         if path not in self.responses:
             raise gh.NotFound(path)

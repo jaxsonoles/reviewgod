@@ -697,7 +697,7 @@ class UpstreamLicenceTests(BundleCase):
 
     def test_a_project_without_a_licence_file_is_a_problem_and_not_a_crash(self):
         del self.hub.responses[f"repos/{fakes.REPO}/license"]
-        self.assertIn("pallets/click: GitHub does not have", self.online()[0])
+        self.assertRegex("\n".join(self.online()), r"^pallets/click: GitHub does not have a licence file for pallets/click, .* ask in an issue\b.*$")
 
 
 class MainTests(BundleCase):

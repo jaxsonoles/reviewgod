@@ -346,6 +346,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
     orig = None
     if repo_ok and named:
+        missing = no_licence_file(repo)
+        run.check(missing is None, missing)
         with run.part():
             orig = gh.commit(repo, a["original"])
     if orig is None:
@@ -507,10 +509,36 @@ def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
     return next((t for t in texts if t is not None), None)
 
 
-def licence_file(repo: str) -> dict:
+def licence_file(repo: str, use_cache: bool = False) -> dict:
     """What GitHub names as the licence of the project: its `path` and its `html_url`. Not from the cache: the file can have
-    been moved, or the branch in its address renamed, since the last build."""
-    return gh.api(f"repos/{repo}/license", use_cache=False)
+    been moved, or the branch in its address renamed, since the last build. That it had none is never taken from the cache."""
+    try:
+        return gh.api(f"repos/{repo}/license", use_cache=use_cache, trust=lambda found: True)
+    except gh.NotFound as err:
+        raise Bad(f"GitHub does not have a licence file for {repo}, or does not show it, and the game may not show code without its "
+                  "licence. Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the "
+                  "bundle can still be built again with --only") from err
+
+
+def licensed() -> set[str]:
+    """The projects with a licence in the bundle as it is."""
+    try:
+        return set(json.loads((ROOT / "content" / "licenses.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def no_licence_file(repo: str) -> str | None:
+    """Why a case of this project cannot be in the game, or None if there is a licence to put next to it. GitHub is only asked
+    about a project that has none in the bundle yet, so checking the cases that are in it costs no request more. A full build
+    asks about all of them after this, in licences()."""
+    if repo in licensed():
+        return None
+    try:
+        licence_file(repo, use_cache=True)
+    except Bad as err:
+        return str(err)
+    return None
 
 
 def licence(repo: str, file: dict) -> dict:
