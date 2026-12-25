@@ -3,6 +3,16 @@
 export const NAV_TIMEOUT_MS = 3000;
 
 /**
+ * A copy of a response that a page load accepts. Browsers refuse to answer a page load with a response
+ * that followed a redirect, and some hosts redirect /page.html to /page.
+ * @param {Response} res
+ */
+function withoutRedirect(res) {
+  if (!res.redirected) return res;
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+
+/**
  * @param {Cache} cache
  * @param {string} url
  * @param {string} origin
@@ -14,7 +24,7 @@ async function cacheOne(cache, url, origin, fetchImpl, requestInit) {
   const req = new Request(fullUrl, requestInit);
   const res = await fetchImpl(req);
   if (!res.ok) throw new Error(`Precache failed for ${url}: ${res.status}`);
-  await cache.put(fullUrl, res);
+  await cache.put(fullUrl, withoutRedirect(res));
 }
 
 /**
@@ -106,6 +116,8 @@ function handleNavigate(request, pathname, { files, origin, cachesApi, fetchImpl
         }
         if (res.status >= 500) {
           const cached = await cachedPromise;
+          // The error page is not shown, so its download is stopped.
+          if (cached) Promise.resolve(res?.body?.cancel?.()).catch(() => {});
           finish(cached || res);
           return;
         }
@@ -121,10 +133,33 @@ function handleNavigate(request, pathname, { files, origin, cachesApi, fetchImpl
 }
 
 /**
+ * Fetches a file the cache does not have. A file from the precache list is stored on the way, because it
+ * can only be missing if it failed while the worker installed. Without this it would stay missing offline
+ * until the next release.
+ * @param {Request} request
+ * @param {string} pathname
+ * @param {{ files: Set<string>; origin: string; cacheName?: string; cachesApi: CacheStorage; fetchImpl: typeof fetch }} opts
+ * @returns {Promise<Response>}
+ */
+async function fetchAndKeep(request, pathname, { files, origin, cacheName, cachesApi, fetchImpl }) {
+  const res = await fetchImpl(request);
+  // Only whole files: a 206 holds part of one, and a request with a Range header must not fill the cache.
+  if (!cacheName || res.status !== 200 || !files.has(pathname) || request.headers.has('range')) return res;
+  try {
+    const cache = await cachesApi.open(cacheName);
+    await cache.put(new URL(pathname, origin).href, withoutRedirect(res.clone()));
+  } catch {
+    // A full disk must not keep the file from the page.
+  }
+  return res;
+}
+
+/**
  * @param {Request} request
  * @param {{
  *   files: Set<string>;
  *   origin: string;
+ *   cacheName?: string;
  *   cachesApi?: CacheStorage;
  *   fetchImpl?: typeof fetch;
  *   timeoutMs?: number;
@@ -138,6 +173,7 @@ export function handleFetch(
   {
     files,
     origin,
+    cacheName,
     cachesApi = caches,
     fetchImpl = fetch,
     timeoutMs = NAV_TIMEOUT_MS,
@@ -158,5 +194,7 @@ export function handleFetch(
       clearTimer,
     });
   }
-  return cachesApi.match(request, { ignoreSearch: true }).then((hit) => hit || fetchImpl(request));
+  return cachesApi
+    .match(request, { ignoreSearch: true })
+    .then((hit) => hit || fetchAndKeep(request, url.pathname, { files, origin, cacheName, cachesApi, fetchImpl }));
 }

@@ -123,7 +123,7 @@ describe('the error screens', () => {
     expect(done).toEqual(['dismissTo /', 'load /']);
   });
 
-  it('lets a new player past a broken introduction, before the queue decides where they belong', () => {
+  it('lets a new player past a broken introduction, before the queue decides where they belong', async () => {
     useGame.setState((s) => ({ settings: { ...s.settings, onboarded: false } }));
     let seen: boolean | undefined;
     fake.move = () => {
@@ -132,6 +132,8 @@ describe('the error screens', () => {
     draw(ScreenErrorBoundary, { onLeave: markOnboarded });
     buttons[HOME]();
     expect(seen).toBe(true);
+    // The button also retries a moment later. Waited for here, or it would land in the next test.
+    await settle();
     useGame.setState((s) => ({ settings: { ...s.settings, onboarded: false } }));
   });
 });

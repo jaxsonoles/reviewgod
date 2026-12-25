@@ -205,7 +205,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           fresh={phase.fresh}
           moments={phase.moments}
           counted={counted}
-          comment={phase.fresh ? comment.trim() : undefined}
+          // A comment drafted on a line and then left behind by approving was never sent.
+          comment={phase.fresh && phase.review.decision.type === 'request-changes' ? comment.trim() : undefined}
           bottomInset={insets.bottom}
           actions={
             mode === 'tutorial' ? (
@@ -223,7 +224,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     return (
       <View className="bg-background flex-1">
         {topBar}
-        <ScrollView contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
+        {/* Its own key: without one React reuses the review's scroll view here, scrolled as far down as it was. */}
+        <ScrollView key="diagnose" contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
           <DiagnosisStep
             diagnosis={item.diagnosis}
             line={blockedLine(item, phase.decision)}
@@ -310,6 +312,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       {topBar}
       {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
       <ScrollView
+        key="review"
         ref={scroller}
         onLayout={onViewLayout}
         className="flex-1"
