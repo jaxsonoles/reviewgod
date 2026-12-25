@@ -25,6 +25,7 @@ class BuildCase(unittest.TestCase):
         for target, name, value in (
             (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
             (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
+            (build_cases, "others", lambda: self.hub.others),
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
         ):
             patch = mock.patch.object(target, name, value)
@@ -207,6 +208,25 @@ class BugCaseTests(BuildCase):
         for field, sha in (("original", ORIGINAL), ("fix", FIX)):
             self.hub.responses[f"repos/{REPO}/commits/{short[field]}"] = self.commit(sha)
         self.assertEqual(self.build(bug(**short)), self.build(bug()))
+
+    def test_a_commit_has_one_case_and_nothing_is_asked_for_before_that_is_known(self):
+        for sha in (ORIGINAL, ORIGINAL[:7], ORIGINAL[:9].upper()):
+            for place, why in (("content/annotations/other.json", "already has a case: content/annotations/other.json"),
+                               ("content/rejected/other.json", "was looked at before and turned down. content/rejected/other.json says why")):
+                for original in (ORIGINAL, ORIGINAL[:8]):
+                    with self.subTest(sha=sha, place=place, original=original):
+                        self.hub.asked.clear()
+                        self.hub.others = [(place, clean(original=sha))]
+                        self.rejects(bug(original=original), f"^{re.escape(f'original {original} of {REPO} {why}')}$")
+                        self.assertEqual(self.hub.asked, [])
+
+    def test_the_case_itself_or_one_of_another_commit_or_project_is_not_in_its_way(self):
+        self.hub.others = [("content/annotations/click-total-none.json", bug()), ("content/annotations/a.json", clean(original=FIX)),
+                           ("content/annotations/b.json", {**clean(), "repo": "pallets/flask"}), ("content/rejected/c.json", {}),
+                           ("content/annotations/d.json", clean(original="")), ("content/annotations/e.json", clean(original=5))]
+        self.build(bug())
+        self.hub.others = [("content/rejected/click-total-none.json", bug())]  # taken back without a word of why
+        self.rejects(bug(), "turned down")
 
     def test_the_repository_must_be_on_the_licence_list(self):
         self.rejects(bug(repo="someone/private"), "not on the permissive licence list")

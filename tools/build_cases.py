@@ -234,6 +234,34 @@ def names_commit(sha: str, c: dict) -> bool:
     return c["sha"].startswith(sha.lower())
 
 
+def others() -> Iterator[tuple[str, dict]]:
+    """Every annotation there is and every case that was turned down, each with its place. One that cannot be read is left
+    out: that is not the fault of the case that is looked at."""
+    for folder in (ANNOTATIONS, ANNOTATIONS.parent / "rejected"):
+        for p in sorted(folder.glob("*.json")):
+            try:
+                a = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(a, dict):
+                yield f"content/{folder.name}/{p.name}", a
+
+
+def same_change(a: dict) -> str | None:
+    """Why there can be no case about this commit, because there is one or there was, or None. Either hash can be cut short.
+    An annotation with the same id is this one, or a copy of it that someone is working on."""
+    sha = a["original"].lower()
+    for place, b in others():
+        turned_down = place.startswith("content/rejected/")
+        if b.get("repo") != a["repo"] or not is_hash(b.get("original")) or (b.get("id") == a.get("id") and not turned_down):
+            continue
+        other = b["original"].lower()
+        if sha.startswith(other) or other.startswith(sha):
+            return (f"original {a['original']} of {a['repo']} was looked at before and turned down. {place} says why" if turned_down
+                    else f"original {a['original']} of {a['repo']} already has a case: {place}")
+    return None
+
+
 def is_line(x: object) -> bool:
     """Whether it can point at a line. In Python True == 1.0 == 1, but the bundle would have what the annotation has."""
     return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
@@ -381,6 +409,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     links()
     orig = None
     if repo_ok and named:
+        taken = same_change(a)
+        run.check(taken is None, taken)
         missing = no_licence_file(repo)
         run.check(missing is None, missing)
         with run.part():
@@ -735,7 +765,11 @@ def main() -> int:
         for p in paths:
             try:
                 need(p.is_file(), "there is no such file")
-                a = json.loads(p.read_text(encoding="utf-8"))
+                try:
+                    text = p.read_text(encoding="utf-8")
+                except OSError as err:
+                    raise Bad(f"the file cannot be read: {err.strerror}") from err
+                a = json.loads(text)
                 if mode in ("--show", "--blind"):
                     need(isinstance(a, dict), "annotation must be a JSON object")
                     id_ok = isinstance(a.get("id"), str) and a["id"] == p.stem and a["id"] not in ids

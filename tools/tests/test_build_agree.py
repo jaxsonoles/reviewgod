@@ -59,6 +59,8 @@ BROKEN = {
     "no original": (without("original"), None, "original is missing"),
     "original is no hash": (bug(original="v8.1.0"),),
     "original is a tag that looks like a hash": (bug(original="20240131"), tag(ORIGINAL)),
+    "a commit that has a case": (bug(), lambda hub: hub.others.append(("content/annotations/other.json", clean()))),
+    "a commit that was turned down": (bug(), lambda hub: hub.others.append(("content/rejected/other.json", clean()))),
     "no licence file": (bug(), lambda hub: hub.responses.pop(f"repos/{REPO}/license")),
     "original is not there": (bug(original="f" * 40),),
     "original is a merge": (bug(), lambda hub: hub.responses[commit(ORIGINAL)]["parents"].append({"sha": HEAD})),
@@ -148,7 +150,7 @@ class AgreeTests(unittest.TestCase):
             change(hub)
         with mock.patch.object(gh, "api", hub.api), mock.patch.object(gh, "raw", hub.raw), \
                 mock.patch.object(build_cases, "diff_file", fakes.remembered_diffs(hub)), \
-                mock.patch.object(build_cases, "licensed", set), \
+                mock.patch.object(build_cases, "licensed", set), mock.patch.object(build_cases, "others", lambda: hub.others), \
                 mock.patch.object(build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")), contextlib.redirect_stdout(io.StringIO()):
             refused, errors = None, []
             try:

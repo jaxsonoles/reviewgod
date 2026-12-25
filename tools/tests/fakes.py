@@ -37,6 +37,7 @@ class FakeGitHub:
     def __init__(self) -> None:
         self.responses: dict[str, object] = {}
         self.files: dict[tuple[str, str], str | bytes] = {}
+        self.others: list[tuple[str, dict]] = []  # what build_cases.others() finds, for the tests that put it in its place
         self.asked: list[str] = []
         # What was asked for past the cache. A request with `trust` may come from the cache, so the guard in api() lets it
         # through: a test of something that must be fresh looks here.

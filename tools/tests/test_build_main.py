@@ -21,6 +21,7 @@ DAILY_TS = "export const LAUNCH_DAY = '2026-12-16';\nexport const SEASON_DAYS = 
 OLD_BUNDLE = {"builtAt": "2026-01-01", "cases": []}
 _REAL_API = gh.api
 _REAL_SEASON = build_cases.current_season
+_REAL_OTHERS = build_cases.others
 
 
 class MainTests(unittest.TestCase):
@@ -42,6 +43,8 @@ class MainTests(unittest.TestCase):
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
             # The day the season is worked out from. Tests that care set their own.
             (build_cases, "current_season", lambda: 1),
+            # Most cases here are of the same commit. Tests of that rule read the folders.
+            (build_cases, "others", lambda: self.hub.others),
         ):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -605,6 +608,65 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--check", str(self.annotations / "typo.json"))
         self.assertEqual(code, 1)
         self.assertIn("REJECTED typo.json: Bad: there is no such file", out)
+
+    def test_a_file_that_cannot_be_read_is_rejected_by_name_and_the_rest_are_still_checked(self):
+        self.annotate(fakes.bug())
+        locked = self.annotate(fakes.bug(id="locked"))
+        read_text = Path.read_text
+
+        def refused(path, *args, **options):
+            if path == Path(locked):
+                raise PermissionError(13, "Permission denied", str(path))
+            return read_text(path, *args, **options)
+
+        for mode in ("--check", "--show", "--blind"):
+            with self.subTest(mode=mode), mock.patch.object(Path, "read_text", refused):
+                code, out = self.run_main(mode)
+                self.assertEqual(code, 1)
+                self.assertIn("REJECTED locked.json: Bad: the file cannot be read: Permission denied\n", out)
+                self.assertIn("1 ok, 1 rejected", out)
+
+    # One case for a commit.
+
+    def test_a_second_case_of_a_commit_is_rejected_also_when_only_its_file_is_named(self):
+        first, second = self.annotate(fakes.bug(since=2)), self.annotate(fakes.clean(since=2, original=fakes.ORIGINAL[:10]))
+        self.hub.responses[f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL[:10]}"] = self.hub.responses[f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}"]
+        self.keep_old_bundle()
+        said = "REJECTED click-total-simplify.json: Bad: original b2b2b2b2b2 of pallets/click already has a case: content/annotations/click-total-none.json"
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            for args in (["--check", second], ["--check"], [], ["--only", "click-total-simplify"]):
+                with self.subTest(args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 1)
+                    self.assertIn(said, out)
+                    self.assert_nothing_written()
+            for mode in ("--show", "--blind"):
+                out = self.run_main(mode, second)[1]
+                self.assertIn("--- CHANGE", out)
+                self.assertEqual("  - original b2b2b2b2b2 of pallets/click already has a case" in out, mode == "--show")
+            Path(first).unlink()
+            self.assertEqual(self.run_main("--check", second)[0], 0)
+
+    def test_a_case_that_was_turned_down_is_rejected_when_it_comes_back(self):
+        path = self.annotate(fakes.bug())
+        folder = self.root / "content" / "rejected"
+        folder.mkdir()
+        for name, text in (("not-json", "{"), ("a-list", "[]"), ("empty", "{}")):
+            (folder / f"{name}.json").write_text(text, encoding="utf-8")
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", path)[0], 0)
+            (folder / "old-name.json").write_text(json.dumps(fakes.bug(id="old-name", rejected="Not fair.")), encoding="utf-8")
+            code, out = self.run_main("--check", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"REJECTED click-total-none.json: Bad: original {fakes.ORIGINAL} of pallets/click was looked at before and turned down. "
+                      "content/rejected/old-name.json says why\n", out)
+
+    def test_a_copy_of_a_case_in_another_folder_can_be_checked(self):
+        path = Path(self.annotate(fakes.bug()))
+        copy = self.root / path.name
+        copy.write_text(json.dumps(fakes.bug(hint="Which items?")), encoding="utf-8")
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", str(copy))[0], 0)
 
     def test_the_cases_are_not_replaced_when_their_licences_cannot_be_fetched(self):
         self.annotate(fakes.bug(since=2))

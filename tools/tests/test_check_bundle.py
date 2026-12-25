@@ -85,6 +85,7 @@ class BundleCase(unittest.TestCase):
             "base": {"ref": "main", "repo": {"full_name": fakes.REPO}}}
         for target, name, value in (
             (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
+            (build_cases, "others", lambda: self.hub.others),
             (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
             (check_bundle, "dt", fakes.frozen("2026-12-20T09:00:00")),
