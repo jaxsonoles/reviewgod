@@ -89,6 +89,21 @@ test.describe('two tabs', () => {
     }
   });
 
+  test('a tab that slept while another saved and closed does not write over what it missed', async ({ page, context }) => {
+    // Browsers freeze background tabs, and a frozen tab is not told that storage changed.
+    await page.addInitScript(() => window.addEventListener('storage', (e) => e.stopImmediatePropagation(), { capture: true }));
+    await seed(page, savedGame());
+    await page.goto(`/review/${extra[0].item.id}`);
+    await expectReviewing(page, extra[0].item);
+    const other = await openTab(context);
+    await other.goto(`/review/${extra[1].item.id}`);
+    await play(other, extra[1]);
+    await expectSaved(other, [extra[1]]);
+    await other.close();
+    await button(page, 'Approve').click();
+    await expectSaved(page, extra.slice(0, 2));
+  });
+
   test('a case answered in both tabs counts once, with the first answer', async ({ page, context }) => {
     const { item } = plan.find((p) => p.verdict === 'false-alarm')!;
     const first = { item, verdict: 'false-alarm', decision: decisionFor(item, 'false-alarm')! } as const;
