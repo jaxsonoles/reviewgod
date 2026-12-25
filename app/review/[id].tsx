@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CASES, getCase } from '@/lib/game/cases';
 import type { Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import * as React from 'react';
 
 export { ReviewErrorBoundary as ErrorBoundary };
@@ -37,7 +37,11 @@ export default function ReviewScreen() {
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
   const shift = useShift();
-  const freshStarts = useFreshStarts((s) => s.count);
+  // Taken over only while this screen is on top. Under another one it waits until the player comes back to it.
+  const onTop = useIsFocused();
+  const latest = useFreshStarts((s) => s.count);
+  const [freshStarts, setFreshStarts] = React.useState(latest);
+  if (onTop && freshStarts !== latest) setFreshStarts(latest);
   const item = getCase(String(params.id ?? ''));
   const asked = params.retry === '1';
 

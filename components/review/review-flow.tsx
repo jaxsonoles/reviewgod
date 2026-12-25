@@ -20,6 +20,7 @@ import type { Review } from '@/lib/game/stats';
 import { sameReview, useGame } from '@/lib/game/store';
 import type { GameCase, LineRef } from '@/lib/game/types';
 import { cn } from '@/lib/utils';
+import { useIsFocused } from 'expo-router';
 import * as React from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -99,8 +100,9 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   // One undecided attempt at this case. Leaving and coming back keeps its clock and its hint.
   const [attemptKey] = React.useState(() => attemptKeyFor({ mode, caseId: item.id, run, retry, shiftDay }));
   const [carried] = React.useState(() => sink.recall(attemptKey));
-  // Time on the diff, from first sight to the decision, paused while the app or tab is hidden.
-  const readMs = useActiveMs(phase.name === 'review', carried.ms);
+  // Time on the diff, from first sight to the decision, paused while the app or tab is hidden or another screen is on top.
+  const onTop = useIsFocused();
+  const readMs = useActiveMs(phase.name === 'review' && onTop, carried.ms);
   const [selected, setSelected] = React.useState<LineRef | null>(null);
   const [hintUsed, setHintUsed] = React.useState(carried.hintUsed);
   const [comment, setComment] = React.useState('');

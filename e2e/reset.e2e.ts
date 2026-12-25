@@ -15,6 +15,7 @@ import {
   openQueue,
   openTab,
   plainTitle,
+  play,
   readSave,
   row,
   savedGame,
@@ -62,11 +63,11 @@ async function resetEverything(page: Page): Promise<void> {
   await expect.poll(async () => (await readSave(page)).state.replacedAt).toBeGreaterThan(0);
 }
 
-/** The open review has no hint used, and its clock started at 10:10. */
-async function expectFresh(page: Page, item: (typeof CASES)[number]): Promise<void> {
+/** The open review has no hint used, and its clock started at this moment, 10:10 if there is none. */
+async function expectFresh(page: Page, item: (typeof CASES)[number], since = '10:10'): Promise<void> {
   await expectStarted(page, item);
   await expect(button(page, 'Ask a teammate')).toBeVisible();
-  await stopAt(page, '10:10:30');
+  await stopAt(page, `${since}:30`);
   await button(page, 'Approve').click();
   await expect.poll(async () => (await readSave(page)).state.reviews.map((r) => [r.caseId, r.hintUsed, r.seconds])).toEqual([[item.id, false, 30]]);
 }
@@ -95,6 +96,40 @@ test('after a reset a pull request opens without its old hint and time', async (
   expect(await notes(page)).toEqual([]);
   await row(page, first).click();
   await expectFresh(page, first);
+});
+
+// The notice of a commendation opens the You screen on top of the review, which stays in the page.
+test.describe('a review that is left under the You screen', () => {
+  const medal = caseWith(['caught'], (c) => c.outcome.type !== 'held' && c.outcome.daysLive > 366 && !pack.includes(c));
+  const startedAt = zonedTime(day, '09:00:00', HOME_ZONE).getTime();
+  const run = { id: 'run-1', startedAt, order: [medal.id, library.id] };
+
+  /** Finishes a review, goes to You from the notice, resets there, and waits for twenty minutes. */
+  async function resetOnTop(page: Page, kind: 'library' | 'on-call'): Promise<void> {
+    await seed(page, savedGame({ onCall: { run: kind === 'on-call' ? run : null, best: null } }));
+    await page.goto(`/review/${medal.id}${kind === 'on-call' ? '?mode=oncall' : ''}`);
+    await expect(text(page, kind === 'on-call' ? 'Page 1' : 'From the library', true)).toBeVisible();
+    await stopAt(page, '10:00:00');
+    await play(page, { item: medal, verdict: 'caught', decision: decisionFor(medal, 'caught')! });
+    await page.getByRole('link', { name: /^Commendation earned: / }).click();
+    await resetEverything(page);
+    await stopAt(page, '10:20:00');
+  }
+
+  for (const kind of ['library', 'on-call'] as const) {
+    test(`does not start over out of sight, ${kind}`, async ({ page }) => {
+      await resetOnTop(page, kind);
+      await page.reload();
+      await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+      expect(await notes(page)).toEqual([]);
+    });
+
+    test(`starts over when the player comes back to it, ${kind}`, async ({ page }) => {
+      await resetOnTop(page, kind);
+      await page.goBack();
+      await expectFresh(page, medal, '10:20');
+    });
+  }
 });
 
 test.describe('a reset in another tab', () => {
