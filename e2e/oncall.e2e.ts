@@ -136,6 +136,31 @@ test('a page of the run that is no longer in the game is named under the rows, w
   await expect(text(page, `1 pull request from this run is no longer in the game. It earned ${gone.points} pts.`)).toBeVisible();
 });
 
+test('the On call list shows only the pages counted in the run, matching handled count', async ({ page }) => {
+  const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID && decisionFor(c, c.kind === 'bug' ? 'got-through' : 'false-alarm')).slice(0, 4);
+  const miss = (c: GameCase) => (c.kind === 'bug' ? 'got-through' : 'false-alarm');
+  const onCall = { day: TODAY, mode: 'oncall', run: 'run-over' } as const;
+  const reviews = [
+    madeReview(pool[0], miss(pool[0]), { ...onCall, at: 1000 }),
+    madeReview(pool[1], miss(pool[1]), { ...onCall, at: 2000 }),
+    madeReview(pool[2], miss(pool[2]), { ...onCall, at: 3000 }),
+    // Recorded after the third miss (e.g. from another tab) and must not appear in the run's list.
+    madeReview(pool[3], answer(pool[3], true).verdict, { ...onCall, at: 4000 }),
+  ];
+  await seed(
+    page,
+    savedGame({
+      reviews,
+      onCall: { run: { id: 'run-over', startedAt: 1, order: pool.map((c) => c.id) }, best: null },
+    })
+  );
+  await page.goto('/oncall');
+  await expect(heading(page, 'Out of error budget')).toBeVisible();
+  await expect(text(page, 'You handled 3 pages first.')).toBeVisible();
+  for (const c of pool.slice(0, 3)) await expect(row(page, c)).toBeVisible();
+  await expect(row(page, pool[3])).toBeHidden();
+});
+
 test('a run can be left and picked up at the same page, with the same budget', async ({ page }) => {
   await seed(page, savedGame());
   await page.goto('/oncall');
@@ -303,6 +328,53 @@ test.describe('reloading an open on-call page', () => {
     await button(page, 'Next page').click();
     await expect(text(page, 'Page 3', true)).toBeVisible();
     await expectReviewing(page, others[1]);
+  });
+
+  test('keeps a hint taken before midnight on on-call and practice pages after midnight', async ({ page }) => {
+    const todayIds = new Set(dailyCases(TODAY).map((c) => c.id));
+    const tomorrowIds = new Set(dailyCases(addDays(TODAY, 1)).map((c) => c.id));
+    const onCallCase = caseWith(['clean-approve'], (c) => !todayIds.has(c.id) && !tomorrowIds.has(c.id));
+    const practiceCase = CASES.find((c) => c.id !== TUTORIAL_CASE_ID && c !== onCallCase && !todayIds.has(c.id) && !tomorrowIds.has(c.id))!;
+
+    await seed(
+      page,
+      savedGame({
+        onCall: { run: { id: 'run-hint', startedAt: 1000, order: [onCallCase.id, practiceCase.id] }, best: null },
+      })
+    );
+
+    // Ask for the hint on an on-call page before midnight, then leave.
+    await page.goto(`/review/${onCallCase.id}?mode=oncall`);
+    await expectReviewing(page, onCallCase);
+    await button(page, 'Ask a teammate').click();
+    await expect(text(page, onCallCase.hint)).toBeVisible();
+
+    // Ask for the hint on a practice page before midnight, then leave.
+    await page.goto(`/review/${practiceCase.id}?mode=practice`);
+    await expectReviewing(page, practiceCase);
+    await button(page, 'Ask a teammate').click();
+    await expect(text(page, practiceCase.hint)).toBeVisible();
+
+    await page.goto('/oncall');
+    await expect(heading(page, 'On call', 1)).toBeVisible();
+
+    // Cross midnight and come back to both pages: both hints must still be applied.
+    await page.clock.fastForward('10:00');
+
+    await page.goto(`/review/${onCallCase.id}?mode=oncall`);
+    await expectReviewing(page, onCallCase);
+    await expect(text(page, onCallCase.hint)).toBeVisible();
+    await expect(button(page, 'Ask a teammate')).toBeHidden();
+    await decide(page, onCallCase, { type: 'approve' });
+    await expect(text(page, '+70 points', true)).toBeVisible();
+    await expect
+      .poll(async () => (await readSave(page)).state.reviews.find((r) => r.caseId === onCallCase.id)?.hintUsed)
+      .toBe(true);
+
+    await page.goto(`/review/${practiceCase.id}?mode=practice`);
+    await expectReviewing(page, practiceCase);
+    await expect(text(page, practiceCase.hint)).toBeVisible();
+    await expect(button(page, 'Ask a teammate')).toBeHidden();
   });
 });
 

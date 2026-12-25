@@ -1,6 +1,6 @@
 import { session } from '@/components/review/attempt-memory';
 import { CASES } from '@/lib/game/cases';
-import { onCallState, type OnCallRun } from '@/lib/game/oncall';
+import { onCallState, runReviewsFor, type OnCallRun } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 
 // The number of a run is the moment it started, so it must not be in an address: the host sees those. The address of
@@ -51,7 +51,7 @@ export function runPage(
   opened: string | null,
   defer?: ReadonlySet<string>
 ): RunPage | null {
-  const answered = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
+  const answered = runReviewsFor(run.id, reviews);
   const at = answered.findIndex((r) => r.caseId === caseId);
   if (at >= 0) return { pos: at + 1, existing: answered[at] };
 

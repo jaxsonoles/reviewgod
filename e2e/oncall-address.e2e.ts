@@ -400,7 +400,7 @@ test.describe('an address from before, with the number of the run in it', () => 
     const item = order[2];
     await page.evaluate(
       ([key, value]) => sessionStorage.setItem(key, value),
-      [`got-through-attempt:oncall|${item.id}|${OLD.id}||${TODAY}`, JSON.stringify({ ms: 42_000, hintUsed: true })] as const
+      [`got-through-attempt:oncall|${item.id}|${OLD.id}||`, JSON.stringify({ ms: 42_000, hintUsed: true })] as const
     );
     await page.goto('/oncall');
     await expect(button(page, 'Continue the run')).toBeVisible();

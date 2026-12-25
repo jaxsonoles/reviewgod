@@ -26,7 +26,7 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
-import { ERROR_BUDGET, onCallShareText, onCallState, type OnCallState } from '@/lib/game/oncall';
+import { ERROR_BUDGET, onCallShareText, onCallState, runReviewsFor, type OnCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { ArrowRight, Hourglass, Inbox, Radio, Shuffle, Siren, Trophy } from 'lucide-react-native';
@@ -57,10 +57,7 @@ export default function OnCallScreen() {
     if (state?.over) finishOnCall();
   }, [state?.over, finishOnCall]);
 
-  const runReviews = React.useMemo(
-    () => (run ? reviews.filter((r) => r.mode === 'oncall' && r.run === run.id) : []),
-    [run, reviews]
-  );
+  const runReviews = React.useMemo(() => (run ? runReviewsFor(run.id, reviews) : []), [run, reviews]);
 
   const firsts = React.useMemo(() => firstReviewMap(reviews), [reviews]);
   // A case removed by an update still counts for the run, but there is nothing left to show in a row.

@@ -158,7 +158,7 @@ function sanitizeReview(value: unknown): Review | null {
 /** What makes two reviews the same one. The store keeps only the first of them. */
 function reviewKey(r: Review): string {
   return r.mode === 'oncall'
-    ? `${r.caseId}\0${r.mode}\0${r.day}\0${r.run ?? ''}`
+    ? `${r.caseId}\0${r.mode}\0${r.run ?? ''}`
     : `${r.caseId}\0${r.mode}\0${r.day}`;
 }
 

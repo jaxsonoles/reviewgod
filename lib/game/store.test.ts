@@ -118,6 +118,7 @@ describe('useGame store', () => {
     const nextDayShift = makeReview({ caseId: 'c1', mode: 'shift', day: '2026-12-17', points: 150 });
     const onCall1 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', points: 100 });
     const onCall1Dup = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', points: 200 });
+    const onCall1NextDay = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-17', run: 'run-1', points: 250 });
     const onCall2 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-2', points: 150 });
 
     useGame.getState().addReview(r1);
@@ -126,12 +127,34 @@ describe('useGame store', () => {
     useGame.getState().addReview(nextDayShift);
     useGame.getState().addReview(onCall1);
     useGame.getState().addReview(onCall1Dup);
+    useGame.getState().addReview(onCall1NextDay);
     useGame.getState().addReview(onCall2);
 
     const reviews = useGame.getState().reviews;
     expect(reviews).toHaveLength(5);
     expect(reviews[0].points).toBe(100);
-    expect(reviews.filter((r) => r.mode === 'oncall').map((r) => r.run)).toEqual(['run-1', 'run-2']);
+    expect(reviews.filter((r) => r.mode === 'oncall').map((r) => [r.run, r.day, r.points])).toEqual([
+      ['run-1', '2026-12-16', 100],
+      ['run-2', '2026-12-16', 150],
+    ]);
+  });
+
+  it('keeps only the first on-call review across days when loading or merging saves', async () => {
+    const day1 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-16', run: 'run-1', at: 1000, points: 100 });
+    const day2 = makeReview({ caseId: 'c1', mode: 'oncall', day: '2026-12-17', run: 'run-1', at: 2000, points: 200 });
+
+    const { raw } = makeMemoryStorage({
+      [SAVE_KEY]: JSON.stringify({
+        version: 3,
+        state: { reviews: [day1, day2] },
+      }),
+    });
+    const tab = await openTab(raw);
+    expect(tab.getState().reviews).toEqual([day1]);
+
+    const base = useGame.getState();
+    const merged = mergeSaves({ ...base, reviews: [day1] }, { ...base, reviews: [day2] });
+    expect(merged.reviews).toEqual([day1]);
   });
 
   it('normalizes seconds and updates settings, shift, onCall, and reset', () => {

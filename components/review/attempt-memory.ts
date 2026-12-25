@@ -13,6 +13,21 @@ export const NEW_ATTEMPT: Attempt = { ms: 0, hintUsed: false };
 const PREFIX = 'got-through-attempt:';
 const memory = new Map<string, Attempt>();
 
+/**
+ * Identifies an undecided attempt in this tab. Shifts carry their day so a case repeated on a
+ * later shift starts fresh; on-call and practice omit the day so crossing midnight keeps the
+ * hint and clock.
+ */
+export function attemptKeyFor(params: {
+  mode: string;
+  caseId: string;
+  run: string | null;
+  retry: boolean;
+  shiftDay: string | null;
+}): string {
+  return `${params.mode}|${params.caseId}|${params.run ?? ''}|${params.retry ? 'retry' : ''}|${params.shiftDay ?? ''}`;
+}
+
 /** The storage of this browser tab, or null on a phone and where the browser refuses it. */
 export function session(): Storage | null {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;

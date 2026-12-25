@@ -97,7 +97,10 @@ export interface History {
 }
 
 /** What identifies a review to the store, which never keeps two with the same key. */
-export const reviewKey = (r: Review) => JSON.stringify([r.caseId, r.mode, r.day, r.mode === 'oncall' ? r.run : null]);
+export const reviewKey = (r: Review) =>
+  r.mode === 'oncall'
+    ? JSON.stringify([r.caseId, r.mode, r.run ?? ''])
+    : JSON.stringify([r.caseId, r.mode, r.day]);
 
 const attempt = fc.record({
   /** more hits than misses, so that streaks and commendations do come up */
