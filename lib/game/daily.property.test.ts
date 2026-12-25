@@ -218,17 +218,34 @@ describe('the pack of a day', () => {
     );
   });
 
-  // Product bug: this library deals `clean-14` on 2027-01-12 and again on 2027-01-13, the first day of season 2,
-  // although swapping it with `clean-08` of 2027-01-16 would keep it four days apart. The body fails today.
-  // The shipped library has the same repeat, first on 2079-11-08. So a fix changes days that are dealt now, which is a
-  // decision about the schedule and not only about this code.
-  it.todo('shares no case with the day before when the season changes, for a library of 46 bugs and 15 clean cases', () => {
-    const all = Array.from({ length: 61 }, (_, i) => {
-      const [kind, n] = i < 46 ? (['bug', i] as const) : (['clean', i - 46] as const);
-      return makeCase(`${kind}-${String(n).padStart(2, '0')}`, kind, { difficulty: ((i % 3) + 1) as Difficulty });
-    });
-    const before = ids(dailyCases('2027-01-12', all));
-    expect(ids(dailyCases('2027-01-13', all)).filter((id) => before.includes(id))).toEqual([]);
+  it('shares no case with the day before when the season changes, where no swap keeps the usual distance', async () => {
+    const turns = (bugs: number, cleans: number) =>
+      Array.from({ length: bugs + cleans }, (_, i) => {
+        const [kind, n] = i < bugs ? (['bug', i] as const) : (['clean', i - bugs] as const);
+        return makeCase(`${kind}-${String(n).padStart(2, '0')}`, kind, { difficulty: ((i % 3) + 1) as Difficulty });
+      });
+    const repeats = (all: GameCase[], first: string) => {
+      const before = ids(dailyCases(addDays(first, -1), all));
+      return ids(dailyCases(first, all)).filter((id) => before.includes(id));
+    };
+    // `clean-14` was dealt on both days.
+    expect(repeats(turns(46, 15), '2027-01-13')).toEqual([]);
+    // The shipped library had its first repeat here.
+    expect(repeats(CASES, '2079-11-08')).toEqual([]);
+    await fc.assert(
+      fc.property(fc.integer({ min: 40, max: 60 }), fc.integer({ min: 12, max: 20 }), fc.integer({ min: 1, max: 130 }), (bugs, cleans, season) => {
+        const all = turns(bugs, cleans);
+        const first = addDays(LAUNCH_DAY, season * SEASON_DAYS);
+        expect([first, repeats(all, first)]).toEqual([first, []]);
+        // The swap costs no day its Easy case, and deals no case twice in a day.
+        for (let d = 0; d < SEASON_DAYS; d++) {
+          const pack = dailyCases(addDays(first, d), all);
+          expect(pack[0].difficulty).toBe(1);
+          expect(new Set(ids(pack)).size).toBe(DAILY_PACK_SIZE);
+        }
+      }),
+      runs(400),
+    );
   });
 
   it('stays the same in this and every earlier season when cases for a later one are added', async () => {

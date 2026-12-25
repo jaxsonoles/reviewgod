@@ -488,7 +488,8 @@ function dealSeason(season: number, canonical: GameCase[]): SeasonPlan {
 
 /**
  * Keeps cases shown in the last `gap` days of the previous season out of the first `gap` days
- * of this season by swapping them with Cycle 0 middle days. Never modifies the last
+ * of this season by swapping them with Cycle 0 middle days. Where no swap can, a case dealt on the
+ * very last day still moves off the first day, as far as possible. Never modifies the last
  * `MAX_BOUNDARY_GAP` days of a season, so any season's ending days remain independent of the
  * season before it and can be looked up in O(1).
  */
@@ -523,6 +524,18 @@ function avoidBoundaryRepeats(
   const slotLimit = (day: number): number =>
     day === cycle0LastDay ? cycle0LastDayLen : days[day].length;
 
+  /** How far from `day` a case is dealt next, the end of the previous season included. Stops looking after a week. */
+  const nearest = (id: string, day: number, excludeDay: number): number => {
+    for (let gone = 0; gone < MAX_BOUNDARY_GAP; gone++) {
+      for (const d of [day - gone, day + gone]) {
+        if (d === excludeDay || d >= SEASON_DAYS) continue;
+        const pack = d < 0 ? prevDays[SEASON_DAYS + d] : days[d];
+        if (pack.some((x) => x.id === id)) return gone;
+      }
+    }
+    return MAX_BOUNDARY_GAP;
+  };
+
   for (let dayA = 0; dayA < gap; dayA++) {
     for (let idxA = 0; idxA < days[dayA].length; idxA++) {
       const c = days[dayA][idxA];
@@ -547,6 +560,26 @@ function avoidBoundaryRepeats(
         const rng = mulberry32(hash32(`boundary:${season}:${dayA}:${idxA}`));
         const [dayB, idxB] = choices[Math.floor(rng() * choices.length)];
         [days[dayA][idxA], days[dayB][idxB]] = [days[dayB][idxB], days[dayA][idxA]];
+      } else if (dayA === 0 && nearest(c.id, 0, 0) === 1) {
+        // Dealt yesterday, and no swap keeps the full distance: take the one that keeps the most.
+        let best: [number, number] | null = null;
+        let most = 1;
+        for (let dayB = 1; dayB <= maxDonorDay; dayB++) {
+          const easyB = countEasy(days[dayB]);
+          const limit = slotLimit(dayB);
+          for (let idxB = 0; idxB < limit; idxB++) {
+            const d = days[dayB][idxB];
+            if (d.kind !== c.kind) continue;
+            if (c.difficulty === 1 && easyA === 1 && d.difficulty !== 1) continue;
+            if (d.difficulty === 1 && easyB === 1 && c.difficulty !== 1) continue;
+            const apart = Math.min(nearest(c.id, dayB, 0), nearest(d.id, 0, dayB));
+            if (apart > most) [best, most] = [[dayB, idxB], apart];
+          }
+        }
+        if (best) {
+          const [dayB, idxB] = best;
+          [days[0][idxA], days[dayB][idxB]] = [days[dayB][idxB], days[0][idxA]];
+        }
       }
     }
   }
