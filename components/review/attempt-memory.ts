@@ -64,6 +64,24 @@ export function rememberAttempt(key: string, patch: Partial<Attempt>): void {
   }
 }
 
+/** Removes everything this tab has stored under keys that start with `prefix`. */
+export function clearSession(prefix: string): void {
+  try {
+    const storage = session();
+    if (!storage) return;
+    // All keys first: they move up when one is removed.
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+    for (const key of keys) if (key?.startsWith(prefix)) storage.removeItem(key);
+  } catch {
+    // Nothing to clean up.
+  }
+}
+
+export function clearAllAttempts(): void {
+  memory.clear();
+  clearSession(PREFIX);
+}
+
 export function forgetAttempt(key: string): void {
   memory.delete(key);
   try {

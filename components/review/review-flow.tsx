@@ -1,4 +1,5 @@
 import { DiffView } from '@/components/diff/diff-view';
+import { useFreshStarts } from '@/components/game/fresh-start';
 import { NO_MOMENTS, type Moments, type Recorded } from '@/components/game/moments';
 import { firstReview, savedAnswer, type FlowMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
@@ -113,9 +114,11 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
 
   // Leaving mid-review keeps the clock. Leaving at the diagnosis question keeps the decision, without the bonus,
   // so the question cannot be read, skipped and answered later.
+  // After a reset, in this tab or another, there is nothing to keep: what was done here belongs to the old progress.
+  const [freshStarts] = React.useState(() => useFreshStarts.getState().count);
   const commitOnLeave = React.useRef<() => void>(() => {});
   commitOnLeave.current = () => {
-    if (recorded.current) return;
+    if (recorded.current || useFreshStarts.getState().count !== freshStarts) return;
     if (phase.name === 'diagnose') record(phase.decision, phase.verdict, null, phase.took);
     else sink.remember(attemptKey, { ms: readMs() });
   };

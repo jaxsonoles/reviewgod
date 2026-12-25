@@ -91,7 +91,7 @@ export default function PracticeScreen() {
   return (
     <Page
       title="Practice"
-      subtitle={`Every case in the library. ${reviewedInLibrary(reviews)} of ${CASES.length} reviewed. Retries are for learning and earn nothing.`}
+      subtitle={`Every case in the library. ${hydrated ? `${reviewedInLibrary(reviews)} of ${CASES.length} reviewed. ` : ''}Retries are for learning and earn nothing.`}
       aside={hydrated ? nextButton : undefined}>
       {!hydrated ? (
         <ListSkeleton rows={6} />
