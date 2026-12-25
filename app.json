@@ -45,6 +45,9 @@
     "experiments": {
       "typedRoutes": true
     },
-    "backgroundColor": "#ffffff"
+    "backgroundColor": "#ffffff",
+    "extra": {
+      "publicUrl": ""
+    }
   }
 }

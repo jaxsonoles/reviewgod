@@ -1,5 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
+import { PUBLIC_URL } from '../public-url';
+import { addDays, dailyCases } from './daily';
 import type { Verdict } from './scoring';
 import {
   RANKS,
@@ -195,7 +197,7 @@ describe('a stray shift review, for a case outside the pack of its day', () => {
   it('is not shown in the report of that day', () => {
     const all = [stray, ...own];
     expect(state(all)).toEqual({ day, state: 'ok', good: 5, total: 5 });
-    expect(shareText(day, all, packs).split('\n').slice(1)).toEqual(['🟩🟩🟩🟩🟩', '5/5 · 83% uptime']);
+    expect(shareText(day, all, packs, '').split('\n').slice(1)).toEqual(['🟩🟩🟩🟩🟩', '5/5 · 83% uptime']);
   });
 
   it('still counts on a day without a saved pack, but never as a sixth page', () => {
@@ -363,13 +365,49 @@ describe('shareText', () => {
     const wrongLine = reviews.map((r) => ({ ...r, verdict: 'wrong-line' as const }));
     expect(shareText('2026-12-27', wrongLine)).toContain('🟨🟨🟨🟨🟨\n0/5 · 100% uptime');
 
-    const text = shareText('2026-12-27', reviews);
+    const text = shareText('2026-12-27', reviews, [], '');
     expect(text).toBe('Got Through #12\n🟩🟩🟥🟩🟩\n4/5 · 67% uptime');
     expect(text).not.toContain('secret-org');
     expect(text).not.toContain('c1');
   });
 
+  it('ends with the public link only when there is one', () => {
+    const reviews = makeShiftReviews('2026-12-16', 'a', ['caught', 'caught', 'close', 'caught', 'clean-approve']);
+    const plain = 'Got Through #1\n🟩🟩🟩🟩🟩\n5/5 · 100% uptime';
+    expect(shareText('2026-12-16', reviews, [], '')).toBe(plain);
+    expect(shareText('2026-12-16', reviews, [], 'https://play.example')).toBe(`${plain}\nhttps://play.example`);
+  });
+
+  it('links to a full https address, or to nothing', () => {
+    expect(PUBLIC_URL).toMatch(/^(https:\/\/\S+)?$/);
+  });
+
+  it('names a streak of two days or more, as it stood on the shared day', () => {
+    const good: Verdict[] = ['caught', 'caught', 'caught', 'caught', 'caught'];
+    const days = ['2026-12-16', '2026-12-17', '2026-12-18'];
+    const reviews = days.flatMap((day) => makeShiftReviews(day, day, good));
+    const url = 'https://play.example';
+    expect(shareText(days[0], reviews, [], url)).not.toContain('Streak');
+    expect(shareText(days[1], reviews, [], url)).toEndWith(`\nStreak 2 days\n${url}`);
+    expect(shareText(days[2], reviews, [], url)).toEndWith(`\nStreak 3 days\n${url}`);
+    // An unfinished day right after them has no streak of its own.
+    const next = makeShiftReviews('next', '2026-12-19', good.slice(0, 2));
+    expect(shareText('2026-12-19', [...reviews, ...next], [], url)).not.toContain('Streak');
+  });
+
+  it('gives away nothing about the real cases', () => {
+    const day = '2026-12-17';
+    const reviews = [addDays(day, -1), day].flatMap((d) =>
+      dailyCases(d).map((c) =>
+        makeReview({ caseId: c.id, day: d, verdict: c.kind === 'bug' ? 'got-through' : 'clean-approve', decision: { type: 'approve' } }),
+      ),
+    );
+    const text = shareText(day, reviews, [], 'https://play.example');
+    expect(text).toContain('Streak 2 days');
+    for (const c of dailyCases(day)) for (const secret of [c.id, c.title, c.repo]) expect(text).not.toContain(secret);
+  });
+
   it('handles empty reviews without NaN', () => {
-    expect(shareText('2026-12-16', [])).toBe('Got Through #1\n0/0');
+    expect(shareText('2026-12-16', [], [], '')).toBe('Got Through #1\n0/0');
   });
 });

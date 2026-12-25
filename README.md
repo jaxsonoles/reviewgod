@@ -18,6 +18,8 @@ bun run play
 
 Open http://localhost:4173, or the address it prints for your phone on the same Wi-Fi. For the native app, run `bun run dev` and scan the code with Expo Go.
 
+Once the game has a public address, set `expo.extra.publicUrl` in `app.json` to it, starting with `https://`. Shared results then end with that link.
+
 ## How cases are made
 
 1. `python tools/mine.py bugs` searches permissively licensed repositories for commits that name the change they repair ("Regression in `<sha>`", "This reverts commit `<sha>`"). `python tools/mine.py clean` finds small logic changes that are still on the main branch years later.

@@ -6,6 +6,7 @@ import { useCountUp } from '@/components/hooks/use-count-up';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { continueRun, startRun } from '@/components/oncall/start-run';
 import { PrRow } from '@/components/queue/pr-row';
+import { ShareButton } from '@/components/report/share-button';
 import { SectionTitle } from '@/components/shell/page';
 import { SubPage } from '@/components/shell/sub-page';
 import {
@@ -25,7 +26,7 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
-import { ERROR_BUDGET, onCallState, type OnCallState } from '@/lib/game/oncall';
+import { ERROR_BUDGET, onCallShareText, onCallState, type OnCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
@@ -202,10 +203,13 @@ function Summary({ state, isBest, play }: { state: OnCallState; isBest: boolean;
       <Text className="text-muted-foreground -mt-3 text-[13px] leading-5">
         Points only come from pull requests you had never reviewed before. Repeats still count toward handled well.
       </Text>
-      <Button size="lg" onPress={startRun}>
-        <Icon as={Radio} className="text-primary-foreground size-4" />
-        <Text>Take the pager again</Text>
-      </Button>
+      <View className="gap-2">
+        <Button size="lg" onPress={startRun}>
+          <Icon as={Radio} className="text-primary-foreground size-4" />
+          <Text>Take the pager again</Text>
+        </Button>
+        <ShareButton text={onCallShareText(state)} variant="outline" />
+      </View>
     </View>
   );
 }

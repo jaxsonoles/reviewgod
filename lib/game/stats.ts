@@ -2,6 +2,7 @@ import { caseFacts, CASES, RETIRED } from './cases';
 import { addDays, DAILY_PACK_SIZE, dayIndex, shiftNumber, type SavedShift } from './daily';
 import { isGood, type Decision, type Verdict } from './scoring';
 import type { Category, GameCase, RetiredCase } from './types';
+import { PUBLIC_URL } from '../public-url';
 
 export interface Review {
   caseId: string;
@@ -371,14 +372,26 @@ function square(v: Verdict): string {
   return isIncident(v) ? '🟥' : '🟨';
 }
 
-export function shareText(day: string, reviews: Review[], packs: readonly SavedShift[] = []): string {
-  const shift = shiftDays(reviews, packs).get(day)?.reviews ?? [];
+/** What the player shares about one shift: no titles, projects or answers. `url` goes last, if there is one. */
+export function shareText(
+  day: string,
+  reviews: Review[],
+  packs: readonly SavedShift[] = [],
+  url: string = PUBLIC_URL,
+): string {
+  const byDay = shiftDays(reviews, packs);
+  const shift = byDay.get(day)?.reviews ?? [];
+  // As it stood on that day, so sharing an old report does not borrow today's streak.
+  // An unfinished day has none: the one before it may have ended there.
+  const streak = byDay.get(day)?.finished ? computeStreaks(byDay, day).streak : 0;
   const uptime = uptimeOf(countedReviews(reviews));
   const score = `${shift.filter((r) => isGood(r.verdict)).length}/${shift.length}`;
   return [
     `Got Through #${shiftNumber(day)}`,
     shift.map((r) => square(r.verdict)).join(''),
     uptime === null ? score : `${score} · ${Math.round(uptime * 100)}% uptime`,
+    streak >= 2 ? `Streak ${streak} days` : '',
+    url,
   ]
     .filter(Boolean)
     .join('\n');

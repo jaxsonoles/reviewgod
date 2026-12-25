@@ -1,6 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { ERROR_BUDGET, newRun, onCallState, type OnCallRun } from './oncall';
+import { CASES } from './cases';
+import { ERROR_BUDGET, newRun, onCallShareText, onCallState, type OnCallRun } from './oncall';
 import type { Verdict } from './scoring';
 import type { Review } from './stats';
 import type { Difficulty, GameCase } from './types';
@@ -398,5 +399,17 @@ describe('onCallState', () => {
     expect(done.nextId).toBeNull();
     expect(done.over).toBe(true);
     expect(done.cleared).toBe(true);
+  });
+});
+
+describe('onCallShareText', () => {
+  it('sums up the run and ends with the public link only when there is one', () => {
+    const reviews = CASES.slice(0, 8).map((c, i) => makeReview({ caseId: c.id, verdict: i < 6 ? 'caught' : 'got-through' }));
+    const run: OnCallRun = { id: 'run-1', startedAt: 1, order: reviews.map((r) => r.caseId) };
+    const plain = 'Got Through, on call\n6 of 8 handled well\nError budget left: 1 of 3';
+    expect(onCallShareText(onCallState(run, reviews), '')).toBe(plain);
+    const text = onCallShareText(onCallState(run, reviews), 'https://play.example');
+    expect(text).toBe(`${plain}\nhttps://play.example`);
+    for (const c of CASES) for (const secret of [c.id, c.title, c.repo]) expect(text).not.toContain(secret);
   });
 });
