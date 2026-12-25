@@ -27,6 +27,7 @@ import { DayBar } from './day-bar';
 import { DAY_STATE, headline, TODAY_OPEN } from './day-state';
 
 const GAP = 3;
+const NOTHING_YET = 'Nothing reviewed yet today.';
 const MIN_BAR = 6;
 const MIN_DAYS = 14;
 const MAX_DAYS = 90;
@@ -148,6 +149,26 @@ export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }
   );
 }
 
+/** Holds the place of the strip while the save loads: as high as the strip, whatever the width. */
+export function UptimeStripPlaceholder() {
+  return (
+    <View className="gap-3">
+      <View className="h-11" />
+      <View style={{ height: BAR_HEIGHT + 8 }} />
+      <View className="h-4" />
+      <Legend />
+      <View className="border-border -mx-4 -mb-1 min-h-14 flex-row items-center gap-3 border-t px-4 pt-3">
+        <View className="size-[18px]" />
+        {/* Out of sight. On a narrow screen the text of the day takes two lines, so it has to be measured. */}
+        <View className="min-w-0 flex-1 opacity-0" aria-hidden>
+          <Text className="font-sans-medium text-sm">Today</Text>
+          <Text className="text-[13px] leading-5">Not started. {NOTHING_YET}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function Bar({ status, selected, live, fill }: { status: DayStatus; selected: boolean; live: boolean; fill: boolean }) {
   const reduced = useReducedMotion();
   const pulse = useSharedValue(1);
@@ -184,18 +205,21 @@ function Bar({ status, selected, live, fill }: { status: DayStatus; selected: bo
   );
 }
 
-const LEGEND: DayStatus['state'][] = ['ok', 'degraded', 'down', 'none', 'partial'];
+const LEGEND = [
+  ...(['ok', 'degraded', 'down', 'none', 'partial'] as const).map((state) => DAY_STATE[state]),
+  { label: 'Today, not started', bar: TODAY_OPEN },
+];
 
 /** What each shape of bar stands for. */
 function Legend() {
   return (
     <View className="flex-row flex-wrap gap-x-3.5 gap-y-1">
-      {LEGEND.map((state) => (
-        <View key={state} className="flex-row items-center gap-1.5">
+      {LEGEND.map(({ label, bar }) => (
+        <View key={label} className="flex-row items-center gap-1.5">
           <View className="h-3.5 w-1.5" aria-hidden>
-            <DayBar shape={DAY_STATE[state].bar} />
+            <DayBar shape={bar} />
           </View>
-          <Text className="text-muted-foreground text-xs">{DAY_STATE[state].label}</Text>
+          <Text className="text-muted-foreground text-xs">{label}</Text>
         </View>
       ))}
     </View>
@@ -215,7 +239,7 @@ function DayDetail({ status, today }: { status: DayStatus; today: string }) {
   const summary =
     status.state === 'none'
       ? isToday
-        ? 'Nothing reviewed yet today.'
+        ? NOTHING_YET
         : 'No shift that day.'
       : status.state === 'partial'
         ? `${plural(status.total, 'pull request')} reviewed so far.`

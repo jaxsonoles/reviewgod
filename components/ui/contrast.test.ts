@@ -136,10 +136,22 @@ describe('the components', () => {
   // The rows of the diff are not tab stops. j and k move a frame over them instead.
   const OWN_FRAME = ['components/diff/diff-line-row.tsx'];
 
+  // The menu moves the focus to the item under the mouse, which has its fill. The ring comes back with the next key.
+  const NOT_FOR_THE_MOUSE = ['components/ui/dropdown-menu.tsx'];
+
   it('take the outline of the browser away only for the ring, or where no ring belongs', () => {
     const without = sources.filter((path) => source(path).includes('outline-none'));
-    expect(without.sort()).toEqual([...NO_RING, ...OWN_FRAME, 'components/ui/focus-ring.ts'].sort());
+    expect(without.sort()).toEqual([...NO_RING, ...OWN_FRAME, ...NOT_FOR_THE_MOUSE, 'components/ui/focus-ring.ts'].sort());
     for (const path of NO_RING) expect(source(path)).toMatch(/\{\.\.\.FOCUS_TARGET\}[^>]*web:outline-none/);
+  });
+
+  it('give every scroll view a ring, as Tab can stop at one that has no control in it', () => {
+    // The list of a filter menu always has items in it, and the menu keeps Tab to itself.
+    const views = sources
+      .filter((path) => path !== 'components/practice/filter-menu.tsx')
+      .flatMap((path) => (source(path).match(/<ScrollView\s(?:[^>{]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g) ?? []).map((tag) => ({ path, tag })));
+    expect(views.length).toBeGreaterThan(12);
+    expect(views.filter(({ tag }) => !tag.includes('FOCUS_RING_INSET'))).toEqual([]);
   });
 
   it('never show the focus with a fill or a faint ring', () => {

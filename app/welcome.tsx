@@ -5,6 +5,7 @@ import { DayBar } from '@/components/status/day-bar';
 import { DAY_STATE } from '@/components/status/day-state';
 import { markOnboarded } from '@/components/tutorial/leave-tutorial';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -84,7 +85,7 @@ export default function WelcomeScreen() {
 
   return (
     <View className="bg-background flex-1" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
-      <ScrollView contentContainerClassName="flex-grow">
+      <ScrollView className={FOCUS_RING_INSET} contentContainerClassName="flex-grow">
         <View className={cn('w-full max-w-[560px] flex-1 self-center px-6', wide ? 'pt-16' : 'pt-6')}>
           <View className="mb-14 min-h-11 flex-row items-center justify-between">
             <View className="flex-row items-center gap-2.5">

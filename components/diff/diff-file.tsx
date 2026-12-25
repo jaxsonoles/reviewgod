@@ -92,6 +92,7 @@ export function DiffFile(props: DiffFileProps) {
         ) : (
           <ScrollView
             ref={scrollRef}
+            className={FOCUS_RING_INSET}
             horizontal
             onLayout={(e) => setViewport(e.nativeEvent.layout.width)}
             showsHorizontalScrollIndicator>

@@ -1,10 +1,12 @@
 import { useLayout } from '@/components/hooks/use-layout';
 import { TopBar } from '@/components/review/top-bar';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Verdict } from '@/lib/game/scoring';
 import { useGame } from '@/lib/game/store';
+import { cn } from '@/lib/utils';
 import { ArrowRight } from 'lucide-react-native';
 import * as React from 'react';
 import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
@@ -63,7 +65,7 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff }: TutorialBa
         }
       />
       {/* With very large text the mark scrolls, so it always leaves room for the review. */}
-      <ScrollView className="bg-accent border-border border-b" style={{ flexGrow: 0, maxHeight: height * 0.4 }}>
+      <ScrollView className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: height * 0.4 }}>
         <View className="w-full max-w-[720px] gap-1 self-center px-4 py-3">
           <Text className="text-accent-foreground font-mono text-xs">
             Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}

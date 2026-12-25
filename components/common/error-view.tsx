@@ -1,8 +1,10 @@
 import { copyText } from '@/components/report/copy-text';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { errorDetails, errorIssueUrl } from '@/lib/report';
+import { cn } from '@/lib/utils';
 import { router, useNavigationContainerRef, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { TriangleAlert } from 'lucide-react-native';
 import * as React from 'react';
@@ -73,7 +75,7 @@ function ErrorView({
   };
 
   return (
-    <ScrollView className="bg-background flex-1" contentContainerClassName="grow items-center justify-center px-6 py-16">
+    <ScrollView className={cn('bg-background flex-1', FOCUS_RING_INSET)} contentContainerClassName="grow items-center justify-center px-6 py-16">
       <ReadRouter into={routerState} />
       <View role="alert" className="w-full max-w-sm items-center gap-4">
         <View className="bg-muted size-12 items-center justify-center rounded-xl">

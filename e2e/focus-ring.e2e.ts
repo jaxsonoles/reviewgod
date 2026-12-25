@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { contrast, NON_TEXT_MIN, paint, THEMES, type Rgb, type Rgba } from '../components/test-contrast';
+import { contrast, NON_TEXT_MIN, paint, THEMES, type Rgb, type Rgba, type Theme } from '../components/test-contrast';
 import {
   button,
   caseWith,
@@ -33,8 +33,8 @@ const shift = plan.map((p) => madeReview(p.item, p.verdict, { day }));
 
 interface Stop {
   name: string;
-  /** false for a text that only a script can focus */
-  tab: boolean;
+  /** true for what a script can focus and Tab cannot. A scroll area that Tab reaches is not one. */
+  scripted: boolean;
   /** false after a click, when browsers show no focus on purpose */
   keyboard: boolean;
   outline: { style: string; width: number; offset: number; colour: Rgba };
@@ -83,16 +83,17 @@ function look(page: Page): Promise<Stop | 'again' | null> {
       if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
       const r = p.getBoundingClientRect();
       const view = { left: r.left + p.clientLeft, top: r.top + p.clientTop, right: r.left + p.clientLeft + p.clientWidth, bottom: r.top + p.clientTop + p.clientHeight };
-      // What is scrolled out of sight can be scrolled back. What sticks out of the content cannot.
-      const all = { left: view.left - p.scrollLeft, top: view.top - p.scrollTop, right: view.left - p.scrollLeft + p.scrollWidth, bottom: view.top - p.scrollTop + p.scrollHeight };
-      if (box.left < all.left - 0.5) cut = 'left';
-      else if (box.top < all.top - 0.5) cut = 'top';
-      else if (box.right > all.right + 0.5) cut = 'right';
-      else if (box.bottom > all.bottom + 0.5) cut = 'bottom';
+      // The browser has scrolled to the control, so all of the ring should be in sight, if it fits.
+      const wide = box.right - box.left > view.right - view.left;
+      const high = box.bottom - box.top > view.bottom - view.top;
+      if (!wide && box.left < view.left - 0.5) cut = 'left';
+      else if (!high && box.top < view.top - 0.5) cut = 'top';
+      else if (!wide && box.right > view.right + 0.5) cut = 'right';
+      else if (!high && box.bottom > view.bottom + 0.5) cut = 'bottom';
       box = { left: Math.max(box.left, view.left), top: Math.max(box.top, view.top), right: Math.min(box.right, view.right), bottom: Math.min(box.bottom, view.bottom) };
     }
     const name = (el.getAttribute('aria-label') ?? (el.innerText.trim() || el.tagName)).replace(/\s+/g, ' ').slice(0, 60);
-    return { name, tab: el.tabIndex >= 0, keyboard: el.matches(':focus-visible'), outline: { style: style.outlineStyle, width, offset, colour }, under, cut };
+    return { name, scripted: el.getAttribute('tabindex') === '-1', keyboard: el.matches(':focus-visible'), outline: { style: style.outlineStyle, width, offset, colour }, under, cut };
   });
 }
 
@@ -107,8 +108,22 @@ function problem({ outline, under, cut }: Stop): string | null {
   return ratio < NON_TEXT_MIN ? `the ring has only ${ratio.toFixed(2)}:1 on rgb(${ground.map(Math.round)})` : null;
 }
 
+/**
+ * The exceptions. A script moves the focus to these texts, so that a screen reader goes on from there. Tab never stops
+ * at them and they cannot be pressed, so they show no ring. Anything else without a ring is a mistake.
+ */
+const QUIET = {
+  title: plainTitle(item.title),
+  hint: item.hint,
+  question: item.diagnosis!.question,
+  verdict: HEADLINE.caught,
+};
+
 /** Goes once around the page with Tab, checks the ring of every stop, and returns their names. */
-async function checkRings(page: Page): Promise<string[]> {
+async function checkRingsIn(page: Page, theme: Theme, quiet: string[]): Promise<string[]> {
+  // Or the test would check the other theme twice.
+  await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+  const silent = quiet.map((name) => name.replace(/\s+/g, ' ').slice(0, 60));
   const names: string[] = [];
   const problems: string[] = [];
   let nowhere = 0;
@@ -120,10 +135,12 @@ async function checkRings(page: Page): Promise<string[]> {
     if (stop === null) {
       // The end of the page. Tab starts over from here.
       if (++nowhere > 2) break;
+    } else if (stop.scripted && silent.includes(stop.name)) {
+      // One of the exceptions.
     } else if (i === 0 && !stop.keyboard) {
       // Still on what the test clicked last. Tab comes by here again at the end.
       await startOver();
-    } else if (stop.tab) {
+    } else {
       names.push(stop.name);
       const wrong = problem(stop);
       if (wrong) problems.push(`${stop.name}: ${wrong}`);
@@ -134,10 +151,7 @@ async function checkRings(page: Page): Promise<string[]> {
   return names;
 }
 
-/**
- * The exception. A script moves the focus to these texts, so that a screen reader goes on from there. Tab never stops
- * at them and they cannot be pressed, so they show no ring.
- */
+/** One of the exceptions has the focus, and shows no ring. */
 async function expectQuietFocus(page: Page, name: string, level?: number): Promise<void> {
   const target = level ? heading(page, name, level) : text(page, name, true);
   await expect(target).toBeFocused();
@@ -150,7 +164,7 @@ for (const theme of THEMES) {
     test.slow();
     const save = (state: Parameters<typeof savedGame>[0] = {}) => savedGame({ ...state, settings: { theme, ...state?.settings } });
     const played = () => save({ reviews: shift, shift: packOf(day), packs: [packOf(day)] });
-    /** The page has the theme of the save, or the test would check the other one twice. */
+    const checkRings = (page: Page, quiet: string[] = Object.values(QUIET)) => checkRingsIn(page, theme, quiet);
     const expectTheme = (page: Page) => expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
 
     test('the focus shows on every stop of the introduction and the tutorial', async ({ page }) => {
@@ -160,9 +174,14 @@ for (const theme of THEMES) {
       expect(await checkRings(page)).toEqual(['Skip', 'Next']);
       await button(page, 'Next').click();
       expect(await checkRings(page)).toContain('Back');
+      for (const _ of [3, 4]) {
+        await button(page, 'Next').click();
+        expect(await checkRings(page)).toContain('Back');
+      }
       await page.goto('/tutorial');
       await expect(button(page, 'Next')).toBeVisible();
-      expect(await checkRings(page)).toEqual(expect.arrayContaining(['Skip the tutorial', 'Next']));
+      const title = (await page.getByRole('heading', { level: 1 }).first().innerText()).trim();
+      expect(await checkRings(page, [title])).toEqual(expect.arrayContaining(['Skip the tutorial', 'Next']));
     });
 
     test('the focus shows on every stop of the main screens', async ({ page, errors }) => {
@@ -171,6 +190,9 @@ for (const theme of THEMES) {
       await openQueue(page);
       await expectTheme(page);
       expect(await checkRings(page)).toEqual(expect.arrayContaining(['Queue', 'Daily uptime', 'Start review', 'Take the pager', 'How it works']));
+      await page.goto('/report');
+      await expect(text(page, 'No report for this day')).toBeVisible();
+      expect(await checkRings(page)).toContain('Go to the queue');
       await seed(page, played());
       await openQueue(page);
       const names = await checkRings(page);
@@ -180,7 +202,8 @@ for (const theme of THEMES) {
         ['/practice', 'Next unreviewed case'],
         ['/postmortems', plainTitle(item.title).slice(0, 20)],
         ['/you', 'Dark theme'],
-        ['/about', 'Back to You'],
+        // It has no control in it, so the browser lets Tab stop at the scroll area.
+        ['/about', 'How cases are made'],
         ['/licenses', 'Back to You'],
         ['/no-such-page', 'queue'],
       ]) {
@@ -201,20 +224,22 @@ for (const theme of THEMES) {
       await page.goto(`/review/${item.id}`);
       await expectReviewing(page, item);
       await expectTheme(page);
-      await expectQuietFocus(page, plainTitle(item.title), 1);
+      await expectQuietFocus(page, QUIET.title, 1);
       await button(page, 'Ask a teammate').click();
-      await expectQuietFocus(page, item.hint);
+      await expectQuietFocus(page, QUIET.hint);
       await diffLine(page, item, decision.at).click();
       const stops = await checkRings(page);
+      // The panel with the title has no control left once the hint is there, so Tab stops at the panel.
+      expect(stops).toContainEqual(expect.stringContaining(QUIET.title.slice(0, 20)));
       expect(stops).toEqual(expect.arrayContaining(['Approve', 'Request changes', 'Wrap long lines', 'Comment for the author, optional', 'Pick another line']));
 
       await button(page, 'Request changes').click();
-      await expectQuietFocus(page, item.diagnosis!.question, 2);
+      await expectQuietFocus(page, QUIET.question, 2);
       expect((await checkRings(page)).length).toBeGreaterThanOrEqual(item.diagnosis!.options.length);
       await page.getByRole('radio', { name: item.diagnosis!.options[item.diagnosis!.correct] }).click();
       expect(await checkRings(page)).toContain('See what happened');
       await button(page, 'See what happened').click();
-      await expectQuietFocus(page, HEADLINE.caught, 1);
+      await expectQuietFocus(page, QUIET.verdict, 1);
       expect((await checkRings(page)).length).toBeGreaterThan(2);
 
       await seed(page, played());
@@ -231,12 +256,14 @@ for (const theme of THEMES) {
       expect((await checkRings(page)).length).toBeGreaterThan(1);
       await button(page, 'Take the pager').click();
       await expect(button(page, 'Approve')).toBeVisible();
-      expect(await checkRings(page)).toContain('Approve');
+      const title = (await page.getByRole('heading', { level: 1 }).filter({ visible: true }).innerText()).trim();
+      expect(await checkRings(page, [title])).toContain('Approve');
     });
 
     test('the focus shows in menus, dialogs and notices', async ({ page }) => {
       await seed(page, save());
       await page.goto('/practice');
+      await expectTheme(page);
       await page.getByRole('button', { name: /^Repository: / }).focus();
       await page.keyboard.press('Enter');
       const items = page.getByRole('menuitemradio');
@@ -265,6 +292,8 @@ for (const theme of THEMES) {
 
     test('the focus shows on the notices about a save and about a medal', async ({ page, errors }) => {
       errors.allow(/.*/);
+      // A damaged save has no theme, so the game follows the system.
+      await page.emulateMedia({ colorScheme: theme });
       await seed(page, '{ damaged');
       await page.goto('/about');
       await expect(button(page, 'Start a new save')).toBeVisible();
@@ -284,6 +313,7 @@ for (const theme of THEMES) {
       await seed(page, save());
       await page.goto(`/review/${item.id}`);
       await expectReviewing(page, item);
+      await expectTheme(page);
       await page.keyboard.press('j');
       const frame = page.locator('[id^="dl-"] > div').filter({ visible: true }).and(page.locator('.border-ring'));
       await expect(frame).toHaveCount(1);
@@ -297,6 +327,7 @@ for (const theme of THEMES) {
       const chosen = page.getByRole('radio', { name: `${theme === 'light' ? 'Light' : 'Dark'} theme` });
       const other = page.getByRole('radio', { name: 'System theme' });
       await expect(chosen).toBeChecked();
+      await expectTheme(page);
       const fill = (of: typeof chosen) => of.evaluate((el) => getComputedStyle(el).backgroundColor);
       const plain = await fill(other);
       await button(page, 'Queue').or(page.getByRole('link', { name: 'Queue' })).first().focus();
@@ -309,3 +340,24 @@ for (const theme of THEMES) {
     });
   });
 }
+
+test('a menu shows the ring for the keyboard, not for the mouse', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto('/practice');
+  await page.getByRole('button', { name: /^Repository: / }).click();
+  const items = page.getByRole('menuitemradio');
+  for (const at of [1, 2]) {
+    await items.nth(at).hover();
+    await expect(items.nth(at)).toBeFocused();
+    await expect(items.nth(at)).toHaveCSS('outline-style', 'none');
+  }
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(3)).toBeFocused();
+  await expect(items.nth(3)).toHaveCSS('outline-style', 'solid');
+  // The mouse goes away, and the keyboard goes on from the menu itself.
+  await items.nth(1).hover();
+  await page.mouse.move(5, 5);
+  await page.keyboard.press('ArrowDown');
+  await expect(items.first()).toBeFocused();
+  await expect(items.first()).toHaveCSS('outline-style', 'solid');
+});

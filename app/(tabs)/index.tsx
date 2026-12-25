@@ -11,7 +11,7 @@ import { ShiftActions } from '@/components/queue/shift-actions';
 import { Standing } from '@/components/queue/standing';
 import { Page, SectionTitle } from '@/components/shell/page';
 import { useShiftCelebration } from '@/components/status/celebrate';
-import { UptimeStrip } from '@/components/status/uptime-strip';
+import { UptimeStrip, UptimeStripPlaceholder } from '@/components/status/uptime-strip';
 import { TeamPanel } from '@/components/team/team-panel';
 import { Progress } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
@@ -37,7 +37,7 @@ export default function QueueScreen() {
 
   const strip = (
     <View className="border-border rounded-lg border px-4 pb-4 pt-3.5">
-      {hydrated ? <UptimeStrip reviews={reviews} packs={packs} today={today} uptime={st.uptime} celebrate={celebrate} /> : <View className="h-48" />}
+      {hydrated ? <UptimeStrip reviews={reviews} packs={packs} today={today} uptime={st.uptime} celebrate={celebrate} /> : <UptimeStripPlaceholder />}
     </View>
   );
 

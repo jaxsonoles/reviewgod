@@ -65,6 +65,7 @@ for (const theme of THEMES) {
   test(`every kind of day has a shape of its own that stands out, in the ${theme} theme`, async ({ page }) => {
     await seed(page, savedGame({ reviews: HISTORY, packs: PACKS, settings: { theme } }));
     await openQueue(page);
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
     const strip = page.getByRole('slider', { name: 'Daily uptime' });
     const bars = strip.locator(':scope > *');
     const total = await bars.count();
@@ -92,8 +93,26 @@ for (const theme of THEMES) {
 test('a key under the strip says what the shapes mean', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
-  for (const label of ['Operational', 'Degraded', 'Incident', 'No shift', 'Shift not finished']) await expect(text(page, label, true)).toBeVisible();
+  for (const label of ['Operational', 'Degraded', 'Incident', 'No shift', 'Shift not finished', 'Today, not started']) await expect(text(page, label, true)).toBeVisible();
 });
+
+for (const width of [320, 390, 1280]) {
+  test(`the page does not jump when the strip has loaded, ${width}px wide`, async ({ page, browser, baseURL }) => {
+    const size = { width, height: 900 };
+    // Without scripts the page stays as it is before the save has loaded.
+    const still = await browser.newContext({ javaScriptEnabled: false, viewport: size, baseURL });
+    const before = await still.newPage();
+    await before.goto('/');
+    const card = (on: typeof page) => text(on, 'Operational', true).locator('xpath=ancestor::*[contains(@class, "rounded-lg")][1]');
+    const waiting = (await card(before).boundingBox())!.height;
+    await still.close();
+    await page.setViewportSize(size);
+    await seed(page, savedGame());
+    await openQueue(page);
+    const loaded = (await card(page).boundingBox())!.height;
+    expect(Math.abs(loaded - waiting), `${waiting}px, then ${loaded}px`).toBeLessThanOrEqual(1);
+  });
+}
 
 test('the introduction and the error budget use the same shapes', async ({ page }) => {
   const [whole, low, broken] = ['0+10 filled', '4+6 filled', '0+3 filled, 5+5 filled'];

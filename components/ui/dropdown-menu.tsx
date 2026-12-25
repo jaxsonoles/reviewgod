@@ -90,6 +90,21 @@ function DropdownMenuSubContent({
 
 const FullWindowOverlay = Platform.OS === 'ios' ? RNFullWindowOverlay : React.Fragment;
 
+/**
+ * Whether the mouse was used last in an open menu. The menu moves the focus to the item under the mouse, and browsers
+ * may show the focus ring for that. It has its fill, so the ring waits for a key.
+ */
+function useByMouse() {
+  const [byMouse, setByMouse] = React.useState(false);
+  React.useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKey = () => setByMouse(false);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
+  return [byMouse, setByMouse] as const;
+}
+
 function DropdownMenuContent({
   className,
   overlayClassName,
@@ -101,6 +116,7 @@ function DropdownMenuContent({
     overlayClassName?: string;
     portalHost?: string;
   }) {
+  const [byMouse, setByMouse] = useByMouse();
   return (
     <DropdownMenuPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>
@@ -125,11 +141,13 @@ function DropdownMenuContent({
                     web: cn(
                       'animate-in fade-in-0 zoom-in-95 max-h-(--radix-dropdown-menu-content-available-height) origin-(--radix-dropdown-menu-content-transform-origin) z-50 cursor-default',
                       props.side === 'bottom' && 'slide-in-from-top-2',
-                      props.side === 'top' && 'slide-in-from-bottom-2'
+                      props.side === 'top' && 'slide-in-from-bottom-2',
+                      byMouse && '[&_[role^=menuitem]]:outline-none!'
                     ),
                   }),
                   className
                 )}
+                onPointerMove={Platform.select({ web: () => setByMouse(true) })}
                 {...props}
               />
             </TextClassContext.Provider>
