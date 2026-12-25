@@ -8,7 +8,8 @@ name: Deploy
 #
 # This workflow does nothing until the repository is connected to Cloudflare Pages.
 # To switch it on, add in Settings, Secrets and variables, Actions:
-#   variable  CLOUDFLARE_PAGES_PROJECT   the Pages project name
+#   variable  CLOUDFLARE_PAGES_PROJECT   the Pages project name. Its production branch must be
+#                                        "master", or the live deploy lands on a preview address.
 #   secret    CLOUDFLARE_ACCOUNT_ID
 #   secret    CLOUDFLARE_API_TOKEN       needs the "Cloudflare Pages: Edit" permission
 #
@@ -23,10 +24,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: false
-
 jobs:
   production:
     name: Live site
@@ -37,6 +34,10 @@ jobs:
       github.event.workflow_run.head_branch == 'master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One live deploy at a time, in order. On the job, so that runs which skip it never take a turn.
+    concurrency:
+      group: deploy-live
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
@@ -86,6 +87,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: deploy-preview-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read

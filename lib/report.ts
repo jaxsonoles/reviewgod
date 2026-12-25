@@ -65,8 +65,10 @@ function safeStart(message: string): string {
   if (message.length > MAX_RAW_MESSAGE) words.pop();
   const end = words.findIndex(
     (word, i) =>
-      (!PLAIN_WORD.test(word.replace(CONTRACTION, '$1$2')) || IP_ADDRESS.test(word) || KEY_OR_HOST.test(word)) &&
-      !(QUOTED_NAME.test(word) && NAMES_CODE.test(words[i - 1] ?? ''))
+      // Being quoted as a name from the code excuses the quotes only. A key or an id can be shaped like a name.
+      IP_ADDRESS.test(word) ||
+      KEY_OR_HOST.test(word) ||
+      (!PLAIN_WORD.test(word.replace(CONTRACTION, '$1$2')) && !(QUOTED_NAME.test(word) && NAMES_CODE.test(words[i - 1] ?? '')))
   );
   if (end < 0 && message.length <= MAX_RAW_MESSAGE) return cut(words.join(' '), MAX_MESSAGE);
   const kept = end < 0 ? words : words.slice(0, end);

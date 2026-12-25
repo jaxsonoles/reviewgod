@@ -22,6 +22,8 @@ self.addEventListener('install', (e) => {
     caches
       .open(CACHE)
       .then((c) => precache(c, { files: FILES, required: REQUIRED, origin: location.origin }))
+      // A failed install leaves no half-filled cache behind. The worker before it keeps its own.
+      .catch((err) => caches.delete(CACHE).then(() => Promise.reject(err)))
       .then(() => self.skipWaiting()),
   );
 });

@@ -116,6 +116,8 @@ function handleNavigate(request, pathname, { files, origin, cachesApi, fetchImpl
         }
         if (res.status >= 500) {
           const cached = await cachedPromise;
+          // The error page is not shown, so its download is stopped.
+          if (cached) Promise.resolve(res?.body?.cancel?.()).catch(() => {});
           finish(cached || res);
           return;
         }
