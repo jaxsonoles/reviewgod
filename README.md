@@ -10,8 +10,8 @@ It works offline, needs no account and collects nothing about you. The answers c
 
 <p>
   <img src="docs/images/queue.png" width="250" alt="The queue on a phone: today's shift of five pull requests, with a Start review button.">
-  <img src="docs/images/review.png" width="250" alt="A review: two added lines of Python, one of them selected, with a box for a blocking comment and the buttons Approve and Request changes.">
-  <img src="docs/images/outcome.png" width="250" alt="The outcome: Caught it, 150 points, a teammate's reaction and the real timeline of the change and its fix.">
+  <img src="docs/images/review.png" width="250" alt="A review: the added and removed lines of a Python file, with the buttons Approve and Request changes. No line is picked yet.">
+  <img src="docs/images/stats.png" width="250" alt="The performance review after nine shifts: rank, points, catch rate, false alarms, uptime and commendations.">
 </p>
 
 ## How to play
