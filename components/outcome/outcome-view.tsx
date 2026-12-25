@@ -7,6 +7,7 @@ import { VERDICT } from '@/components/game/verdict-meta';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
+import { Main } from '@/components/shell/main';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
@@ -186,7 +187,7 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
 
   if (wide) {
     return (
-      <View className="flex-1 flex-row">
+      <Main className="flex-1 flex-row">
         <View className="border-border w-[440px] border-r">
           <ScrollView className="flex-1" contentContainerClassName="gap-8 px-8 pb-10 pt-8">
             {story}
@@ -198,12 +199,12 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
           {diffs}
         </ScrollView>
         {overlay}
-      </View>
+      </Main>
     );
   }
 
   return (
-    <View className="flex-1">
+    <Main>
       <ScrollView className="flex-1" contentContainerClassName="gap-8 px-4 pb-10 pt-6">
         {story}
         {diffs}
@@ -213,6 +214,6 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
         {actions}
       </View>
       {overlay}
-    </View>
+    </Main>
   );
 }

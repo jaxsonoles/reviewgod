@@ -6,11 +6,14 @@ import { reviewHref, useShift } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { useIsClient } from '@/components/hooks/use-is-client';
 import { useLayout } from '@/components/hooks/use-layout';
+import { FOCUS_TARGET } from '@/components/hooks/use-move-focus';
+import { useTitleFocus } from '@/components/hooks/use-title-focus';
 import { useToday } from '@/components/hooks/use-today';
 import { TitleText } from '@/components/common/title-text';
 import { PrRow } from '@/components/queue/pr-row';
 import { ShareButton } from '@/components/report/share-button';
 import { ShareCard } from '@/components/report/share-card';
+import { Main } from '@/components/shell/main';
 import { SectionTitle } from '@/components/shell/page';
 import { TopBar } from '@/components/review/top-bar';
 import { Button } from '@/components/ui/button';
@@ -39,6 +42,7 @@ export default function ReportScreen() {
   const packs = useGame((s) => s.packs);
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
+  const titleRef = useTitleFocus();
 
   const days = React.useMemo(() => shiftDays(reviews, packs), [reviews, packs]);
   const day = linkedDay(params.day, today, days);
@@ -156,18 +160,25 @@ export default function ReportScreen() {
   return (
     <View className="bg-background flex-1">
       <TopBar backLabel="Queue" backHref="/" title="" />
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
-        <View className="w-full max-w-[880px] gap-8 self-center px-5 pt-8">
-          <View className="gap-1">
-            {/* The static page is built on another day: name the shift once the real date is known. */}
-            <Text role="heading" aria-level={1} className="font-sans-semibold text-2xl tracking-tight">
-              {client ? `Shift ${shiftNumber(day)} report` : 'Shift report'}
-            </Text>
-            <Text className="text-muted-foreground text-sm">{client ? formatDay(day, { weekday: true, year: true }) : ' '}</Text>
+      <Main>
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
+          <View className="w-full max-w-[880px] gap-8 self-center px-5 pt-8">
+            <View className="gap-1">
+              {/* The static page is built on another day: name the shift once the real date is known. */}
+              <Text
+                ref={titleRef}
+                {...FOCUS_TARGET}
+                role="heading"
+                aria-level={1}
+                className="web:outline-none font-sans-semibold text-2xl tracking-tight">
+                {client ? `Shift ${shiftNumber(day)} report` : 'Shift report'}
+              </Text>
+              <Text className="text-muted-foreground text-sm">{client ? formatDay(day, { weekday: true, year: true }) : ' '}</Text>
+            </View>
+            {body}
           </View>
-          {body}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </Main>
     </View>
   );
 }

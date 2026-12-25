@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
   BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkHeaders, checkNoSourceMaps, checkNothingLocal,
-  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, headersFor, listFiles, parseHeaders,
+  checkReferences, checkServiceWorker, checkTitlesAndLandmarks, checkWebManifest, expectedPages, headersFor, listFiles, parseHeaders,
 } from './check_dist.mjs';
 import { writeServiceWorker } from './make_sw.mjs';
 import { HEADERS } from './prepare_dist.mjs';
@@ -16,8 +16,8 @@ const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
 const FONT = 'assets/node_modules/@fonts/Mono_400.abc.ttf';
 const PAGES = ['index.html', 'practice.html', 'review/[id].html', 'review/some-case.html', '+not-found.html'];
-const page = (body: string) => `<html><head><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
-<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body>${body}<script src="/${ENTRY}" defer></script></body></html>`;
+const page = (body: string) => `<html><head><title data-rh="true">${body} - Got Through</title><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
+<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body><a href="#content">Skip to content</a><nav aria-label="Main"></nav><main id="content">${body}</main><script src="/${ENTRY}" defer></script></body></html>`;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -43,7 +43,7 @@ function put(dir: string, files: Record<string, string>) {
 function fakeExport(changes: Record<string, string> = {}): string {
   const dir = folder({
     ...Object.fromEntries(PAGES.map((p) => [p, page(p)])),
-    '404.html': page('404.html'), '_headers': HEADERS,
+    '404.html': page('+not-found.html'), '_headers': HEADERS,
     'manifest.json': JSON.stringify({ name: 'Got Through', icons: [{ src: '/icon.png' }] }),
     'icon.png': 'PNG', [ENTRY]: 'console.log("app");', [CSS]: 'body{margin:0}', [FONT]: 'TTF',
     ...changes,
@@ -75,6 +75,7 @@ describe('a finished export', () => {
       [/sw\.js is not valid JavaScript/, (d) => put(d, { 'sw.js': 'const = 1' })],
       [/not in the export/, (d) => rmSync(join(d, FONT))],
       [/manifest\.json is not valid JSON/, (d) => put(d, { 'manifest.json': '{' })],
+      [/practice\.html has 0 titles/, (d) => put(d, { 'practice.html': page('x').replace(/<title.*<\/title>/, '') })],
       [/is a source map/, (d) => put(d, { [`${ENTRY}.map`]: '{}' })],
       [/local address/, (d) => put(d, { [ENTRY]: 'fetch("http://localhost:8081")' })],
     ];
@@ -119,6 +120,45 @@ describe('the pages an export must have', () => {
 
   it('must match in upper and lower case, even on a disk that does not care', () => {
     expect(() => checkFiles(fakeExport(), ['Practice.html'])).toThrow('Practice.html is missing');
+  });
+});
+
+describe('the title and the landmarks of a page', () => {
+  const withPage = (html: string) => fakeExport({ 'practice.html': html });
+  const good = page('Practice');
+
+  it('pass when they are there, and a copy of the not-found page may share its title', () => {
+    expect(() => checkTitlesAndLandmarks(withPage(good))).not.toThrow();
+  });
+
+  it('must include one title that says what the page is', () => {
+    const title = /<title.*<\/title>/;
+    expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, '')))).toThrow('practice.html has 0 titles');
+    expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, '$&$&')))).toThrow('practice.html has 2 titles');
+    for (const bad of ['', ' ', 'Got Through', ' - Got Through', 'Practice']) {
+      expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, `<title>${bad}</title>`)))).toThrow('does not say what the page is');
+    }
+  });
+
+  it('must not give two pages the same title', () => {
+    expect(() => checkTitlesAndLandmarks(withPage(page('review/some-case.html')))).toThrow(
+      'review/some-case.html and practice.html have the same title: review/some-case.html - Got Through'
+    );
+  });
+
+  it('must include one main part, a link to it and a name for the navigation', () => {
+    const broken: [string, (html: string) => string][] = [
+      ['has 0 main landmarks', (h) => h.replace(/<(\/?)main/g, '<$1div')],
+      ['has 2 main landmarks', (h) => h.replace('</main>', '</main><main></main>')],
+      ['does not lead to', (h) => h.replace('<main id="content">', '<main>')],
+      ['does not have one "Skip to content" link', (h) => h.replace('href="#content"', 'href="/"')],
+      ['has a navigation without a name', (h) => h.replace(' aria-label="Main"', '')],
+    ];
+    for (const [problem, breakIt] of broken) expect(() => checkTitlesAndLandmarks(withPage(breakIt(good)))).toThrow(problem);
+  });
+
+  it('are looked for in the page only, not in its scripts', () => {
+    expect(() => checkTitlesAndLandmarks(withPage(good.replace('</body>', '<script>"<title></title><main>"</script></body>')))).not.toThrow();
   });
 });
 

@@ -7,6 +7,7 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
+import { Main } from '@/components/shell/main';
 import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
 import { useShowDiff } from '@/components/tutorial/use-show-diff';
 import { Text } from '@/components/ui/text';
@@ -297,7 +298,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     return (
       <View className="bg-background flex-1">
         {topBar}
-        <View className="flex-1 flex-row">
+        <Main className="flex-1 flex-row">
           <View className="border-border w-[400px] border-r px-6 pb-5">
             <ScrollView className="flex-1" contentContainerClassName="pb-6 pt-6">
               {info}
@@ -307,7 +308,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           <ScrollView className="flex-1" contentContainerClassName="px-6 pb-10 pt-6">
             {diff}
           </ScrollView>
-        </View>
+        </Main>
       </View>
     );
   }
@@ -315,19 +316,21 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   return (
     <View className="bg-background flex-1">
       {topBar}
-      {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
-      <ScrollView
-        key="review"
-        ref={scroller}
-        onLayout={onViewLayout}
-        className="flex-1"
-        contentContainerClassName="gap-8 pb-8 pt-5"
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets>
-        <View className="px-4">{info}</View>
-        {diff}
-      </ScrollView>
-      {actions('bar')}
+      <Main>
+        {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
+        <ScrollView
+          key="review"
+          ref={scroller}
+          onLayout={onViewLayout}
+          className="flex-1"
+          contentContainerClassName="gap-8 pb-8 pt-5"
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets>
+          <View className="px-4">{info}</View>
+          {diff}
+        </ScrollView>
+        {actions('bar')}
+      </Main>
     </View>
   );
 }

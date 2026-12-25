@@ -44,7 +44,7 @@ for (const { of, item } of SAMPLE) {
     );
     const secrets = [item.id, item.original.sha.slice(0, 7), item.category && CATEGORY_LABELS[item.category], item.pr && `#${item.pr.number}`];
     for (const secret of secrets) if (secret) expect(`${screen}\n${spoken}`).not.toContain(secret);
-    await expect(page).toHaveTitle('Got Through');
+    await expect(page).toHaveTitle(`Review: ${plainTitle(item.title)} - Got Through`);
     await expect(button(page, 'Approve')).toBeEnabled();
   });
 }

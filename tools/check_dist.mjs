@@ -232,6 +232,31 @@ export function checkWebManifest(dist) {
   }
 }
 
+/**
+ * Every page has a title of its own, one main part and a link that leads to it, before any script runs.
+ * @param {string} dist
+ */
+export function checkTitlesAndLandmarks(dist) {
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  for (const page of listFiles(dist).filter((f) => f.endsWith('.html'))) {
+    const html = readFileSync(join(dist, page), 'utf8').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+    const titles = [...html.matchAll(/<title\b[^>]*>([^<]*)<\/title>/g)].map((m) => m[1].trim());
+    need(titles.length === 1, `${page} has ${titles.length} titles instead of one`);
+    need(/^\S.* - Got Through$/.test(titles[0]), `${page} has the title "${titles[0]}", which does not say what the page is`);
+    // 404.html is a copy.
+    if (page !== '404.html') {
+      need(!seen.has(titles[0]), `${page} and ${seen.get(titles[0])} have the same title: ${titles[0]}`);
+      seen.set(titles[0], page);
+    }
+    const mains = html.match(/<main\b[^>]*>/g) ?? [];
+    need(mains.length === 1, `${page} has ${mains.length} main landmarks instead of one`);
+    need(/\sid="content"/.test(mains[0]), `${page} has a main landmark that "Skip to content" does not lead to`);
+    need((html.match(/<a\b[^>]*\shref="#content"/g) ?? []).length === 1, `${page} does not have one "Skip to content" link`);
+    for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) need(/\saria-label="[^"]+"/.test(nav), `${page} has a navigation without a name`);
+  }
+}
+
 /** @param {string} dist */
 export function checkNoSourceMaps(dist) {
   for (const f of listFiles(dist)) {
@@ -299,6 +324,7 @@ export function checkDist(dist, { pages, budget, folders, caseText }) {
   const urls = checkServiceWorker(dist);
   checkReferences(dist, urls);
   checkWebManifest(dist);
+  checkTitlesAndLandmarks(dist);
   checkNoSourceMaps(dist);
   const size = checkBundleSize(dist, budget);
   checkNothingLocal(dist, { folders, caseText });

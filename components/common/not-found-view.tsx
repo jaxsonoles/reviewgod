@@ -1,3 +1,4 @@
+import { Main } from '@/components/shell/main';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -7,7 +8,7 @@ import { View } from 'react-native';
 
 export function NotFoundView({ title, body }: { title: string; body: string }) {
   return (
-    <View className="bg-background flex-1 items-center justify-center px-6">
+    <Main className="bg-background flex-1 items-center justify-center px-6">
       <View className="max-w-sm items-center gap-4">
         <View className="bg-muted size-12 items-center justify-center rounded-xl">
           <Icon as={FileQuestion} className="text-muted-foreground size-6" />
@@ -20,6 +21,6 @@ export function NotFoundView({ title, body }: { title: string; body: string }) {
           <Text>Go to the queue</Text>
         </Button>
       </View>
-    </View>
+    </Main>
   );
 }

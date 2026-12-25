@@ -71,8 +71,7 @@ test('the links of the You page have addresses', async ({ page }) => {
   expect(await newTab(page, () => report.press('Enter'))).toMatch(/^https:\/\/github\.com\/.+\/issues\/new\?/);
 });
 
-test('the sidebar is made of real links', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'Phones have tabs instead');
+test('the navigation is made of real links', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
   expect(await addresses(page.getByRole('navigation').getByRole('link'))).toEqual(['A /', 'A /practice', 'A /postmortems', 'A /you']);
