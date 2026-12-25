@@ -8,6 +8,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web": "expo export --platform web && node tools/make_sw.mjs",
+    "check:dist": "node tools/check_dist.mjs",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./lib ./components ./tools",
     "test:coverage": "bun test ./lib ./components ./tools --coverage",

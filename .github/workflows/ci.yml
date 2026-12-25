@@ -92,13 +92,7 @@ jobs:
           EXPO_PUBLIC_COMMIT: ${{ github.sha }}
           CI: 'true'
       - name: Check the export has what the game needs to start and work offline
-        run: |
-          set -euo pipefail
-          for f in index.html sw.js manifest.json; do
-            test -s "dist/$f" || { echo "::error::dist/$f is missing or empty"; exit 1; }
-          done
-          ls dist/_expo/static/js/web/*.js > /dev/null || { echo "::error::no JavaScript bundle in dist/_expo"; exit 1; }
-          node --check dist/sw.js
+        run: node tools/check_dist.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
