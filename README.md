@@ -2,13 +2,31 @@
 
 # Got Through
 
-A phone game for code review. You see a real merged change from an open-source Python project. Some were later reverted or hotfixed, some were fine. Tap the line you would block on, or approve. Then you see what actually happened.
+A game about code review, played with real changes from open-source projects.
 
-Works offline, needs no account, and makes no model calls. The answers come from git history.
+You see a merged change from a Python project. Some were later reverted or fixed, some were fine. Tap the line you would block on, or approve. Then you see what actually happened.
 
-## Play
+It works offline, needs no account and collects nothing about you. The answers come from git history.
 
-You need [Bun](https://bun.sh).
+<p>
+  <img src="docs/images/queue.png" width="250" alt="The queue on a phone: today's shift of five pull requests, with a Start review button.">
+  <img src="docs/images/review.png" width="250" alt="A review: two added lines of Python, one of them selected, with a box for a blocking comment and the buttons Approve and Request changes.">
+  <img src="docs/images/outcome.png" width="250" alt="The outcome: Caught it, 150 points, a teammate's reaction and the real timeline of the change and its fix.">
+</p>
+
+## How to play
+
+1. Open today's shift: five pull requests, the same for everyone that day.
+2. Read the description and the changed lines. Stuck? Ask a teammate for a hint. It costs some points.
+3. Tap the line that worries you and press **Request changes**, or press **Approve** if the change is fine.
+4. If you found the bug, say what it breaks for bonus points.
+5. See the real history: when it was fixed, how, and what to look for next time.
+
+There is more after the shift: **Practice** has every case, and **On call** keeps them coming until you have made three mistakes. You need to know basic Python, nothing else.
+
+## Run it yourself
+
+You need [Bun](https://bun.sh) and [Node.js](https://nodejs.org) 22.
 
 ```sh
 bun install
@@ -19,6 +37,16 @@ bun run play
 Open http://localhost:4173, or the address it prints for your phone on the same Wi-Fi. For the native app, run `bun run dev` and scan the code with Expo Go.
 
 Once the game has a public address, set `expo.extra.publicUrl` in `app.json` to it, starting with `https://`. Shared results then end with that link.
+
+## Contributing
+
+You can help without writing any code: propose a change that would make a good case, or play someone's new case blind and check it.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to add, check and review a case, and how to change the app
+- [Propose a case](https://github.com/jaxsonoles/reviewgod/issues/new?template=propose-case.yml), or [report a problem](https://github.com/jaxsonoles/reviewgod/issues/new/choose)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we treat each other
+- [SECURITY.md](SECURITY.md): how to report a security problem in private
+- [docs/PRIVACY_RULES.md](docs/PRIVACY_RULES.md): what the game must never do with data about players
 
 ## Tests
 
