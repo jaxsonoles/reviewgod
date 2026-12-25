@@ -378,13 +378,23 @@ describe('useGame store', () => {
     useGame.getState().addReview(makeReview({ caseId: c, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 150 }));
     expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
 
-    // A worse finished run does not overwrite the best, and a stale run id does not touch it.
+    // A worse finished run does not overwrite the best.
     useGame.setState({
       reviews: [],
       onCall: { run: { id: 'run-worse', startedAt: 3000, order: [a] }, best: { good: 3, points: 350 } },
     });
     useGame.getState().addReview(makeReview({ caseId: a, mode: 'oncall', run: 'run-worse', verdict: 'caught', points: 100 }));
     expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
+
+    // A page of an older run, from a screen left open, does not touch it either, not even when the current
+    // run is over and its best is still to be recorded.
+    useGame.setState({
+      reviews: [makeReview({ caseId: a, mode: 'oncall', run: 'run-now', verdict: 'caught', points: 100 })],
+      onCall: { run: { id: 'run-now', startedAt: 4000, order: [a] }, best: null },
+    });
+    useGame.getState().addReview(makeReview({ caseId: b, mode: 'oncall', run: 'run-old', verdict: 'caught', points: 150 }));
+    expect(useGame.getState().reviews).toHaveLength(2);
+    expect(useGame.getState().onCall.best).toBeNull();
   });
 
   it('defers today’s unplayed shift cases in startOnCall using the saved pack when there is one', () => {
