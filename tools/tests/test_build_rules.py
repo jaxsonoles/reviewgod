@@ -345,6 +345,13 @@ class BugCaseTests(BuildCase):
         self.commit(FIX)["files"] = [{"filename": OTHER}]
         self.assertEqual([f["path"] for f in self.build(bug())["outcome"]["files"]], [OTHER])
 
+    def test_a_link_and_a_diagnosis_have_no_other_keys(self):
+        link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        for bad in ({**link, "extra": "x"}, {"url": link["url"]}):
+            with self.subTest(link=bad):
+                self.rejects(bug(links=[bad]), "a link has a label and a url")
+        self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "diagnosis has a question, options and correct")
+
     def test_links_must_use_https(self):
         good = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
         self.assertEqual(self.build(bug(links=[good]))["links"], [good])

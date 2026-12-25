@@ -24,6 +24,7 @@ API = "https://api.github.com/"
 _token: str | None = None
 _search_lock = threading.Lock()
 _last_search = 0.0
+_requests = 0
 _REFUSED = re.compile(rb"__(404|422|451)__")
 
 
@@ -33,6 +34,14 @@ class NotFound(Exception):
 
 class BadToken(Exception):
     """Not a RuntimeError: the miner takes that for one failed search and goes on to the next repository."""
+
+
+class RateLimited(Exception):
+    """GitHub asks for a longer wait than CASES_MAX_WAIT allows. Not a RuntimeError, for the same reason."""
+
+
+class TooManyRequests(RateLimited):
+    """This run has made as many requests to the API as CASES_MAX_REQUESTS allows."""
 
 
 _NO_TOKEN = "No working GitHub token. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
@@ -61,6 +70,7 @@ def _cache_path(key: str) -> Path:
 
 
 def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
+    global _requests
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
         data = gzip.decompress(path.read_bytes())
@@ -75,7 +85,13 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
     )
     if url.startswith(API):
         req.add_header("Authorization", f"Bearer {token()}")
+    # CI sets this, so that one pull request cannot use up the requests of all the others. Tries count too.
+    most = os.environ.get("CASES_MAX_REQUESTS")
     for attempt in range(6):
+        if url.startswith(API):
+            if most and _requests >= int(most):
+                raise TooManyRequests(f"Stopped after {_requests} requests to GitHub, the most this run may make.")
+            _requests += 1
         try:
             with urllib.request.urlopen(req, timeout=40) as res:
                 data = res.read()
@@ -91,6 +107,10 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
                 wait = int(err.headers.get("Retry-After") or 0)
                 if err.headers.get("X-RateLimit-Remaining") == "0":
                     wait = max(wait, int(err.headers["X-RateLimit-Reset"]) - int(time.time()) + 2)
+                # CI sets this: a job that sleeps until its time is up is stopped without a word of explanation.
+                longest = os.environ.get("CASES_MAX_WAIT")
+                if longest and wait > int(longest):
+                    raise RateLimited(f"GitHub's request limit is used up. It is lifted in about {wait // 60 + 1} minutes.") from None
                 time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
             raise

@@ -182,7 +182,9 @@ def moment(date: str) -> dt.datetime:
     return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
 
-def build(a: dict) -> dict:
+def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
+    """The case an annotation makes. A clean case is checked against the main branch as it is now, unless `held`
+    names a commit of that branch and the moment to check it at: then the answer does not depend on the day."""
     repo = a["repo"]
     need(repo in REPOS, f"{repo} is not on the permissive licence list")
     need(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
@@ -218,18 +220,19 @@ def build(a: dict) -> dict:
         "links": a.get("links", []),
     }
     for link in case["links"]:
+        need(set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
         need(link["url"].startswith("https://"), f"bad link {link}")
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
         need(not a.get("answer"), "clean cases have no answer line")
         need(a.get("category") is None, "clean cases have no category")
-        head = gh.head(repo)
+        head = held[0] if held else gh.head(repo)
         for f in files:
             now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
             for h in f["hunks"]:
                 for l in h["lines"]:
                     need(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
-        checked = dt.datetime.now(dt.timezone.utc)
+        checked = held[1] if held else dt.datetime.now(dt.timezone.utc)
         years = (checked - start).days / 365.25
         need(years >= 2, "clean cases must have survived two years")
         case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
@@ -242,6 +245,7 @@ def build(a: dict) -> dict:
             find(files, x)
             case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
     d = a["diagnosis"]
+    need(set(d) <= {"question", "options", "correct"}, f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
     need(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
     need(len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
     need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
@@ -613,7 +617,7 @@ def main() -> int:
             (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
             print("wrote content/cases.json and content/licenses.json")
             print("\n".join(split(good)))
-    except gh.BadToken as err:
+    except (gh.BadToken, gh.RateLimited) as err:
         print(err, file=sys.stderr)
         return 1
     return 1 if bad else 0

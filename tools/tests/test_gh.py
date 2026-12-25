@@ -21,7 +21,7 @@ URL = gh.API + "repos/a/b"
 
 
 def reply(body):
-    return io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+    return io.BytesIO(body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode())
 
 
 def error(code, **headers):
@@ -58,7 +58,7 @@ class GhCase(unittest.TestCase):
 
         for patch in (
             mock.patch.object(gh, "CACHE", self.cache), mock.patch.object(gh, "_token", None),
-            mock.patch.object(gh, "_last_search", 0.0), mock.patch("urllib.request.urlopen", urlopen),
+            mock.patch.object(gh, "_last_search", 0.0), mock.patch.object(gh, "_requests", 0), mock.patch("urllib.request.urlopen", urlopen),
             mock.patch("subprocess.run", self.cli), mock.patch("time.sleep", sleep), mock.patch("time.time", lambda: self.now),
             mock.patch.dict("os.environ", {"GITHUB_TOKEN": TOKEN}),
         ):
@@ -286,6 +286,24 @@ class RetryTests(GhCase):
         self.replies = [error(429, Retry_After=86400), reply({})]
         gh.api("repos/a/b")
         self.assertEqual(self.slept, [900])
+
+    def test_a_run_with_a_longest_wait_stops_instead_of_waiting_longer(self):
+        gh.os.environ["CASES_MAX_WAIT"] = "120"
+        self.replies = [error(429, Retry_After=120), error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) + 1800)]
+        with self.assertRaisesRegex(gh.RateLimited, "limit is used up. It is lifted in about 29 minutes"):
+            gh.api("repos/a/b")
+        self.assertEqual(self.slept, [120])
+        self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
+
+    def test_a_run_with_a_most_of_requests_stops_there(self):
+        gh.os.environ["CASES_MAX_REQUESTS"] = "3"
+        self.replies = [reply({"n": 1}), error(500), reply({"n": 2})] + [reply("raw")] * 2
+        self.assertEqual([gh.api("repos/a/1"), gh.api("repos/a/2")], [{"n": 1}, {"n": 2}])
+        # Files are not part of GitHub's limit on requests, and neither is what is in the cache.
+        self.assertEqual([gh.raw("a/b", "abc", "x.py"), gh.api("repos/a/1")], ["raw", {"n": 1}])
+        with self.assertRaisesRegex(gh.TooManyRequests, "3 requests"):
+            gh.api("repos/a/3")
+        self.assertEqual(len(self.requests), 4)
 
     def test_an_answer_cut_off_half_way_is_fetched_again(self):
         cut_off = mock.MagicMock()

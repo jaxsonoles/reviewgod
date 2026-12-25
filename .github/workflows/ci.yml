@@ -173,37 +173,61 @@ jobs:
 
   cases:
     name: Changed cases match their sources
-    # Each case is checked against the real commits on GitHub, so only the
-    # annotation files a pull request touches are checked.
+    # Cases are checked against the real commits on GitHub, so only what a pull request changes is checked:
+    # its annotation files, and the cases that differ in content/cases.json. A pull request that changes the
+    # tools that make or check the bundle has every case built again (about 600 requests, 300 of them to
+    # the API). A pull request that touches none of this asks GitHub nothing. Whether the bundle has what the
+    # annotations say is also a unit test in "Tool tests", which needs no network.
+    #
+    # GitHub runs the workflow, tools and tests of the pull request itself. When it changes those, a green
+    # job proves nothing until a maintainer has read the changes: see "For maintainers" in CONTRIBUTING.md.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The merge commit and its first parent, the tip of the base branch.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: List changed annotation files
+          fetch-depth: 2
+      # There is no actions/cache step for the fetched sources, on purpose. A pull request can save what it
+      # likes in a cache of its own: one push could store a forged source file, and the next could take the
+      # change that did so out again and pass with a line of code that is in no real commit.
+      - name: Start without any fetched sources
+        run: rm -rf tools/.cache
+      - name: List what changed
         id: changed
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          files=$(git diff --name-only --diff-filter=AMR "$BASE_SHA...HEAD" -- 'content/annotations/*.json' | tr '\n' ' ')
-          echo "files=$files" >> "$GITHUB_OUTPUT"
-          echo "Changed annotation files: ${files:-none}"
+          all=
+          git diff --quiet HEAD^1 HEAD -- tools/build_cases.py tools/check_bundle.py tools/gh.py tools/mine.py || all=--all
+          echo "all=$all" >> "$GITHUB_OUTPUT"
+          if [ -n "$all" ] || ! git diff --quiet HEAD^1 HEAD -- content; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
-        if: steps.changed.outputs.files != ''
+        if: steps.changed.outputs.needed
         with:
           python-version: '3.13'
-      - uses: actions/cache@v4
-        if: steps.changed.outputs.files != ''
-        with:
-          path: tools/.cache
-          key: case-sources-${{ github.run_id }}
-          restore-keys: case-sources-
+      # Both steps need no more than the read-only token that a pull request from a fork gets. When GitHub's
+      # request limit is used up and lifted later than CASES_MAX_WAIT seconds from now, they stop and say so.
+      # Only pull requests that change cases or these tools can run into that.
       - name: Check changed cases
-        if: steps.changed.outputs.files != ''
+        if: steps.changed.outputs.needed
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          FILES: ${{ steps.changed.outputs.files }}
-        run: python tools/build_cases.py --check $FILES
+          CASES_MAX_WAIT: 120
+          # The most requests this step may make, so that one pull request cannot use up those of all the
+          # others: the repository has 1,000 an hour. The next step has the same limit, MOST_REQUESTS.
+          CASES_MAX_REQUESTS: 450
+        # The names go from git to the tool as they are, whatever characters are in them. The shell never reads them.
+        run: |
+          set -euo pipefail
+          git diff -z --name-only --diff-filter=AMR HEAD^1 HEAD -- 'content/annotations/*.json' |
+            xargs -0 --no-run-if-empty python tools/build_cases.py --check
+      - name: Check that the bundle is what the annotations build
+        if: ${{ !cancelled() && steps.changed.outputs.needed }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CASES_MAX_WAIT: 120
+          ALL: ${{ steps.changed.outputs.all }}
+        run: python tools/check_bundle.py --base HEAD^1 $ALL

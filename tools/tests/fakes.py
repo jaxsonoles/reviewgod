@@ -112,7 +112,7 @@ def frozen(moment: str) -> SimpleNamespace:
         def now(cls, tz=None):
             return at.astimezone(tz)
 
-    return SimpleNamespace(date=Date, datetime=DateTime, timezone=dt.timezone, timedelta=dt.timedelta)
+    return SimpleNamespace(date=Date, datetime=DateTime, timezone=dt.timezone, timedelta=dt.timedelta, time=dt.time)
 
 
 _diffs: dict[tuple, dict] = {}
