@@ -125,6 +125,18 @@ const scrollers = (dialog: Locator) =>
       .map((e) => e.getAttribute('aria-label') ?? 'no name')
   );
 
+/** Whether nothing lies over it, and it is where a finger can get at it. */
+const isFree = (part: Locator) =>
+  part.evaluate((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    // Not in the very corner, which can be round.
+    const [x, y] = [Math.min(8, (right - left) / 4), Math.min(8, (bottom - top) / 4)];
+    return [[left + x, top + y], [right - x, bottom - y], [(left + right) / 2, (top + bottom) / 2]].every(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (el.contains(hit) || hit.contains(el));
+    });
+  });
+
 for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, height: 390 }]) {
   for (const theme of ['light', 'dark'] as const) {
     test.describe(`on a screen of ${width}×${height}, ${theme}`, () => {
@@ -138,17 +150,7 @@ for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, heig
           const check = async () => {
             for (const part of parts) {
               await expect(part).toBeInViewport({ ratio: 1, timeout: 2000 });
-              // Nothing lies over it, and it is where a finger can get at it.
-              expect(
-                await part.evaluate((el) => {
-                  const { left, top, right, bottom } = el.getBoundingClientRect();
-                  return [[left + 2, top + 2], [right - 2, bottom - 2], [(left + right) / 2, (top + bottom) / 2]].every(([x, y]) => {
-                    const hit = document.elementFromPoint(x, y);
-                    return !!hit && (el.contains(hit) || hit.contains(el));
-                  });
-                }),
-                `${await part.textContent()} can be reached`
-              ).toBe(true);
+              expect(await isFree(part), `${await part.textContent()} can be reached`).toBe(true);
             }
           };
           await check();
@@ -184,6 +186,79 @@ for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, heig
       }
     });
   }
+}
+
+for (const { width, height, percent } of [{ width: 320, height: 480, percent: 200 }, { width: 568, height: 320, percent: 200 }, { width: 844, height: 390, percent: 150 }]) {
+  test.describe(`with text of ${percent}% on a screen of ${width}×${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const kind of KINDS) {
+      test(`${kind.what} can be read and answered`, async ({ page }) => {
+        await page.addInitScript((size) => {
+          const grow = () => document.documentElement?.style.setProperty('font-size', size);
+          grow();
+          document.addEventListener('DOMContentLoaded', grow);
+        }, `${percent}%`);
+        const dialog = await opened(page, kind);
+        const title = dialog.getByRole('heading', { name: kind.title, exact: true });
+        expect(await title.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBe((16 * percent) / 100);
+
+        // As it opens: the title, and at least a line and a half of the text, or all of a shorter one.
+        await expect(title).toBeInViewport({ ratio: 1 });
+        expect(await isFree(title), 'nothing lies over the title').toBe(true);
+        const cross = kind.buttons.includes('Close') ? (await dialog.getByRole('button', { name: 'Close', exact: true }).boundingBox())! : null;
+        const words = await title.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return [...range.getClientRects()].map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+        });
+        const under = (w: (typeof words)[number]) =>
+          cross && w.right > cross.x && w.left < cross.x + cross.width && w.bottom > cross.y && w.top < cross.y + cross.height;
+        expect(words.filter(under), 'the title does not run under the cross').toEqual([]);
+        const about = await dialog.getAttribute('aria-describedby');
+        const body = kind.what === 'a licence' ? dialog.getByRole('region', { name: 'Licence text' }) : page.locator(`[id="${about}"]`);
+        const seen = await body.evaluate((el) => {
+          const own = el.getBoundingClientRect();
+          let [top, bottom] = [Math.max(0, own.top), Math.min(innerHeight, own.bottom)];
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            if (getComputedStyle(p).overflowY === 'visible') continue;
+            const box = p.getBoundingClientRect();
+            [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+          }
+          const line = parseFloat(getComputedStyle(el).lineHeight) || 18;
+          const hit = document.elementFromPoint((own.left + own.right) / 2, top + line / 2);
+          return { enough: bottom - top >= Math.min(own.height - 1, 1.5 * line), free: !!hit && el.contains(hit) };
+        });
+        expect(seen).toEqual({ enough: true, free: true });
+
+        // Each button, by scrolling inside the dialog if need be.
+        for (const name of kind.buttons) {
+          const one = dialog.getByRole('button', { name, exact: true });
+          await one.scrollIntoViewIfNeeded();
+          await expect(one, name).toBeInViewport({ ratio: 1 });
+          expect(await isFree(one), `${name} can be reached`).toBe(true);
+          // Its words fit in it.
+          const spill = await one.evaluate((el) => {
+            const own = el.getBoundingClientRect();
+            const parts = [...el.querySelectorAll('*')].map((e) => e.getBoundingClientRect());
+            return Math.max(...parts.flatMap((p) => [own.left - p.left, own.top - p.top, p.right - own.right, p.bottom - own.bottom]));
+          });
+          expect(spill, `${name} fits its button`).toBeLessThanOrEqual(1);
+        }
+        const outside = await dialog.evaluate((el) =>
+          [el, ...el.querySelectorAll('*')].filter((e) => {
+            const { left, right } = e.getBoundingClientRect();
+            return left < 0 || right > innerWidth;
+          }).length
+        );
+        expect(outside).toBe(0);
+        const box = (await dialog.locator('visible=true').first().boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(height);
+        expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+      });
+    }
+  });
 }
 
 test.describe('on a screen with room', () => {
