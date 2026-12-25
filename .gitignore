@@ -45,3 +45,7 @@ __pycache__/
 content/candidates/
 dist/
 .gstack/
+# tests
+coverage/
+test-results/
+playwright-report/

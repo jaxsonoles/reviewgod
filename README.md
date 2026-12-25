@@ -20,6 +20,20 @@ Open http://localhost:4173, or the address it prints for your phone on the same 
 
 Once the game has a public address, set `expo.extra.publicUrl` in `app.json` to it, starting with `https://`. Shared results then end with that link.
 
+## Tests
+
+```sh
+bun run typecheck        # TypeScript
+bun run test             # unit tests for lib/, components/ and tools/
+bun run test:coverage    # the same, with a coverage table
+bun run test:tools       # Python tests for the case tools (standard library only)
+bun run build:web        # the browser tests need a build
+bunx playwright install chromium   # once
+bun run test:e2e         # plays the built game in a browser, desktop and phone
+```
+
+Every pull request runs all of these on GitHub Actions (`.github/workflows/ci.yml`). Browser tests live in `e2e/` and are named `*.e2e.ts`. Unit tests sit next to the code they test and are named `*.test.ts`.
+
 ## How cases are made
 
 1. `python tools/mine.py bugs` searches permissively licensed repositories for commits that name the change they repair ("Regression in `<sha>`", "This reverts commit `<sha>`"). `python tools/mine.py clean` finds small logic changes that are still on the main branch years later.
