@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,9 @@ function schedule(cases: GameCase[], change: Partial<Schedule> = {}): Schedule {
 
 /** The day `n` days after launch. */
 const day = (n: number) => addDays(LAUNCH_DAY, n);
+
+// Some tests here start git and bun several times, which takes seconds on a slow or busy machine.
+setDefaultTimeout(30_000);
 const compare = (cases: GameCase[], today: string) => compareSchedules(schedule(POOL), schedule(cases), today);
 
 describe('comparing the shifts dealt before and after a change', () => {
@@ -239,15 +242,17 @@ describe('checking a branch against a commit', () => {
 
   it('exits with 0 for no change, 1 for a change and 2 when it cannot compare', () => {
     const dir = project();
-    // The command reads the real clock. Every date after this launch day gives the same answers.
-    setCode(dir, `LAUNCH_DAY = '${LAUNCH_DAY}'`, "LAUNCH_DAY = '2026-01-01'");
+    // The command reads the real clock, so the game of this test launched yesterday, whenever the test runs:
+    // the launch day has come everywhere, and there is one season to deal, not one more for every month that passes.
+    const launched = addDays(earliestDate(new Date()), -1);
+    setCode(dir, `LAUNCH_DAY = '${LAUNCH_DAY}'`, `LAUNCH_DAY = '${launched}'`);
     git(dir, 'commit', '-q', '-a', '-m', 'launched');
     const run = (ref: string) => spawnSync(process.execPath, ['tools/check_schedule.ts', ref], { cwd: dir, encoding: 'utf8' });
     expect(run('HEAD').status).toBe(0);
     setCases(dir, POOL.slice(1));
     const changed = run('HEAD');
     expect(changed.status).toBe(1);
-    expect(changed.stdout).toContain('First day that differs: 2026-01-01');
+    expect(changed.stdout).toContain(`First day that differs: ${launched}`);
     const lost = run('no-such-commit');
     expect(lost.status).toBe(2);
     expect(lost.stderr).toContain('The schedule could not be checked.');
