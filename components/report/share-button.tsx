@@ -1,8 +1,8 @@
+import { copyText } from '@/components/report/copy-text';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
-import * as Clipboard from 'expo-clipboard';
 import { Check, Share2 } from 'lucide-react-native';
 import * as React from 'react';
 import { Platform, Share } from 'react-native';
@@ -26,10 +26,7 @@ export function ShareButton({ text, variant }: { text: string; variant?: ButtonP
 
   const share = async () => {
     // The clipboard can be blocked (permissions, an insecure page): only say "copied" when it was.
-    const copied = await Clipboard.setStringAsync(text).then(
-      (ok) => ok !== false,
-      () => false
-    );
+    const copied = await copyText(text);
     const canSheet = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 'share' in navigator);
     setStatus(copied ? 'copied' : canSheet ? 'idle' : 'failed');
     if (timer.current) clearTimeout(timer.current);

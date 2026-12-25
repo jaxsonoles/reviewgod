@@ -305,9 +305,29 @@ test('a clipboard that throws is not called copied', async ({ page }) => {
   await shareRefused(page, 'throws');
 });
 
-// Product bug: expo-clipboard ignores the `false` that execCommand returns, so the button says "Copied to clipboard".
-test.fixme('a clipboard that says no is not called copied', async ({ page }) => {
+test('a clipboard that says no is not called copied', async ({ page }) => {
   await shareRefused(page, 'says no');
+});
+
+test('without the clipboard API the older copy command still copies the whole text', async ({ page }) => {
+  await page.addInitScript(() => {
+    const shared: string[] = [];
+    Object.assign(window, { shared });
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    delete (Navigator.prototype as { share?: unknown }).share;
+    document.execCommand = () => {
+      const field = document.activeElement as HTMLTextAreaElement;
+      shared.push(field.value.slice(field.selectionStart, field.selectionEnd));
+      return true;
+    };
+  });
+  const reviews = plan.map((p) => madeReview(p.item, p.verdict, { day }));
+  await seed(page, savedGame({ reviews, shift: packOf(day), packs: [packOf(day)] }));
+  await page.goto('/report');
+  await button(page, 'Share').click();
+  await expect(button(page, 'Copied to clipboard')).toBeFocused();
+  const shared = await page.evaluate(() => (window as unknown as { shared: string[] }).shared);
+  expect(shared).toEqual([shareText(day, reviews, [packOf(day)])]);
 });
 
 test.describe('with animations on', () => {
