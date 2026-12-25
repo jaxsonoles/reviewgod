@@ -13,6 +13,7 @@ import {
   expect,
   expectReviewing,
   expectSaved,
+  expectVerdict,
   goTo,
   heading,
   madeReview,
@@ -107,23 +108,86 @@ test.describe('two tabs', () => {
     await expectSaved(page, extra.slice(0, 2));
   });
 
-  test('a case answered in both tabs counts once, with the first answer', async ({ page, context }) => {
+  test.describe('with the same page open in both', () => {
     const { item } = plan.find((p) => p.verdict === 'false-alarm')!;
-    const first = { item, verdict: 'false-alarm', decision: decisionFor(item, 'false-alarm')! } as const;
-    const second = { item, verdict: 'clean-approve', decision: { type: 'approve' } } as const;
-    await seed(page, savedGame());
-    const other = await openTab(context);
-    await openQueue(page);
-    await openQueue(other);
-    await Promise.all([row(page, item).click(), row(other, item).click()]);
-    await expectReviewing(other, item);
-    await play(page, first);
-    await expectSaved(page, [first]);
-    await decide(other, item, second.decision);
-    await openQueue(other);
-    await expect(text(other, '1 of 5 reviewed', true)).toBeVisible();
-    await expect(row(other, item)).toHaveAccessibleName(/Reviewed: False alarm\.$/);
-    await expectSaved(other, [first]);
+    const first: Planned = { item, verdict: 'false-alarm', decision: decisionFor(item, 'false-alarm')! };
+    const run = { id: 'run-tabs', startedAt: 1000, order: [item, ...extra.map((e) => e.item)].map((c) => c.id) };
+    const onCall = { run, best: null };
+    const PAGES = {
+      shift: `/review/${item.id}?mode=shift`,
+      practice: `/review/${item.id}?mode=practice`,
+      'on call': `/review/${item.id}?mode=oncall&run=${run.id}`,
+    };
+    const alreadyAnswered = (page: Page) => text(page, 'You had already answered this page. Only the first answer is saved, and this is it.', true);
+
+    for (const [name, url] of Object.entries(PAGES)) {
+      test(`the one still open shows the answer given in the other (${name})`, async ({ page, context }) => {
+        await seed(page, savedGame({ onCall }));
+        await page.goto(url);
+        await expectReviewing(page, item);
+        const other = await openTab(context);
+        await other.goto(url);
+        await expectReviewing(other, item);
+        await play(page, first);
+        await expect(alreadyAnswered(page)).toBeHidden();
+
+        await expectVerdict(other, 'false-alarm', 0);
+        await expect(alreadyAnswered(other)).toBeVisible();
+        await expect(button(other, 'Approve')).toBeHidden();
+        await expectSaved(other, [first]);
+      });
+
+      test(`a second answer gives way to the first, also in a tab that slept through it (${name})`, async ({ page, context }) => {
+        await seed(page, savedGame({ onCall }));
+        const other = await openTab(context);
+        // Browsers freeze background tabs, and a frozen tab is not told that storage changed.
+        await other.addInitScript(() => window.addEventListener('storage', (e) => e.stopImmediatePropagation(), { capture: true }));
+        await other.goto(url);
+        await expectReviewing(other, item);
+        await page.goto(url);
+        await play(page, first);
+        await expectSaved(page, [first]);
+
+        await decide(other, item, { type: 'approve' });
+        await expectVerdict(other, 'false-alarm', 0);
+        await expect(alreadyAnswered(other)).toBeVisible();
+        await expectSaved(other, [first]);
+      });
+    }
+
+    test('one that waits at the diagnosis question shows the answer given in the other', async ({ page, context }) => {
+      const hit = plan.find((p) => p.verdict === 'caught' && p.item.diagnosis)!;
+      const missed: Planned = { item: hit.item, verdict: 'got-through', decision: { type: 'approve' } };
+      const url = `/review/${hit.item.id}?mode=shift`;
+      await seed(page, savedGame());
+      await page.goto(url);
+      await decide(page, hit.item, hit.decision);
+      await expect(heading(page, hit.item.diagnosis!.question)).toBeVisible();
+      const other = await openTab(context);
+      await other.goto(url);
+      await play(other, missed);
+
+      await expectVerdict(page, 'got-through', 0);
+      await expect(alreadyAnswered(page)).toBeVisible();
+      await openQueue(page);
+      await expectSaved(page, [missed]);
+    });
+
+    test('an on-call page stays open when the case is answered in the shift, but promises no points', async ({ page, context }) => {
+      await seed(page, savedGame({ onCall }));
+      await page.goto(PAGES['on call']);
+      await expectReviewing(page, item);
+      const other = await openTab(context);
+      await other.goto(PAGES.shift);
+      await play(other, first);
+      await expectSaved(page, [first]);
+
+      await decide(page, item, { type: 'approve' });
+      await expect(heading(page, 'Approved clean', 1)).toBeVisible();
+      await expect(text(page, 'Seen before, no points').first()).toBeVisible();
+      await expect(alreadyAnswered(page)).toBeHidden();
+      await expectSaved(page, [first, { item, verdict: 'clean-approve' }]);
+    });
   });
 
   test('a setting changed in one tab and a review made in the other are both kept', async ({ page, context }) => {
