@@ -1,28 +1,44 @@
+import { FOCUS_TARGET, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { hintGiver, TEAM, TEAM_ORDER } from '@/components/team/team';
 import { TeammateAvatar } from '@/components/team/teammate-avatar';
 import { TypingDots } from '@/components/team/typing-dots';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import type { LineRef } from '@/lib/game/types';
 import { MessagesSquare } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 
 const TYPING_MS = 1100;
+const ENTRANCE_MS = 220;
 
 interface TeammateHintProps {
   caseId: string;
   hint: string;
   used: boolean;
+  /** the line the player has picked */
+  selected: LineRef | null;
   onAsk: () => void;
 }
 
 /** "Ask a teammate": one hint per review, for 30% of the points, delivered as a chat message. */
-export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
+export function TeammateHint({ caseId, hint, used, selected, onAsk }: TeammateHintProps) {
   const reduced = useReducedMotion();
   const who = hintGiver(caseId);
   const [typing, setTyping] = React.useState(false);
+  // Whether the player has asked and is still waiting. Not for a hint from an earlier visit, which is already there.
+  // Picking or dropping a line means they have gone on. The focus does not show that, on web either.
+  const waiting = React.useRef(false);
+  React.useEffect(() => {
+    waiting.current = false;
+  }, [selected]);
+  const hintRef = useMoveFocus({
+    when: used && !typing,
+    polite: () => !waiting.current,
+    entrance: reduced ? 0 : ENTRANCE_MS,
+  });
 
   React.useEffect(() => {
     if (!typing) return;
@@ -38,6 +54,7 @@ export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
           size="sm"
           onPress={() => {
             if (!reduced) setTyping(true);
+            waiting.current = true;
             onAsk();
           }}>
           <Icon as={MessagesSquare} className="size-4" />
@@ -73,10 +90,12 @@ export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
           </Animated.View>
         ) : (
           <Animated.View
-            entering={FadeInDown.duration(220).reduceMotion(ReduceMotion.System)}
+            entering={FadeInDown.duration(ENTRANCE_MS).reduceMotion(ReduceMotion.System)}
             className="bg-muted self-start rounded-2xl rounded-tl-sm px-3.5 py-2.5"
             aria-live="polite">
-            <Text className="text-[14px] leading-[21px]">{hint}</Text>
+            <Text ref={hintRef} {...FOCUS_TARGET} className="web:outline-none text-[14px] leading-[21px]">
+              {hint}
+            </Text>
           </Animated.View>
         )}
       </View>

@@ -16,10 +16,9 @@ import { dayKey } from '@/lib/game/daily';
 import { stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { APP_VERSION, problemIssueUrl } from '@/lib/report';
-import { router } from 'expo-router';
 import { Bug, FileText, GraduationCap, Info } from 'lucide-react-native';
 import * as React from 'react';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 
 export { ScreenErrorBoundary as ErrorBoundary };
 
@@ -95,14 +94,14 @@ export default function YouScreen() {
         <View>
           <SectionTitle>About</SectionTitle>
           <View className="border-border overflow-hidden rounded-lg border">
-            <LinkRow first icon={GraduationCap} title="Replay the tutorial" note="One guided review. Nothing in it is saved or scored" onPress={() => router.push('/tutorial')} />
-            <LinkRow icon={Info} title="How cases are made" note="Where the changes come from and what is real" onPress={() => router.push('/about')} />
-            <LinkRow icon={FileText} title="Licences" note="The open-source licences of every project shown" onPress={() => router.push('/licenses')} />
+            <LinkRow first icon={GraduationCap} title="Replay the tutorial" note="One guided review. Nothing in it is saved or scored" href="/tutorial" />
+            <LinkRow icon={Info} title="How cases are made" note="Where the changes come from and what is real" href="/about" />
+            <LinkRow icon={FileText} title="Licences" note="The open-source licences of every project shown" href="/licenses" />
             <LinkRow
               icon={Bug}
               title="Report a problem"
               note="Opens a new public issue on GitHub in your browser"
-              onPress={() => Linking.openURL(problemIssueUrl(platformName())).catch(() => {})}
+              url={problemIssueUrl(platformName())}
             />
           </View>
           <Text className="text-muted-foreground pt-2 text-xs">Version {APP_VERSION}</Text>
