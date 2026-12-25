@@ -310,8 +310,6 @@ class MainTests(unittest.TestCase):
              "not on the permissive licence list"),
             ("bad-orig", {"id": "bad-orig", "kind": "bug", "repo": fakes.REPO, "original": "not a sha"},
              "commit hash"),
-            ("bad-fix", {"id": "bad-fix", "kind": "bug", "repo": fakes.REPO, "original": fakes.ORIGINAL, "fix": "bad sha"},
-             "commit hash"),
         )
         for name, draft, expected in cases:
             path = self.annotate(draft, name=name)
@@ -326,6 +324,38 @@ class MainTests(unittest.TestCase):
                         self.assertIn(expected, out)
                     else:
                         self.assertIn("run --show or --check", out)
+
+    def test_a_draft_whose_fix_is_not_a_commit_hash_still_shows_the_change_and_never_fetches_the_fix(self):
+        for fix in ("TODO", "bad sha", f"https://github.com/{fakes.REPO}/commit/{fakes.FIX}", 5, ""):
+            path = self.annotate(fakes.bug(id="no-fix-yet", fix=fix))
+            for mode in ("--show", "--blind"):
+                with self.subTest(fix=fix, mode=mode):
+                    self.hub.asked.clear()
+                    code, out = self.run_main(mode, path)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+                    self.assertNotIn("--- FIX", out)
+                    self.assertNotIn("Traceback", out + self.stderr)
+                    self.assertIn(f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}", self.hub.asked)
+                    for asked in self.hub.asked:
+                        self.assertNotIn(fakes.FIX, asked)
+                        self.assertNotIn(fakes.FIX_PARENT, asked)
+                        if "/commits/" in asked:
+                            self.assertTrue(asked.startswith(f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}"), asked)
+                    if mode == "--show":
+                        self.assertIn("fix is missing" if fix == "" else f"fix must be a commit hash: {fix!r}", out)
+                    else:
+                        self.assertIn("REJECTED no-fix-yet.json: 1 check failed (run --show or --check to see them)", out)
+
+    def test_a_clean_case_with_a_stray_fix_field_is_shown_as_check_accepts_it(self):
+        path = self.annotate({**fakes.clean(), "fix": "n/a"})
+        self.assertEqual(self.run_main("--check", path)[0], 0)
+        for mode in ("--show", "--blind"):
+            with self.subTest(mode=mode):
+                code, out = self.run_main(mode, path)
+                self.assertEqual(code, 0)
+                self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+                self.assertNotIn("REJECTED", out)
 
     def test_show_handles_unhashable_fields_and_merge_commit_original(self):
         unhashable_show = self.annotate(fakes.bug(id="bad-show", show=[{}]))

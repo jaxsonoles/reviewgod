@@ -301,12 +301,13 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
     if orig_ok:
         orig_ok = check(bool(HEX_SHA.fullmatch(orig_sha)), f"original must be a commit hash: {orig_sha!r}")
     fix_sha = a.get("fix")
-    fix_bad = False
-    if fix_sha not in (None, ""):
-        if not (isinstance(fix_sha, str) and HEX_SHA.fullmatch(fix_sha)):
-            errors.append(f"fix must be a commit hash: {fix_sha!r}")
-            fix_bad = True
-    if not (repo_ok and orig_ok) or fix_bad:
+    # A fix that is not a commit hash is never fetched, but the change is still shown: finding the fix is
+    # often the last thing a curator does. A clean case has no fix, and the full build never reads the field.
+    fix_bad = (kind != "clean" and fix_sha not in (None, "")
+               and not (isinstance(fix_sha, str) and bool(HEX_SHA.fullmatch(fix_sha))))
+    if fix_bad:
+        errors.append(f"fix must be a commit hash: {fix_sha!r}")
+    if not (repo_ok and orig_ok):
         return None
     try:
         orig = gh.commit(repo, orig_sha)
@@ -392,7 +393,7 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
             check(lengths[correct] <= 1.5 * sorted(lengths)[1],
                   "correct option is much longer than the others, which gives it away")
     fix = None
-    if check(isinstance(fix_sha, str) and bool(fix_sha.strip()), "fix is missing"):
+    if not fix_bad and check(isinstance(fix_sha, str) and bool(fix_sha.strip()), "fix is missing"):
         try:
             fix = gh.commit(repo, fix_sha)
         except gh.NotFound as err:
@@ -552,7 +553,7 @@ def main() -> int:
                     valid_refs = (
                         isinstance(a.get("repo"), str) and a["repo"] in REPOS
                         and isinstance(a.get("original"), str) and bool(HEX_SHA.fullmatch(a["original"]))
-                        and (a.get("fix") in (None, "")
+                        and (a.get("kind") == "clean"
                              or (isinstance(a.get("fix"), str) and bool(HEX_SHA.fullmatch(a["fix"]))))
                     )
                     first_err = None
