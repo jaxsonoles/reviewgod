@@ -18,6 +18,7 @@ import {
   test,
   text,
 } from './helpers';
+import licenses from '../content/licenses.json';
 import { points } from '../lib/game/scoring';
 
 test.skip(({ isMobile }) => isMobile, 'Phones have no keyboard to play with');
@@ -212,4 +213,65 @@ test('the focus moves to the verdict when a review is sent', async ({ page }) =>
   await page.keyboard.press('Enter');
   await expect(heading(page, 'It got through', 1)).toBeVisible();
   await expect.poll(() => focused(page)).toBe('It got through');
+});
+
+/** Whether the first or the last letter of the licence is inside the box that scrolls it. */
+const inView = (box: Locator, end: 'first' | 'last'): Promise<boolean> =>
+  box.evaluate((el, end) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode()) if (walker.currentNode.textContent?.trim()) texts.push(walker.currentNode as Text);
+    const node = end === 'first' ? texts[0] : texts[texts.length - 1];
+    const at = end === 'first' ? node.data.search(/\S/) : node.data.trimEnd().length - 1;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    const letter = range.getBoundingClientRect();
+    const view = el.getBoundingClientRect();
+    return letter.height > 0 && letter.top >= view.top && letter.bottom <= view.bottom;
+  }, end);
+
+test('the longest licence can be read to its last line, and closed, without a mouse', async ({ page }) => {
+  const [repo] = Object.entries(licenses).sort(([, a], [, b]) => b.text.length - a.text.length)[0];
+  await seed(page, savedGame());
+  await page.goto('/licenses');
+  const view = button(page, `View the ${repo} licence`);
+  const licence = page.getByRole('dialog').getByRole('region', { name: 'Licence text' });
+  const original = button(page, 'Open the original');
+  const close = button(page, 'Close');
+  await tabTo(page, view);
+  await page.keyboard.press('Enter');
+  // The text is what the dialog is for, and the first thing in it, so reading starts right away.
+  await expect(licence).toBeFocused();
+
+  const top = () => licence.evaluate((el) => el.scrollTop);
+  expect(await inView(licence, 'first')).toBe(true);
+  expect(await inView(licence, 'last')).toBe(false);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(top).toBeGreaterThan(0);
+  await page.keyboard.press('Home');
+  await expect.poll(top).toBe(0);
+  await page.keyboard.press('PageDown');
+  await expect.poll(top).toBeGreaterThan(100);
+  await page.keyboard.press('End');
+  await expect.poll(() => inView(licence, 'last')).toBe(true);
+  await page.keyboard.press('Home');
+  await expect.poll(() => inView(licence, 'first')).toBe(true);
+
+  // Tab goes around the dialog and comes back to the text, and Shift+Tab goes the other way.
+  for (const stop of [original, close, licence]) {
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(view).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(licence).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(view).toBeFocused();
 });

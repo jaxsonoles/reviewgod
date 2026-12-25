@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import licenses from '../content/licenses.json';
 import { CASES } from '../lib/game/cases';
 import type { GameCase, LineRef } from '@/lib/game/types';
 import {
@@ -62,6 +63,42 @@ test('no screen scrolls sideways', async ({ page }) => {
     expect(await sticksOut(page), path).toEqual([]);
   }
 });
+
+// One long web address without a space was enough to push the dialog, and Close with it, off both sides of the screen.
+for (const width of [412, 320]) {
+  test(`every licence, the longest too, fits a screen ${width} wide with Close on it`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 839 });
+    await seed(page, savedGame());
+    await page.goto('/licenses');
+    // The longest first: its text is the one a player scrolls most in.
+    const repos = Object.entries(licenses)
+      .sort(([, a], [, b]) => b.text.length - a.text.length)
+      .map(([repo]) => repo);
+    for (const repo of repos) {
+      await button(page, `View the ${repo} licence`).tap();
+      const dialog = page.getByRole('dialog', { name: repo, exact: true });
+      await expect(dialog).toBeVisible();
+      // The dialog grows as it comes in. What counts is where that ends.
+      await dialog.evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.finish()));
+      await expect.soft(button(page, 'Close'), repo).toBeInViewport({ ratio: 1, timeout: 1000 });
+      expect.soft(await sticksOut(page), repo).toEqual([]);
+      // The box of the dialog itself: a few pixels over the side hide its edge and nothing else, so nothing above sees it.
+      const over = await dialog.evaluate((el) => {
+        const boxes = [el, ...el.children].map((e) => e.getBoundingClientRect());
+        return { left: Math.min(0, ...boxes.map((b) => b.left)), right: Math.max(0, ...boxes.map((b) => b.right - window.innerWidth)) };
+      });
+      expect.soft(over, repo).toEqual({ left: 0, right: 0 });
+      // Nor is any of the text hidden at the side of its own box.
+      const hidden = await dialog.evaluate((el) =>
+        Math.max(...[...el.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowY === 'auto').map((e) => e.scrollWidth - e.clientWidth))
+      );
+      expect.soft(hidden, repo).toBe(0);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    }
+  });
+}
 
 test('the introduction does not scroll sideways', async ({ page }) => {
   await page.goto('/');

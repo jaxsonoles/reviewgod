@@ -42,7 +42,8 @@ function DialogOverlay({
         className={cn(
           'absolute bottom-0 left-0 right-0 top-0 z-50 flex items-center justify-center bg-black/50 p-2',
           Platform.select({
-            web: 'animate-in fade-in-0 fixed cursor-default [&>*]:cursor-auto',
+            // On web the content is in a box of its own here, which would grow with the longest word in it.
+            web: 'animate-in fade-in-0 fixed cursor-default [&>*]:max-w-full [&>*]:cursor-auto',
           }),
           className
         )}
