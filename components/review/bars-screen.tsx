@@ -2,27 +2,28 @@ import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { Platform, ScrollView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
+import { keepPlace, type Place } from './place';
 
 type Scroller = { current: ScrollView | null };
 
-const Bars = React.createContext<{ low: boolean; at: { current: number } }>({ low: false, at: { current: 0 } });
+const Bars = React.createContext<{ low: boolean; at: Place }>({ low: false, at: { current: 0 } });
 
 /**
  * For one of the two scroll views of a `BarsScreen`, of which only one scrolls at a time. When the other one takes
  * over, it goes on from where the player was. Text wraps in another way on a phone that was turned, so that place is
  * kept as a part of the whole height.
  */
-function useTurns(scroller: Scroller, active: boolean, at: { current: number }): ScrollViewProps {
+function useTurns(scroller: Scroller, active: boolean, at: Place, fullWhenIdle: boolean): ScrollViewProps {
   const was = React.useRef(active);
-  const waiting = React.useRef(false);
-  const goOn = (height: number) => scroller.current?.scrollTo({ y: at.current * height, animated: false });
+  const [place] = React.useState(() => keepPlace(at, (y) => scroller.current?.scrollTo({ y, animated: false }), fullWhenIdle));
   React.useLayoutEffect(() => {
     if (was.current === active) return;
     was.current = active;
-    waiting.current = active && Platform.OS !== 'web';
-    if (!active || Platform.OS !== 'web') return;
+    if (!active) return;
+    if (Platform.OS !== 'web') return place.takeOver();
+    // The new height can be read at once there.
     const el = scroller.current?.getScrollableNode() as HTMLElement | undefined;
-    if (el) goOn(el.scrollHeight);
+    if (el) scroller.current?.scrollTo({ y: at.current * el.scrollHeight, animated: false });
   });
   return {
     // On web a scroll view with nothing to scroll is not in the way, and one that is off would stop a finger on it.
@@ -30,14 +31,9 @@ function useTurns(scroller: Scroller, active: boolean, at: { current: number }):
     // An iPhone scrolls to the top when its status bar is pressed, but only if a single scroll view on the screen asks for it.
     scrollsToTop: active,
     scrollEventThrottle: 100,
-    onScroll: ({ nativeEvent: { contentOffset, contentSize } }: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (active && !waiting.current && contentSize.height > 0) at.current = contentOffset.y / contentSize.height;
-    },
-    // Phones know the new height only now.
-    onContentSizeChange: (_, height) => {
-      if (waiting.current) goOn(height);
-      waiting.current = false;
-    },
+    onScroll: ({ nativeEvent: { contentOffset, contentSize } }: NativeSyntheticEvent<NativeScrollEvent>) =>
+      place.scrolled(contentOffset.y, contentSize.height, active),
+    onContentSizeChange: Platform.OS === 'web' ? undefined : (width, height) => place.sized(width, height, active),
   };
 }
 
@@ -58,7 +54,7 @@ interface BarsScreenProps {
  */
 export function BarsScreen({ low, step, scroller, onLayout, children }: BarsScreenProps) {
   const at = React.useRef(0);
-  const turns = useTurns(scroller, low, at);
+  const turns = useTurns(scroller, low, at, false);
   React.useLayoutEffect(() => {
     at.current = 0;
     scroller.current?.scrollTo({ y: 0, animated: false });
@@ -88,7 +84,7 @@ export function BetweenBars({ scroller, className, ...props }: Omit<ScrollViewPr
   const { low, at } = React.useContext(Bars);
   const own = React.useRef<ScrollView>(null);
   const ref = scroller ?? own;
-  const turns = useTurns(ref, !low, at);
+  const turns = useTurns(ref, !low, at, true);
   return <ScrollView ref={ref} {...turns} className={cn(FOCUS_RING_INSET, className)} style={low ? AS_HIGH_AS_NEEDED : undefined} {...props} />;
 }
 
