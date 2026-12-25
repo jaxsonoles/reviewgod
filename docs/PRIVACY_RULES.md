@@ -10,7 +10,7 @@ It has no account, no server of its own, no ads and no analytics. The game never
 
 ### What leaves the device
 
-Every request to a website carries the network address of the device, the kind of browser and the address that is wanted.
+Every request to a website carries the network address of the device, the address that is wanted, and what the browser says about itself. That includes its kind and version, the system it runs on and the languages it is set to.
 
 **To the company that hosts the website**, from the browser version only. The phone app carries its files with it.
 
@@ -63,7 +63,7 @@ The game adds no review, points or setting to them. "Copy details" on the error 
 | The save: reviews (case, day, time, kind of play, on-call run, answer, result, hint used, seconds, points), the shifts dealt, the current on-call run and the best one, commendations, settings, and the times of the last reset or import and of the last changes to the settings and today's shift | local storage, or the app's storage on a phone: `got-through-game` | "Reset progress" replaces it with an empty one. Clearing the site or app data removes it. |
 | A copy of a save that was damaged, made before the game writes over it. It may hold reviews. | the same place: `got-through-game.corrupt-<time>` | "Reset progress" deletes them, and so does clearing the site or app data |
 | A test value, `1`, to find out whether saving works | the same place: `got-through-game.check` | it is removed at once |
-| The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and a name made of the kind of play, the case, the on-call run and the day. On a phone, only in memory. | the review is done, or the tab or app is closed |
+| The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and a name made of the kind of play, the case, the on-call run, the day and whether it is a retry. On a phone, only in memory. | the review is done, or the tab or app is closed |
 | The website's own files, for the offline copy | the browser's cache: `got-through-` and a version | a newer version replaces them, or the site data is cleared |
 
 The game sets no cookie and puts no name or contact detail in any of this.
@@ -116,6 +116,7 @@ It cannot find:
 
 - an address put together while the game runs, or one that comes from data. The links of a case come from `content/cases.json` and those of a licence from `content/licenses.json`, which the test does not read.
 - a forbidden name that is worked out while the game runs
+- an address in the words between other tags, such as `<Text>`, which are only shown
 - what a package does by itself, or a package whose name it does not know
 - requests made by the service worker and the other scripts in `tools/`
 - a new form field, a new value stored on the device, or something new in a page address, a report or a shared text
@@ -132,9 +133,9 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 
 > **Children**
 >
-> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared.
+> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab.
 >
-> When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the kind of browser you use and the address of the page.
+> When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the address of the page, and what your browser says about itself, such as its kind and version, the system it runs on and your languages.
 >
 > Links in the game open other websites, such as GitHub. A site you open receives the same kind of information. It has its own rules and may ask for a minimum age.
 >

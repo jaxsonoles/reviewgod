@@ -158,7 +158,7 @@ python tools/build_cases.py --blind content/annotations/ID.json
 ```
 
 4. Write down your answer. Only then open the file, and check it with `--check` and [docs/CASE_REVIEW.md](docs/CASE_REVIEW.md).
-5. Afterwards, clean up. For a new case, delete the file with `git clean -f content/annotations/ID.json`. For a correction, put the old one back with `git restore content/annotations/ID.json`. Then go back to your own branch with `git checkout`.
+5. Afterwards, clean up. For a new case, delete the file with `git clean -f content/annotations/ID.json`. For a correction, put the old one back with `git restore content/annotations/ID.json`. Then go back to your own branch with `git switch -`, or `git switch NAME` if you have moved since.
 
 The same steps work for the next pull request.
 

@@ -22,10 +22,10 @@ const SCRIPT_TEXT = /\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource|
  */
 const LINKS = new Set(['https://github.com/jaxsonoles/reviewgod']);
 /** An address with a scheme anywhere in a text, or one that starts with the host, as in `src="//example.com/a.js"`. */
-const ADDRESS = /(?:https?|wss?):\/\/[^\s"'`<>()]*|(?<![^\s"'`(=])\/\/[\w-]+(?:\.[\w-]+)+[^\s"'`<>()]*/gi;
+const ADDRESS = /(?:https?|wss?):\/\/[^\s"'`<>()]*|(?<![^\s"'`(=,])\/\/[\w-]+(?:\.[\w-]+)+[^\s"'`<>()]*/gi;
 
 /** The start of an address whose host follows in a template, as in `//${host}/a.js`. */
-const OPEN_ADDRESS = /(?<![^\s"'`(=])\/\/$/;
+const OPEN_ADDRESS = /(?<![^\s"'`(=,])\/\/$/;
 /** Declarations that hold an address as a name. Browsers never load it: XML namespaces and the DOCTYPE. */
 const NAMES = /\bxmlns(?::[\w.-]+)?\s*=\s*(?:"[^"]*"|'[^']*')|<!DOCTYPE[^>[]*>|@namespace\b[^;{}]*;/gi;
 /** The same in JSON, for editors. */
@@ -126,6 +126,8 @@ describe('privacy rules', () => {
     'an address kept in a constant': `const U = 'https://example.com/p.gif'; const a = <Image source={{ uri: U }} />`,
     'an image fetched ahead': `Image.prefetch('https://example.com/p.gif')`,
     'an image made in code': `new Image().src = '//example.com/p.gif'`,
+    'an image in a list with no spaces': `const a = <img srcSet="/a.png 1x,//example.com/b.png 2x" />`,
+    'a host filled in, in a list with no spaces': 'const a = <img srcSet={`/a.png 1x,//${host}/b.png 2x`} />',
     'an address with something added': 'const a = <img src={`https://example.com/p.gif?id=${id}`} />',
     'an address on a host worked out later': 'const a = <img src={`https://${host}/p.gif`} />',
     'an address without a scheme, on a host worked out later': 'const a = <img src={`//${host}/p.gif`} />',
