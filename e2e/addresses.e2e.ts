@@ -1,5 +1,5 @@
 import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
-import { shiftNumber } from '../lib/game/daily';
+import { addDays, LAUNCH_DAY, shiftNumber } from '../lib/game/daily';
 import {
   button,
   caseWith,
@@ -105,7 +105,8 @@ test('a retry link for a case never reviewed does not promise no points and then
 test('a report for a day without a shift says so, and a broken date means today', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
-  await page.goto('/report?day=2027-05-05');
+  await page.goto(`/report?day=${LAUNCH_DAY}`);
+  await expect(heading(page, 'Shift 1 report', 1)).toBeVisible();
   await expect(text(page, 'There was no shift that day.')).toBeVisible();
   await page.goto('/report?day=yesterday');
   await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
@@ -113,9 +114,14 @@ test('a report for a day without a shift says so, and a broken date means today'
   await expect(heading(page, 'Queue', 1)).toBeVisible();
 });
 
-// Product bug: 2026-99-99 passes the check and becomes "Shift 2731 report, Wed, Jun 7, 2034".
-test.fixme('a report for a date that does not exist means today', async ({ page }) => {
-  await seed(page, savedGame());
-  await page.goto('/report?day=2026-99-99');
-  await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
-});
+for (const [what, date] of [
+  ['that does not exist', '2026-99-99'],
+  ['before the first shift', '1999-01-01'],
+  ['that has not come yet', addDays(day, 1)],
+] as const) {
+  test(`a report for a date ${what} means today`, async ({ page }) => {
+    await seed(page, savedGame());
+    await page.goto(`/report?day=${date}`);
+    await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
+  });
+}

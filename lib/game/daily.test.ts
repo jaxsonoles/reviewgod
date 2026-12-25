@@ -7,6 +7,7 @@ import {
   dayIndex,
   dayKey,
   LAUNCH_DAY,
+  linkedDay,
   resolveShift,
   SEASON_DAYS,
   seasonNumber,
@@ -129,6 +130,28 @@ describe('a malformed day', () => {
     expect(dayIndex('2026-02-31')).toBe(dayIndex('2026-03-03'));
     expect(dayIndex('2027-13-01')).toBe(dayIndex('2028-01-01'));
     expect(dailyCases('2026-99-99', makePool(10, 5))).toHaveLength(5);
+  });
+});
+
+describe('linkedDay', () => {
+  const today = '2028-03-01';
+
+  it.each([LAUNCH_DAY, '2027-01-01', '2028-02-29', '2028-02-28', today])('opens %s, a day the game has had', (day) => {
+    expect(linkedDay(day, today)).toBe(day);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a word', 'yesterday'],
+    ['two dates', ['2027-01-01', '2027-01-02']],
+    ['a month and a day that do not exist', '2026-99-99'],
+    ['a leap day in another year', '2027-02-29'],
+    ['a day zero', '2027-01-00'],
+    ['the day before launch', addDays(LAUNCH_DAY, -1)],
+    ['long before launch', '1999-01-01'],
+    ['tomorrow', addDays(today, 1)],
+  ])('means today for %s', (_what, asked) => {
+    expect(linkedDay(asked, today)).toBe(today);
   });
 });
 
