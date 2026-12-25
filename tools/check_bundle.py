@@ -497,8 +497,11 @@ def main() -> int:
             print(f"{err}\nThe bundle could not be checked. It asks for more than a full check should need. That can be "
                   "honest: a maintainer can check it with a higher limit, see MOST_REQUESTS in tools/check_bundle.py.")
             return 2
-        except (gh.BadToken, gh.RateLimited, RuntimeError) as err:
+        except (gh.BadToken, gh.RateLimited) as err:
             print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")
+            return 2
+        except RuntimeError as err:
+            print(f"GitHub could not be reached ({err}). The bundle could not be checked and nothing was written.", file=sys.stderr)
             return 2
     if problems:
         print(report(problems))

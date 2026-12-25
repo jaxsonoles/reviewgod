@@ -930,6 +930,59 @@ class MainTests(unittest.TestCase):
                     seen_messages.add(lines[0])
         self.assertEqual(len(seen_messages), 1)
 
+    def test_network_down_prints_one_line_on_stderr_and_writes_nothing(self):
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.both()
+        path = str(self.annotations / "click-total-none.json")
+        down = RuntimeError(f"gave up on {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
+        for args in ([], ["--only", "click-total-none"], ["--check", path], ["--check"], ["--show", path], ["--blind", path]):
+            with self.subTest(args=args), mock.patch.object(gh, "api", side_effect=down):
+                code, out = self.run_main(*args)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.both(), before)
+                self.assertNotIn("Traceback", out + self.stderr)
+                lines = self.stderr.strip().splitlines()
+                self.assertEqual(len(lines), 1, repr(self.stderr))
+                self.assertIn("GitHub could not be reached", lines[0])
+                self.assertIn("Nothing was written", lines[0])
+                if "--blind" in args:
+                    self.assertNotIn(fakes.ORIGINAL, lines[0])
+                    self.assertNotIn("github.com", lines[0])
+
+    def test_network_down_during_licence_fetch_prints_one_line_on_stderr_and_writes_nothing(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.both()
+        real_api = self.hub.api
+
+        def fail_on_licence(path, /, *args, **kwargs):
+            if path.endswith("/license"):
+                raise RuntimeError(f"gave up on {gh.API}{path}")
+            return real_api(path, *args, **kwargs)
+
+        for args in ([], ["--only", "flask-case"]):
+            with self.subTest(args=args), mock.patch.object(gh, "api", side_effect=fail_on_licence):
+                code, out = self.run_main(*args)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.both(), before)
+                lines = self.stderr.strip().splitlines()
+                self.assertEqual(len(lines), 1, repr(self.stderr))
+                self.assertIn("GitHub could not be reached", lines[0])
+                self.assertIn("Nothing was written", lines[0])
+        with mock.patch.object(gh, "raw", side_effect=RuntimeError("gave up on https://raw.githubusercontent.com/pallets/click/HEAD/LICENSE.txt")):
+            code, out = self.run_main()
+            self.assertNotEqual(code, 0)
+            self.assertEqual(self.both(), before)
+            lines = self.stderr.strip().splitlines()
+            self.assertEqual(len(lines), 1, repr(self.stderr))
+            self.assertIn("GitHub could not be reached", lines[0])
+            self.assertIn("Nothing was written", lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()

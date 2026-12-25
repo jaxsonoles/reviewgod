@@ -877,6 +877,10 @@ def main() -> int:
     except (gh.BadToken, gh.RateLimited) as err:
         print(err, file=sys.stderr)
         return 1
+    except RuntimeError as err:
+        detail = "" if mode == "--blind" else f" ({err})"
+        print(f"GitHub could not be reached{detail}. Nothing was written.", file=sys.stderr)
+        return 1
     return 1 if bad else 0
 
 

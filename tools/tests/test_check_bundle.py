@@ -725,13 +725,17 @@ class MainTests(BundleCase):
         (self.root / "content" / "cases.json").write_text(json.dumps(self.bundle), encoding="utf-8")
         (self.root / "content" / "licenses.json").write_text(json.dumps(self.licences), encoding="utf-8")
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-        with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), contextlib.redirect_stdout(out), \
+        err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(check_bundle, "bundle_of", lambda commit: self.base), mock.patch.dict(os.environ, env), \
                 mock.patch.object(check_bundle, "licences_of", lambda commit: self.base_licences):
             if not env:
                 os.environ.pop("GITHUB_ACTIONS", None)
             code = check_bundle.main()
         out.flush()
+        err.flush()
+        self.stderr = err.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
         return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
 
     def test_a_bundle_that_did_not_change_asks_github_nothing(self):
@@ -840,12 +844,28 @@ class MainTests(BundleCase):
         self.assertEqual(self.run_main(GITHUB_ACTIONS="true")[1].splitlines(True)[0], "::notice::" + note)
 
     def test_when_github_cannot_be_asked_the_result_is_not_a_verdict_on_the_cases(self):
-        for error in (gh.RateLimited("the limit is used up"), gh.BadToken("no token"), RuntimeError("gave up on it")):
+        for error in (gh.RateLimited("the limit is used up"), gh.BadToken("no token")):
             with self.subTest(error=error), mock.patch.object(gh, "api", side_effect=error):
                 code, out = self.run_main("--all")
                 self.assertEqual(code, 2)
                 self.assertIn(f"{error}\nThe bundle could not be checked.", out)
                 self.assertNotIn("not what the annotations build", out)
+
+    def test_network_down_prints_one_line_on_stderr_and_writes_nothing(self):
+        self.run_main()
+        cases_path = self.root / "content" / "cases.json"
+        licences_path = self.root / "content" / "licenses.json"
+        before = cases_path.read_bytes(), licences_path.read_bytes()
+        down = RuntimeError(f"gave up on {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
+        with mock.patch.object(gh, "api", side_effect=down):
+            code, out = self.run_main("--all")
+        self.assertEqual(code, 2)
+        self.assertEqual((cases_path.read_bytes(), licences_path.read_bytes()), before)
+        self.assertNotIn("not what the annotations build", out)
+        lines = self.stderr.strip().splitlines()
+        self.assertEqual(len(lines), 1, repr(self.stderr))
+        self.assertIn("GitHub could not be reached", lines[0])
+        self.assertIn("nothing was written", lines[0].lower())
 
     def test_the_files_of_a_commit_are_read_from_git(self):
         def git(*args):
