@@ -142,14 +142,36 @@ class HandEditTests(BundleCase):
         self.assertEqual(self.online(self.bug), [
             "click-total-none: title is missing", "click-total-none: extra should not be there"])
 
+    def test_a_key_the_builder_does_not_write_is_found_without_the_network(self):
+        for where, at in (("the bundle", self.bundle), ("click-total-none", self.bug), ("click-total-none", self.bug["outcome"]),
+                          ("click-total-simplify", self.clean), ("click-total-simplify", self.clean["outcome"])):
+            at["message"] = "hello"
+            with self.subTest(where=where):
+                self.assertRegex(" ".join(self.problems()), rf"^{where}: (outcome\.)?message should not be there$")
+            del at["message"]
+
+    def test_a_missing_key_is_found_without_the_network(self):
+        for key in ("builtAt", "cases", "retired"):
+            bundle = {k: v for k, v in self.bundle.items() if k != key}
+            with self.subTest(key=key):
+                self.assertEqual(check_bundle.offline(bundle, self.annotations)[0], [f"the bundle: {key} is missing"])
+        for case in (self.bug, self.clean):
+            for at, name in ((case, ""), (case["outcome"], "outcome.")):
+                for key in list(at):
+                    if name + key in ("id", "kind"):
+                        continue
+                    old = at.pop(key)
+                    with self.subTest(case=case["id"], key=name + key):
+                        self.assertIn(f"{case['id']}: {name}{key} is missing", self.problems())
+                    at[key] = old
+
     def test_true_and_1_are_not_the_same(self):
         self.bug["difficulty"] = True
         self.assertEqual(self.problems(), ["click-total-none: difficulty is true, but should be 1"])
 
     def test_a_case_with_a_part_missing_is_a_problem_and_not_a_crash(self):
-        for part in ("outcome", "files", "original", "pr"):
-            case = copy.deepcopy(self.bug)
-            del case[part]
+        for part in ("files", "original", "pr"):
+            case = {**copy.deepcopy(self.bug), part: [1]}
             with self.subTest(part=part):
                 problems, _ = check_bundle.offline({**self.bundle, "cases": [case, self.clean]}, self.annotations)
                 self.assertRegex(problems[0], "^click-total-none: the case or its annotation is not complete")

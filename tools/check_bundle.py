@@ -29,6 +29,11 @@ from mine import REPOS
 ROOT = Path(__file__).parent.parent
 BUNDLE = "content/cases.json"
 SHA = re.compile(r"[0-9a-f]{40}")
+# Everything the builder writes. Anything else was put there by hand.
+BUNDLE_KEYS = ("builtAt", "cases", "retired")
+CASE_KEYS = ("id", "kind", "since", "repo", "license", "title", "pr", "original", "files", "hiddenFiles", "prompt", "hint",
+             "category", "difficulty", "answer", "near", "diagnosis", "happened", "why", "lesson", "links", "outcome")
+OUTCOME_KEYS = {"bug": ("type", "fix", "daysLive", "quote", "files"), "clean": ("type", "checked", "headSha")}
 WHAT_TO_DO = f"""
 {BUNDLE} is made by a tool and never edited by hand. To change a case:
   1. Change its file in content/annotations/.
@@ -60,6 +65,11 @@ def differences(have: object, want: object, where: str = "") -> list[str]:
     if isinstance(have, list) and isinstance(want, list) and len(have) == len(want):
         return [d for i, (x, y) in enumerate(zip(have, want)) for d in differences(x, y, f"{where}[{i}]")]
     return [] if same(have, want) else [f"{where} is {short(have, want)}, but should be {short(want, have)}"]
+
+
+def wrong_keys(have: dict, want: tuple[str, ...], where: str = "") -> list[str]:
+    return [f"{where}{k} is missing" for k in want if k not in have] + \
+           [f"{where}{k} should not be there" for k in have if k not in want]
 
 
 def short(value: object, other: object) -> str:
@@ -97,16 +107,24 @@ def from_annotation(a: dict, case: dict) -> dict:
 
 def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list[str]]:
     """What is wrong with the bundle, and the annotations that are not in it yet. Reads no clock and no network."""
-    out = []
-    ids = [c["id"] for c in bundle["cases"]]
+    out = [f"the bundle: {w}" for w in wrong_keys(bundle, BUNDLE_KEYS)]
+    if any(k not in bundle for k in BUNDLE_KEYS):
+        return out, []
+    ids = [c.get("id") for c in bundle["cases"]]
     if ids != sorted(set(ids), key=lambda i: f"{i}.json"):
         out.append("the cases are not in the order of their file names, or one is there twice")
-    for c in bundle["cases"]:
-        a = annotations.get(c["id"])
+    for i, c in zip(ids, bundle["cases"]):
+        a = annotations.get(i)
         if a is None:
-            out.append(f"{c['id']}: content/annotations/{c['id']}.json does not exist or is not JSON")
+            out.append(f"{i}: content/annotations/{i}.json does not exist or is not JSON")
             continue
         try:
+            wrong = wrong_keys(c, CASE_KEYS)
+            if "outcome" in c:
+                wrong += wrong_keys(c["outcome"], OUTCOME_KEYS[a["kind"]], "outcome.")
+            if wrong:
+                out += [f"{i}: {w}" for w in wrong]
+                continue
             wrong = differences(c, from_annotation(a, c))
             shown = [f["path"] for f in c["files"]]
             wrong += differences(shown, a["show"], "the list of files shown")
@@ -122,7 +140,7 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             wrong = [str(err)]
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as err:
             wrong = [f"the case or its annotation is not complete ({type(err).__name__}: {err})"]
-        out += [f"{c['id']}: {w}" for w in wrong]
+        out += [f"{i}: {w}" for w in wrong]
     active = set(ids)
     out += [f"{c['id']}: is both a case and a retired case" for c in bundle["retired"] if c["id"] in active]
     return out, sorted(set(annotations) - active)
