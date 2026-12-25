@@ -268,6 +268,15 @@ class RetryTests(GhCase):
             self.assertEqual(caught.exception.what, words)
             self.assertIs(caught.exception.__cause__, last)
 
+    def test_the_reason_is_told_on_one_line_with_its_kind(self):
+        for failure, reason in ((urllib.error.URLError(OSError("no route")), "OSError: no route"), (TimeoutError(), "TimeoutError"),
+                                (urllib.error.URLError("no host given"), "URLError: <urlopen error no host given>"),
+                                (http.client.BadStatusLine("a\r\nb"), "BadStatusLine: a b")):
+            self.replies = [failure] * 6
+            with self.subTest(reason), self.assertRaises(gh.Unreachable) as caught:
+                gh.api("repos/a/b")
+            self.assertEqual(str(caught.exception), f"GitHub could not be reached after 6 tries ({reason}, asked for {URL})")
+
     def test_only_a_refusal_that_can_be_about_the_token_says_so(self):
         about_the_token = "GitHub answered with status 403 after 6 tries, so it may not accept the token for this"
         plain = "GitHub answered with status 403 after 6 tries"

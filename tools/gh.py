@@ -60,9 +60,10 @@ class Unreachable(RuntimeError):
             detail = f"asked for {url}"
         else:
             self.what = f"GitHub could not be reached {after}"
-            reason = getattr(err, "reason", None) or err
+            reason = err.reason if isinstance(getattr(err, "reason", None), Exception) else err
             # On one line, and with its kind, because a timeout can have no text of its own.
-            detail = f"{' '.join(f'{type(reason).__name__}: {reason}'.split())}, asked for {url}"
+            text = " ".join(str(reason).split())
+            detail = f"{type(reason).__name__}{': ' * bool(text)}{text}, asked for {url}"
         super().__init__(f"{self.what} ({detail})")
 
 
