@@ -36,7 +36,7 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  const response = handleFetch(e.request, { files: FILES, origin: location.origin });
+  const response = handleFetch(e.request, { files: FILES, origin: location.origin, cacheName: CACHE });
   if (response) e.respondWith(response);
 });
 `;
