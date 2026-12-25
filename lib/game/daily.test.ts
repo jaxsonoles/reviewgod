@@ -1,6 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { addDays, dailyCases, dayIndex, dayKey, resolveShift, shiftNumber } from './daily';
+import { CASES } from './cases';
+import { addDays, dailyCases, dayIndex, dayKey, LAUNCH_DAY, resolveShift, shiftNumber } from './daily';
 import type { Difficulty, GameCase } from './types';
 
 function makePool(bugs: number, cleans: number, difficulties?: Difficulty[]): GameCase[] {
@@ -217,6 +218,36 @@ describe('dailyCases', () => {
     const pack = dailyCases('2026-12-10', pool);
     expect(pack).toHaveLength(5);
     expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+  });
+
+  it('includes an Easy (difficulty 1) case in every pack over 365 days with the real pool', () => {
+    const last = new Map<string, number>();
+    let minGap = Infinity;
+
+    for (let d = 0; d < 365; d++) {
+      const pack = dailyCases(addDays(LAUNCH_DAY, d), CASES);
+      expect(pack).toHaveLength(5);
+      expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+      expect(pack.some((c) => c.difficulty === 1)).toBe(true);
+      expect(pack[0].difficulty).toBe(1);
+
+      for (const c of pack) {
+        const prev = last.get(c.id);
+        if (prev !== undefined) minGap = Math.min(minGap, d - prev);
+        last.set(c.id, d);
+      }
+    }
+
+    expect(minGap).toBeGreaterThanOrEqual(3);
+  });
+
+  it('handles pools with no Easy cases cleanly without throwing', () => {
+    const hardOnly = makePool(20, 10, [2, 3]);
+    for (let d = 0; d < 12; d++) {
+      const pack = dailyCases(addDays(LAUNCH_DAY, d), hardOnly);
+      expect(pack).toHaveLength(5);
+      expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+    }
   });
 });
 
