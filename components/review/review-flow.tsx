@@ -229,6 +229,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           <DiagnosisStep
             diagnosis={item.diagnosis}
             line={blockedLine(item, phase.decision)}
+            counted={counted}
             onPick={(correct) => {
               const s = record(phase.decision, phase.verdict, correct, phase.took);
               setPhase({ ...phase, saved: s });

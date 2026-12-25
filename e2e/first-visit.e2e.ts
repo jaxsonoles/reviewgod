@@ -60,7 +60,7 @@ test('a new player reads the introduction, plays the guided review and lands on 
   await expect(text(page, 'Step 4 of 6')).toBeVisible();
   await button(page, 'Request changes').click();
   await expect(text(page, 'Step 5 of 6')).toBeVisible();
-  await diagnose(page, tutorial, true);
+  await diagnose(page, tutorial, true, { counted: false });
 
   await expect(text(page, 'Step 6 of 6')).toBeVisible();
   await expect(heading(page, HEADLINE.caught, 1)).toBeVisible();

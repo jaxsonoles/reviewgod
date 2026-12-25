@@ -13,12 +13,15 @@ type Diagnosis = NonNullable<GameCase['diagnosis']>;
 export function DiagnosisStep({
   diagnosis,
   line,
+  counted,
   onPick,
   onDone,
 }: {
   diagnosis: Diagnosis;
   /** the line the player blocked, shown for context */
   line: { number: number; text: string } | null;
+  /** whether this attempt earns points: the bonus is promised only then */
+  counted: boolean;
   /** called once, as soon as an option is picked: the review is saved then */
   onPick: (correct: boolean) => void;
   onDone: () => void;
@@ -43,7 +46,9 @@ export function DiagnosisStep({
         </View>
       ) : null}
       <View className="gap-1.5">
-        <Text className="text-muted-foreground text-xs">Good spot. One more question for 50 bonus points.</Text>
+        <Text className="text-muted-foreground text-xs">
+          {counted ? 'Good spot. One more question for 50 bonus points.' : 'Good spot. One more question: what breaks?'}
+        </Text>
         <Text role="heading" aria-level={2} className="font-sans-semibold text-lg leading-7">
           {diagnosis.question}
         </Text>
@@ -87,7 +92,7 @@ export function DiagnosisStep({
       {answered ? (
         <View className="gap-4" aria-live="polite">
           <Text className={cn('font-sans-medium text-sm', correct ? 'text-good' : 'text-bad')}>
-            {correct ? 'Right. +50 points.' : 'Not quite. The green one is what broke.'}
+            {correct ? (counted ? 'Right. +50 points.' : 'Right.') : 'Not quite. The green one is what broke.'}
           </Text>
           <Button size="lg" onPress={onDone}>
             <Text>See what happened</Text>

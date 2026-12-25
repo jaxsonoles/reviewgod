@@ -373,14 +373,17 @@ export async function decide(page: Page, item: GameCase, decision: Decision): Pr
   await button(page, 'Request changes').click();
 }
 
-/** Answers the question after a hit. */
-export async function diagnose(page: Page, item: GameCase, right: boolean): Promise<void> {
+/** Answers the question after a hit. Points are promised only on an attempt that counts. */
+export async function diagnose(page: Page, item: GameCase, right: boolean, { counted = true } = {}): Promise<void> {
   const q = item.diagnosis;
   if (!q) throw new Error(`${item.id} has no diagnosis`);
   await expect(heading(page, q.question)).toBeVisible();
+  const intro = counted ? 'Good spot. One more question for 50 bonus points.' : 'Good spot. One more question: what breaks?';
+  await expect(text(page, intro, true)).toBeVisible();
   const pick = right ? q.correct : (q.correct + 1) % q.options.length;
   await page.getByRole('radio', { name: q.options[pick] }).click();
-  await expect(text(page, right ? 'Right. +50 points.' : 'Not quite. The green one is what broke.')).toBeVisible();
+  const praise = counted ? 'Right. +50 points.' : 'Right.';
+  await expect(text(page, right ? praise : 'Not quite. The green one is what broke.', true)).toBeVisible();
   await button(page, 'See what happened').click();
 }
 

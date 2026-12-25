@@ -153,7 +153,7 @@ test('a retry can go better, but earns nothing and does not rewrite the first at
   await button(page, 'Retry').click();
   await expect(text(page, 'Retry, no points')).toBeVisible();
   await decide(page, bug, decisionFor(bug, 'caught')!);
-  await diagnose(page, bug, true);
+  await diagnose(page, bug, true, { counted: false });
   await expect(heading(page, 'Caught it', 1)).toBeVisible();
   await expect(text(page, 'Practice retry, no points').first()).toBeVisible();
 
