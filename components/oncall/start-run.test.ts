@@ -39,8 +39,14 @@ describe('startRun and continueRun', () => {
     removeItem: (name) => void saved.delete(name),
   };
 
+  let now = new Date(2026, 11, 16, 12, 0, 0).getTime();
+  const advance = (ms: number) => {
+    now += ms;
+    setSystemTime(new Date(now));
+  };
+
   beforeEach(() => {
-    setSystemTime(new Date(2026, 11, 16, 12, 0, 0));
+    advance(10_000);
     saved.clear();
     resetRouterCalls();
     useGame.persist.setOptions({ storage: createSafePersistStorage(storage) });
@@ -90,6 +96,7 @@ describe('startRun and continueRun', () => {
     useGame.getState().addReview(makeOnCallReview(firstRun.order[0], firstRun.id, 'caught', 150));
     useGame.getState().addReview(makeOnCallReview(firstRun.order[1], firstRun.id, 'clean-approve', 100));
     resetRouterCalls();
+    advance(1000);
 
     startRun();
 
@@ -127,6 +134,7 @@ describe('startRun and continueRun', () => {
     const run = useGame.getState().onCall.run!;
     useGame.getState().addReview(makeOnCallReview(run.order[0], run.id, 'caught', 100));
     resetRouterCalls();
+    advance(1000);
 
     continueRun();
 
@@ -156,6 +164,7 @@ describe('startRun and continueRun', () => {
       useGame.getState().addReview(makeOnCallReview(run.order[i], run.id, 'got-through', 0));
     }
     resetRouterCalls();
+    advance(1000);
 
     continueRun();
     expect(routerCalls).toEqual([]);
@@ -223,6 +232,7 @@ describe('startRun and continueRun', () => {
     }
     expect(unplayedShiftIds(today, useGame.getState().reviews, useGame.getState().shift, useGame.getState().packs).size).toBe(0);
     resetRouterCalls();
+    advance(1000);
 
     continueRun();
     expect(routerCalls).toEqual([
@@ -234,5 +244,45 @@ describe('startRun and continueRun', () => {
         },
       },
     ]);
+  });
+
+  it('ignores a second startRun or continueRun call while the first run is still opening', () => {
+    const start = Date.now();
+    startRun();
+    const firstRun = useGame.getState().onCall.run!;
+    expect(routerCalls).toHaveLength(1);
+
+    // Same millisecond and within the cooldown window: ignored.
+    startRun();
+    setSystemTime(new Date(start + 500));
+    startRun();
+    setSystemTime(new Date(start + 799));
+    continueRun();
+
+    expect(useGame.getState().onCall.run).toEqual(firstRun);
+    expect(routerCalls).toHaveLength(1);
+
+    // Once the cooldown passes, starting a new run works again.
+    setSystemTime(new Date(start + 800));
+    startRun();
+    expect(useGame.getState().onCall.run!.id).not.toBe(firstRun.id);
+    expect(routerCalls).toHaveLength(2);
+  });
+
+  it('ignores a second continueRun call while the page is still opening, and unlocks if the clock goes back', () => {
+    const start = Date.now();
+    const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 5).map((c) => c.id);
+    useGame.setState({
+      onCall: { run: { id: 'run-open', startedAt: 1000, order: pool }, best: null },
+    });
+
+    continueRun();
+    continueRun();
+    expect(routerCalls).toHaveLength(1);
+
+    // Backward clock jump does not keep the button locked.
+    setSystemTime(new Date(start - 5000));
+    continueRun();
+    expect(routerCalls).toHaveLength(2);
   });
 });

@@ -260,6 +260,38 @@ test('on call can be started from Practice too', async ({ page }) => {
   await expect(text(page, 'Page 1', true)).toBeVisible();
 });
 
+test('a fast double tap on Take the pager opens one on-call page and Back returns to where the player started', async ({ page }) => {
+  const pushed: string[] = [];
+  await page.exposeFunction('recordPush', (url: string) => void pushed.push(url));
+  await page.addInitScript(() => {
+    const orig = History.prototype.pushState;
+    History.prototype.pushState = function (state, title, url) {
+      if (url != null) (window as unknown as { recordPush: (u: string) => void }).recordPush(String(url));
+      return orig.call(this, state, title, url);
+    };
+  });
+  await seed(page, savedGame());
+  await openQueue(page);
+  const btn = button(page, 'Take the pager');
+  await btn.evaluate((el) => {
+    (el as HTMLElement).click();
+    (el as HTMLElement).click();
+  });
+  await expect(text(page, 'Page 1', true)).toBeVisible();
+  const order = await runOrder(page);
+  await expectReviewing(page, order[0]);
+  const opened = await page.evaluate(() =>
+    Object.keys(sessionStorage)
+      .filter((k) => k.startsWith('got-through-oncall:'))
+      .map((k) => [k, sessionStorage.getItem(k)])
+  );
+  expect(opened).toHaveLength(1);
+  expect(pushed.filter((u) => u.startsWith('/review/'))).toHaveLength(1);
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+  await expect(text(page, 'From the library')).toBeHidden();
+});
+
 test('starting on call puts today’s unplayed shift cases last, and continuing an older run skips them', async ({ page }) => {
   const todayPack = dailyCases(TODAY);
   const shiftIds = new Set(todayPack.map((c) => c.id));
