@@ -22,6 +22,7 @@ export interface DiffFileProps {
   onExpandGap: (key: string) => void;
   selected: LineRef | null;
   focusedKey: string | null;
+  hintId: string;
   notes: LineNote[];
   onPressLine?: (item: ModelLine) => void;
   renderComment?: () => React.ReactNode;
@@ -70,7 +71,7 @@ export function DiffFile(props: DiffFileProps) {
       <Pressable
         onPress={props.onToggleOpen}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         accessibilityLabel={`${file.path}, ${plural(file.add, 'addition')}, ${plural(file.del, 'deletion')}`}
         className={cn(
           'bg-muted min-h-11 flex-row items-center gap-2 px-3 py-2',
@@ -154,6 +155,7 @@ function RowView({
         gutterWidth={p.gutterWidth}
         selected={isSelected}
         focused={p.focusedKey === item.key}
+        hintId={p.hintId}
         onPress={p.onPressLine}
       />
       {notes.map((n) => (

@@ -1,7 +1,9 @@
+import { WebHint } from '@/components/common/hint';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import { cva, type VariantProps } from 'class-variance-authority';
+import * as React from 'react';
 import { Platform, Pressable } from 'react-native';
 
 const buttonVariants = cva(
@@ -94,14 +96,19 @@ type ButtonProps = React.ComponentProps<typeof Pressable> &
   React.RefAttributes<typeof Pressable> &
   VariantProps<typeof buttonVariants>;
 
+/** An `accessibilityHint` also works on web here, unlike on a plain `Pressable`. */
 function Button({ className, variant, size, ...props }: ButtonProps) {
+  const hintId = React.useId();
+  const hint = Platform.OS === 'web' ? props.accessibilityHint : undefined;
   return (
     <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
       <Pressable
         className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
         role="button"
+        {...(hint ? { 'aria-describedby': hintId } : {})}
         {...props}
       />
+      {hint ? <WebHint id={hintId}>{hint}</WebHint> : null}
     </TextClassContext.Provider>
   );
 }

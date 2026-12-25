@@ -2,6 +2,7 @@ import type { DiffFile as DiffFileData, LineRef } from '@/lib/game/types';
 import * as React from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { DiffFile } from './diff-file';
+import { LineHints } from './diff-line-row';
 import { buildModel, hunkRows, sameRef, type ModelLine, type Row } from './diff-model';
 import type { LineNote } from './line-note';
 import { useDiffKeys } from './use-diff-keys';
@@ -103,8 +104,12 @@ export function DiffView({
     [setFocusedKey, toggleLine]
   );
 
+  // Not made from idPrefix: screens further back in the history stay in the page, with diffs of their own.
+  const hintId = React.useId();
+
   return (
     <View className="gap-3">
+      {onSelectLine ? <LineHints id={hintId} /> : null}
       {model.map((file, i) => (
         <DiffFile
           key={file.key}
@@ -118,6 +123,7 @@ export function DiffView({
           onExpandGap={(key) => setExpanded((s) => toggled(s, key))}
           selected={selected}
           focusedKey={focusedKey}
+          hintId={hintId}
           notes={notes}
           onPressLine={onSelectLine ? pressLine : undefined}
           renderComment={renderComment}

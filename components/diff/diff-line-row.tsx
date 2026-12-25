@@ -1,3 +1,4 @@
+import { WebHint } from '@/components/common/hint';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -8,6 +9,10 @@ import type { ModelLine } from './diff-model';
 const ROW_BG = { ctx: '', add: 'bg-diff-add', del: 'bg-diff-del' } as const;
 const GUTTER_BG = { ctx: '', add: 'bg-diff-add-gutter', del: 'bg-diff-del-gutter' } as const;
 const SIGN = { ctx: ' ', add: '+', del: '-' } as const;
+const HINT = {
+  add: 'Leaves a blocking comment on this line',
+  remove: 'Removes your comment from this line',
+} as const;
 const KIND_LABEL = { ctx: 'unchanged', add: 'added', del: 'removed' } as const;
 
 export interface DiffLineRowProps {
@@ -19,7 +24,19 @@ export interface DiffLineRowProps {
   gutterWidth: number;
   selected: boolean;
   focused: boolean;
+  /** of the `LineHints` on the same screen */
+  hintId: string;
   onPress?: (item: ModelLine) => void;
+}
+
+/** Web only: what pressing a line does. There can be hundreds of lines, so they all point at these two texts. */
+export function LineHints({ id }: { id: string }) {
+  return (
+    <>
+      <WebHint id={`${id}-add`}>{HINT.add}</WebHint>
+      <WebHint id={`${id}-remove`}>{HINT.remove}</WebHint>
+    </>
+  );
 }
 
 export const DiffLineRow = React.memo(function DiffLineRow({
@@ -31,6 +48,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
   gutterWidth,
   selected,
   focused,
+  hintId,
   onPress,
 }: DiffLineRowProps) {
   const { line } = item;
@@ -87,14 +105,18 @@ export const DiffLineRow = React.memo(function DiffLineRow({
     );
   }
 
+  const hint = selected ? 'remove' : 'add';
   return (
     <Pressable
       nativeID={domId}
       onPress={() => onPress(item)}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={selected ? 'Removes your comment from this line' : 'Leaves a blocking comment on this line'}
+      accessibilityHint={HINT[hint]}
       accessibilityState={{ selected }}
+      // Web gets none of the two above. A line is a button that turns its comment on and off.
+      aria-describedby={`${hintId}-${hint}`}
+      aria-pressed={selected}
       tabIndex={-1}
       className={cn(
         rowClass,

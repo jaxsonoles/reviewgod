@@ -46,7 +46,7 @@ export function ActionBar({ selected, onApprove, onRequestChanges, layout, botto
               className={layout === 'bar' ? 'flex-1' : ''}
               disabled={!selected}
               onPress={onRequestChanges}
-              accessibilityHint={selected ? undefined : 'Select a line in the diff first'}>
+              accessibilityHint={selected ? undefined : 'Pick a line in the diff first'}>
               <Text>Request changes</Text>
             </Button>
           )
