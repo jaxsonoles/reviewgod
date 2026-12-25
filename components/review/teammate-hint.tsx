@@ -1,3 +1,4 @@
+import { FOCUS_TARGET, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { hintGiver, TEAM, TEAM_ORDER } from '@/components/team/team';
 import { TeammateAvatar } from '@/components/team/teammate-avatar';
 import { TypingDots } from '@/components/team/typing-dots';
@@ -23,6 +24,9 @@ export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
   const reduced = useReducedMotion();
   const who = hintGiver(caseId);
   const [typing, setTyping] = React.useState(false);
+  // A hint from an earlier visit is already there, and nothing was pressed for it.
+  const [asked, setAsked] = React.useState(false);
+  const hintRef = useMoveFocus({ when: asked && used && !typing, polite: true });
 
   React.useEffect(() => {
     if (!typing) return;
@@ -38,6 +42,7 @@ export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
           size="sm"
           onPress={() => {
             if (!reduced) setTyping(true);
+            setAsked(true);
             onAsk();
           }}>
           <Icon as={MessagesSquare} className="size-4" />
@@ -76,7 +81,9 @@ export function TeammateHint({ caseId, hint, used, onAsk }: TeammateHintProps) {
             entering={FadeInDown.duration(220).reduceMotion(ReduceMotion.System)}
             className="bg-muted self-start rounded-2xl rounded-tl-sm px-3.5 py-2.5"
             aria-live="polite">
-            <Text className="text-[14px] leading-[21px]">{hint}</Text>
+            <Text ref={hintRef} {...FOCUS_TARGET} className="web:outline-none text-[14px] leading-[21px]">
+              {hint}
+            </Text>
           </Animated.View>
         )}
       </View>

@@ -1,3 +1,4 @@
+import { FOCUS_TARGET, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -8,6 +9,8 @@ import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 type Diagnosis = NonNullable<GameCase['diagnosis']>;
+
+const PRAISE = 'Good spot. One more question for 50 bonus points.';
 
 /** One question after a hit: what actually breaks. Feedback is immediate, and the answer is final. */
 export function DiagnosisStep({
@@ -23,6 +26,7 @@ export function DiagnosisStep({
   onPick: (correct: boolean) => void;
   onDone: () => void;
 }) {
+  const questionRef = useMoveFocus({ say: PRAISE });
   const [picked, setPicked] = React.useState<number | null>(null);
   const pick = (i: number) => {
     if (picked !== null) return;
@@ -43,8 +47,13 @@ export function DiagnosisStep({
         </View>
       ) : null}
       <View className="gap-1.5">
-        <Text className="text-muted-foreground text-xs">Good spot. One more question for 50 bonus points.</Text>
-        <Text role="heading" aria-level={2} className="font-sans-semibold text-lg leading-7">
+        <Text className="text-muted-foreground text-xs">{PRAISE}</Text>
+        <Text
+          ref={questionRef}
+          {...FOCUS_TARGET}
+          role="heading"
+          aria-level={2}
+          className="web:outline-none font-sans-semibold text-lg leading-7">
           {diagnosis.question}
         </Text>
       </View>

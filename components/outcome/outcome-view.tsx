@@ -6,6 +6,7 @@ import type { FlowMode } from '@/components/game/progress';
 import { VERDICT } from '@/components/game/verdict-meta';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
+import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
@@ -65,6 +66,8 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
   const { wide } = useLayout();
   const haptic = useHaptics();
   const meta = VERDICT[review.verdict];
+  // Called here and not in the hero, which is drawn anew when a window gets wide or narrow.
+  const titleRef = useMoveFocus({ say: fresh ? `${meta.title}. ${meta.line}` : undefined });
 
   React.useEffect(() => {
     if (!fresh) return;
@@ -100,6 +103,7 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
           counted={counted}
           uncountedLabel={uncountedLabel}
           fresh={fresh}
+          titleRef={titleRef}
         />
         {days !== null && review.seconds !== null ? (
           <TimeVsHistory seconds={review.seconds} days={days} play={fresh} />
