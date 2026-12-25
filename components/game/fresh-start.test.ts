@@ -4,11 +4,12 @@ import type { StateStorage } from 'zustand/middleware';
 import { CASES } from '@/lib/game/cases';
 import { LAUNCH_DAY } from '@/lib/game/daily';
 import type { Review } from '@/lib/game/stats';
-import { createSafePersistStorage, exportSave, readExport, useGame, type PersistedGameState } from '@/lib/game/store';
+import { reportSaveProblem } from '@/lib/game/save-status';
+import { createGameStore, createSafePersistStorage, exportSave, readExport, useGame, type PersistedGameState } from '@/lib/game/store';
 import { mockReactNative, resetPlatformMock } from '../test-mocks';
 
 mockReactNative();
-const { useFreshStarts } = await import('./fresh-start');
+const { clearNotesOnReset, useFreshStarts } = await import('./fresh-start');
 const { openedRun, rememberRun } = await import('../oncall/run-page');
 const { NEW_ATTEMPT, recallAttempt, rememberAttempt } = await import('../review/attempt-memory');
 const { noteCelebrated, wasCelebrated } = await import('../status/celebrate');
@@ -143,5 +144,52 @@ describe('the notes a tab keeps outside the save', () => {
     useGame.getState().startNewSave();
     expect(useGame.getState().replacedAt).toBeGreaterThan(replacedAt);
     expect(notes()).toEqual(KEPT);
+  });
+
+  describe('in a tab that cannot read the save at first', () => {
+    const old = JSON.stringify({ state: { reviews: [], replacedAt: 5000 }, version: 3 });
+    let text: string;
+    let broken: boolean;
+
+    /** A new tab, with a store of its own, whose first read has failed. */
+    async function openTab() {
+      data.clear();
+      const store = createGameStore({
+        getItem: () => {
+          if (broken) throw new Error('blocked');
+          return text;
+        },
+        setItem: (_, value) => void (text = value),
+        removeItem: () => {},
+      });
+      clearNotesOnReset(store);
+      await settle();
+      expect(store.getState()).toMatchObject({ hydrated: true, replacedAt: 0 });
+      makeNotes();
+      return store;
+    }
+
+    afterEach(() => reportSaveProblem(null));
+
+    it('stay when it can be read later and was reset long ago', async () => {
+      [text, broken] = [old, true];
+      const store = await openTab();
+      broken = false;
+      await store.persist.rehydrate();
+      expect(store.getState().replacedAt).toBe(5000);
+      expect(notes()).toEqual(KEPT);
+
+      // From here on the tab knows the save, and a reset is a reset.
+      store.getState().reset();
+      expect(notes()).toEqual(NONE);
+    });
+
+    it('go with a reset in that tab', async () => {
+      [text, broken] = ['{ damaged', false];
+      const store = await openTab();
+      store.getState().reset();
+      expect(notes()).toEqual(NONE);
+      await settle();
+    });
   });
 });
