@@ -104,7 +104,7 @@ export function DiffView({
     [setFocusedKey, toggleLine]
   );
 
-  // Not made from idPrefix: screens further back in the history stay in the page, with diffs of their own.
+  // Not made from idPrefix, which is only unique on its own screen. An id must be the only one in the whole page.
   const hintId = React.useId();
 
   return (

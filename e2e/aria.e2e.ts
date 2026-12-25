@@ -6,12 +6,9 @@ import {
   diffLine,
   expect,
   expectReviewing,
-  goTo,
   lineFor,
   madeReview,
-  openQueue,
   packOf,
-  row,
   savedGame,
   seed,
   test,
@@ -64,23 +61,19 @@ test('all lines share two descriptions, which are never shown or read as text of
   expect(await page.locator('body').innerText()).not.toContain('comment on this line');
 });
 
-test('every description belongs to one text, also with earlier screens still in the page', async ({ page }) => {
-  const second = caseWith(['caught'], (c) => c.id !== item.id);
-  await seed(page, savedGame());
-  await openQueue(page);
-  await goTo(page, 'Practice');
-  for (const c of [item, second]) {
-    await row(page, c).click();
-    await expectReviewing(page, c);
-    const broken = await page.evaluate(() =>
-      [...document.querySelectorAll('[aria-describedby]')]
-        .flatMap((el) => el.getAttribute('aria-describedby')!.split(' '))
-        .filter((id) => document.querySelectorAll(`[id="${id}"]`).length !== 1)
+// That two diffs, or two buttons, do not share an id is tested in components/common/hint.test.ts. No way through the
+// game leads to two diffs with hints at once.
+test('no description on a review is missing, and none has a second text with its id', async ({ page }) => {
+  await openReview(page);
+  const targets = () =>
+    page.evaluate(() =>
+      [...new Set([...document.querySelectorAll('[aria-describedby]')].flatMap((el) => el.getAttribute('aria-describedby')!.split(' ')))].map((id) =>
+        [...document.querySelectorAll(`[id="${id}"]`)].map((el) => el.textContent)
+      )
     );
-    expect(broken).toEqual([]);
-    await expect(lines(page).filter({ visible: true }).first()).toHaveAccessibleDescription(BLOCKS);
-    await page.goBack();
-  }
+  expect((await targets()).sort()).toEqual([[BLOCKS], [PICK_FIRST]]);
+  await diffLine(page, item, target).click();
+  expect((await targets()).sort()).toEqual([[BLOCKS], [UNBLOCKS]]);
 });
 
 test('the header of a file says whether the file is open', async ({ page }) => {

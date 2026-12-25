@@ -36,17 +36,35 @@ test('nothing in the page tells the right option from the others before the answ
   await openQuestion(page);
   const radios = page.getByRole('radio');
   await expect(radios).toHaveCount(options.length);
-  // The options are the same but for their letter and their words.
+  // Each shows its letter and its words, and nothing else.
+  expect(await radios.evaluateAll((all) => all.map((el) => [...el.children].map((part) => part.textContent)))).toEqual(
+    options.map((option, i) => ['ABC'[i], option])
+  );
+  // Without these they are the same, down to every attribute.
   const drawn = await radios.evaluateAll((all) =>
     all.map((el) => {
       const copy = el.cloneNode(true) as HTMLElement;
-      for (const text of copy.querySelectorAll('div')) if (!text.childElementCount) text.textContent = '';
+      for (const part of copy.querySelectorAll('*')) if (!part.childElementCount) part.textContent = '';
       return copy.outerHTML;
     })
   );
   expect(new Set(drawn).size).toBe(1);
-  await expect(page.getByText(/right answer/i)).toHaveCount(0);
-  for (const option of options) await expect(page.getByText(option, { exact: true })).toHaveCount(1);
+
+  // The words of an option are in the page once, as its own text, and in no label, title or other attribute.
+  const { words, attributes } = await page.evaluate(() => {
+    const all = [...document.querySelectorAll('*')];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (node) =>
+      node.parentElement?.closest('script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    );
+    const words: string[] = [];
+    while (texts.nextNode()) words.push(texts.currentNode.nodeValue ?? '');
+    return { words: words.join('\n'), attributes: all.flatMap((el) => [...el.attributes].map((a) => `${el.tagName} ${a.name}=${a.value}`)) };
+  });
+  for (const option of options) {
+    expect(words.split(option), option).toHaveLength(2);
+    expect(attributes.filter((a) => a.includes(option))).toEqual([]);
+  }
+  expect(`${words}\n${attributes.join('\n')}`).not.toMatch(/(?:right|correct) (?:answer|option)/i);
 });
 
 test('the introduction explains the signs of the diff, and asks no one to tap', async ({ page }) => {
