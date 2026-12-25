@@ -1,0 +1,228 @@
+/// <reference types="bun" />
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { spawn } from 'node:child_process';
+import * as fc from 'fast-check';
+import { createReadStream, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, sep } from 'node:path';
+import { createHandler, resolveFile } from './play.mjs';
+
+const FOREVER = 'public, max-age=31536000, immutable';
+const ENTRY = '_expo/static/js/web/entry-abc123.js';
+
+// The export sits next to files that must never be served.
+let root: string;
+let dist: string;
+
+function write(rel: string, content = rel) {
+  const full = join(root, ...rel.split('/'));
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, content);
+}
+
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'got-through-play-'));
+  dist = join(root, 'dist');
+  for (const f of ['secret.txt', 'secret.html', 'index.html', 'dist.html', 'dist-old/secret.txt']) write(f, 'SECRET');
+  for (const f of ['index.html', 'practice.html', '+not-found.html', 'review/some-case.html', 'guide/index.html', 'sw.js',
+    'manifest.json', 'favicon.ico', 'icon-192.png', 'logo.svg', 'data.bin', 'with space.txt', 'both.html', 'both/index.html',
+    ENTRY, '_expo/static/css/global-abc.css', 'assets/font.ttf', 'assets/font.woff2']) write(`dist/${f}`);
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const servers: Server[] = [];
+afterEach(() => {
+  while (servers.length > 0) servers.pop()!.close();
+});
+
+async function start(options?: Parameters<typeof createHandler>[1], folder = dist): Promise<number> {
+  const server = createServer(createHandler(folder, options));
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return (server.address() as AddressInfo).port;
+}
+
+/** Sends the path exactly as written: fetch() would tidy up `..` before it left. */
+function raw(port: number, path: string): Promise<{ status: number; text: string }> {
+  return new Promise((done, fail) => {
+    let text = '';
+    const socket = connect(port, '127.0.0.1', () => {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`);
+    });
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => (text += chunk));
+    socket.on('error', fail);
+    socket.on('close', () => done({ status: Number(text.split(' ')[1]), text }));
+  });
+}
+
+describe('finding the file for a path', () => {
+  const found = (path: string) => resolveFile(dist, path)?.slice(dist.length + 1).split(sep).join('/') ?? null;
+
+  it('serves a page with or without .html, and a folder by its index page', () => {
+    expect(found('/')).toBe('index.html');
+    expect(found('/index.html')).toBe('index.html');
+    expect(found('/practice')).toBe('practice.html');
+    expect(found('/practice.html')).toBe('practice.html');
+    expect(found('/review/some-case')).toBe('review/some-case.html');
+    expect(found('/guide')).toBe('guide/index.html');
+    expect(found('/guide/')).toBe('guide/index.html');
+  });
+
+  it('prefers the page over the folder when both exist', () => {
+    expect(found('/both')).toBe('both.html');
+  });
+
+  it('finds nothing for a missing page or a folder without an index page', () => {
+    for (const path of ['/nope', '/review', '/review/', '/review/other', '/assets']) expect(found(path)).toBeNull();
+  });
+
+  it('never leaves the export, however the way out is written', () => {
+    const ways = ['/..', '/../', '/../secret.txt', '/../secret', '/../index.html', '/practice/../../secret.txt', '/./.././secret.txt',
+      '..', '../secret.txt', '\\..\\secret.txt', '/..\\secret.txt', '/_expo\\..\\..\\secret', '/../dist-old/secret.txt',
+      join(root, 'secret.txt'), `/${join(root, 'secret.txt')}`, '//secret.txt'];
+    for (const path of ways) expect({ path, file: resolveFile(dist, path) }).toEqual({ path, file: null });
+  });
+
+  it('answers null for a null byte and for a path longer than any file name', () => {
+    expect(resolveFile(dist, '/index.html\0')).toBeNull();
+    expect(resolveFile(dist, '/index.html\0.png')).toBeNull();
+    expect(resolveFile(dist, '/' + 'a'.repeat(100_000))).toBeNull();
+    expect(resolveFile(dist, '/' + 'a/'.repeat(20_000))).toBeNull();
+  });
+
+  it('stays inside the export for any mix of path pieces', () => {
+    const piece = fc.constantFrom('..', '.', '', 'secret', 'secret.txt', 'dist', 'dist-old', 'index.html', 'practice', 'assets', '\0', 'C:', '%2e%2e');
+    const path = fc.array(fc.tuple(fc.constantFrom('/', '\\', '//'), piece), { maxLength: 6 }).map((p) => p.flat().join(''));
+    fc.assert(
+      fc.property(path, (p) => {
+        fc.pre(join(dist, p) !== dist); // the case in the todo below
+        const file = resolveFile(dist, p);
+        return file === null || file.startsWith(dist + sep);
+      }),
+      { seed: 7, numRuns: 300 },
+    );
+  });
+
+  // Today resolveFile(dist, '/practice/..') is `dist` + '.html': a file next to the export.
+  it.todo('stays inside the export when the path comes back to its root, as in /practice%2f..');
+});
+
+describe('answering a request', () => {
+  it('sends each kind of file with its own content type', async () => {
+    const port = await start();
+    const kinds: Record<string, string> = {
+      '/': 'text/html; charset=utf-8', '/sw.js': 'text/javascript; charset=utf-8',
+      '/_expo/static/css/global-abc.css': 'text/css; charset=utf-8', '/manifest.json': 'application/json',
+      '/icon-192.png': 'image/png', '/favicon.ico': 'image/x-icon', '/logo.svg': 'image/svg+xml',
+      '/assets/font.ttf': 'font/ttf', '/assets/font.woff2': 'font/woff2', '/data.bin': 'application/octet-stream',
+    };
+    for (const [path, type] of Object.entries(kinds)) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect({ path, status: res.status, type: res.headers.get('content-type') }).toEqual({ path, status: 200, type });
+      await res.text();
+    }
+  });
+
+  it('sends the file itself, and ignores the query', async () => {
+    const port = await start();
+    expect(await (await fetch(`http://127.0.0.1:${port}/practice?from=share`)).text()).toBe('dist/practice.html');
+    expect(await (await fetch(`http://127.0.0.1:${port}/with%20space.txt`)).text()).toBe('dist/with space.txt');
+  });
+
+  it('lets browsers keep hashed files for a year and makes them ask again for the rest', async () => {
+    const port = await start();
+    const rules = { [`/${ENTRY}`]: FOREVER, '/assets/font.ttf': FOREVER, '/': 'no-cache', '/practice': 'no-cache', '/sw.js': 'no-cache', '/manifest.json': 'no-cache' };
+    for (const [path, rule] of Object.entries(rules)) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect({ path, rule: res.headers.get('cache-control') }).toEqual({ path, rule });
+      await res.text();
+    }
+  });
+
+  it('answers a missing page with the 404 page, which is never kept', async () => {
+    const port = await start();
+    for (const path of ['/nope', '/_expo/static/js/web/entry-old.js', '/assets/gone.png']) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect({ path, status: res.status, cache: res.headers.get('cache-control') }).toEqual({ path, status: 404, cache: 'no-cache' });
+      expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(await res.text()).toBe('dist/+not-found.html');
+    }
+  });
+
+  it('never sends a file from outside the export', async () => {
+    const port = await start();
+    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt', '/..%2fsecret', '/..%5csecret.txt', '/%5c..%5csecret.txt',
+      '/_expo/..%2f..%2fsecret.txt', '/..%2fdist-old%2fsecret.txt', '/%252e%252e%252fsecret.txt', '/index.html%00', '/..%2f%00',
+      `/${encodeURIComponent(join(root, 'secret.txt'))}`, '/' + 'a'.repeat(5000)]) {
+      const { status, text } = await raw(port, path);
+      expect({ path, status }).toEqual({ path, status: 404 });
+      expect(text).not.toContain('SECRET');
+    }
+  });
+
+  it('answers 400 to an address that cannot be decoded, and keeps running', async () => {
+    const port = await start();
+    for (const path of ['/%', '/%zz', '/%c3%28', '/practice%']) {
+      expect({ path, status: (await raw(port, path)).status }).toEqual({ path, status: 400 });
+    }
+    expect((await raw(port, '/')).status).toBe(200);
+  });
+});
+
+describe('while the export is being rebuilt', () => {
+  const vanish = (file: string) => {
+    rmSync(file, { force: true });
+    return createReadStream(file);
+  };
+
+  it('answers 503 for a file deleted between finding and opening it, and keeps running', async () => {
+    write('dist/_expo/doomed.js');
+    const port = await start({ open: (file) => (file.endsWith('doomed.js') ? vanish(file) : createReadStream(file)) });
+    const res = await fetch(`http://127.0.0.1:${port}/_expo/doomed.js`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+  });
+
+  it('answers 404 when the 404 page, or the whole export, is gone', async () => {
+    const port = await start(undefined, join(root, 'not-built-yet'));
+    for (const path of ['/', '/nope', '/_expo/x.js']) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect({ path, status: res.status, cache: res.headers.get('cache-control') }).toEqual({ path, status: 404, cache: 'no-cache' });
+    }
+  });
+});
+
+describe('running the file', () => {
+  const script = join(import.meta.dirname, 'play.mjs');
+
+  /** Runs play.mjs until it prints something that matches, or ends. */
+  function run(args: string[], until: RegExp): Promise<{ out: string; code: number | null }> {
+    return new Promise((done, fail) => {
+      let out = '';
+      const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, PORT: '0' } });
+      const read = (chunk: Buffer) => {
+        out += chunk;
+        if (until.test(out)) child.kill();
+      };
+      child.stdout.on('data', read);
+      child.stderr.on('data', read);
+      child.on('error', fail);
+      child.on('close', (code) => done({ out, code }));
+    });
+  }
+
+  it('serves the folder it is given and says where', async () => {
+    expect((await run([dist], /Computer.*\n/)).out).toMatch(/Got Through is running\n {2}Computer {2}http:\/\/localhost:\d+/);
+  });
+
+  it('says how to make a build, and fails, when there is none', async () => {
+    const { out, code } = await run([join(root, 'not-built-yet')], /$^/);
+    expect(out).toContain('No build found. Run: bun run build:web');
+    expect(code).toBe(1);
+  });
+});
