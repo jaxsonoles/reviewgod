@@ -220,6 +220,8 @@ describe('the pack of a day', () => {
 
   // Product bug: this library deals `clean-14` on 2027-01-12 and again on 2027-01-13, the first day of season 2,
   // although swapping it with `clean-08` of 2027-01-16 would keep it four days apart. The body fails today.
+  // The shipped library has the same repeat, first on 2079-11-08. So a fix changes days that are dealt now, which is a
+  // decision about the schedule and not only about this code.
   it.todo('shares no case with the day before when the season changes, for a library of 46 bugs and 15 clean cases', () => {
     const all = Array.from({ length: 61 }, (_, i) => {
       const [kind, n] = i < 46 ? (['bug', i] as const) : (['clean', i - 46] as const);

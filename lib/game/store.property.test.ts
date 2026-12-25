@@ -490,48 +490,97 @@ describe('reviews of cases that are not in the game', () => {
   });
 });
 
-// Product bugs. Each body states the rule and fails today.
 describe('a save with values no game could have written', () => {
   const review = (change: Partial<Review>): Review => ({
     ...reviewOf(CASES[0], { pick: 'approve', hintUsed: false, diagnosisCorrect: false, wait: 1 }, 1000, { day: '2026-12-16', mode: 'practice' }),
     ...change,
   });
-  const load = (state: object) => readExport(JSON.stringify({ version: 3, state: { reviews: [], ...state } })) as PersistedGameState;
+  const good = review({ caseId: 'good', points: 100 });
+  const text = (state: object) => JSON.stringify({ version: 3, state: { reviews: [], ...state } });
+  const load = (state: object) => {
+    const save = readExport(text(state));
+    if (typeof save === 'string') throw new Error(`the save is ${save}`);
+    return save;
+  };
 
-  // Two reviews of 1e308 points add up to Infinity, one of -500 lowers the total, one of 1.5 makes it a fraction.
-  it.todo('never gives a total that is negative, broken or not a whole number', () => {
-    for (const points of [-500, 1.5, 1e308]) {
-      const { reviews } = load({ reviews: [review({ points }), review({ points, caseId: 'other' })] });
-      const { totalPoints } = stats(reviews, '2026-12-16');
-      expect([points, Number.isSafeInteger(totalPoints) && totalPoints >= 0]).toEqual([points, true]);
+  it('never gives a total that is negative, broken or not a whole number', async () => {
+    const total = (...points: number[]) => stats(load({ reviews: [good, ...points.map((p, i) => review({ points: p, caseId: `c${i}` }))] }).reviews, '2026-12-16').totalPoints;
+    expect(total(-500, -500)).toBe(100);
+    expect(total(1e308, 1e308)).toBe(100);
+    expect(total(2 ** 53 - 1, 2 ** 53 - 1)).toBe(100);
+    expect(total(1.5)).toBe(102);
+    await fc.assert(
+      fc.property(fc.array(fc.oneof(fc.double({ noNaN: true, noDefaultInfinity: true }), fc.integer()), { maxLength: 8 }), (points) => {
+        expect(Number.isSafeInteger(total(...points))).toBe(true);
+        expect(total(...points)).toBeGreaterThanOrEqual(100);
+      }),
+      runs(150),
+    );
+  });
+
+  it('is combined the same in either order when a commendation is named like an object method', () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      const [a, b] = [load({}), load({ earned: JSON.parse(`{"${name}":5}`) })];
+      expect(Object.entries(b.earned)).toEqual([[name, 5]]);
+      expect(Object.entries(mergeSaves(a, b).earned)).toEqual([[name, 5]]);
+      expect(Object.entries(mergeSaves(b, a).earned)).toEqual([[name, 5]]);
     }
   });
 
-  // `mergeEarned` finds Object.prototype.constructor in the other save and takes the smaller of it and 5: NaN.
-  it.todo('is combined the same in either order when a commendation is named like an object method', () => {
-    const [a, b] = [load({}), load({ earned: { constructor: 5 } })];
-    expect(mergeSaves(a, b).earned).toEqual(mergeSaves(b, a).earned);
+  it('does not lock the settings and the shift, with or without a reset, wherever a time in the far future is', async () => {
+    const run = { id: 'run-x', startedAt: 0, order: ['p'] };
+    // 8.64e15 is the last time a date can hold, so it is not refused.
+    for (const at of [8.64e15, 8.64e15 + 1, 2 ** 53, 1e308]) {
+      const saves = {
+        review: { reviews: [good, review({ at })] },
+        run: { reviews: [good], onCall: { run: { ...run, startedAt: at }, best: null } },
+        edits: { reviews: [good], editedAt: { theme: at, shift: at } },
+        replaced: { reviews: [good], replacedAt: at },
+      };
+      for (const [where, state] of Object.entries(saves)) {
+        for (const reset of [false, true]) {
+          const { tab, map } = await openTab(text(state));
+          expect(tab.getState().reviews).toContainEqual(good);
+          if (reset) tab.getState().reset();
+          await flush();
+          tab.getState().setSetting('theme', 'dark');
+          tab.getState().openShift('2026-12-18');
+          await flush();
+          const again = await openTab(map.get(SAVE_KEY)!);
+          for (const { settings, shift, reviews } of [tab.getState(), again.tab.getState()]) {
+            expect([where, at, reset, settings.theme, shift?.day]).toEqual([where, at, reset, 'dark', '2026-12-18']);
+            expect(reviews.some((r) => r.caseId === 'good')).toBe(!reset);
+          }
+        }
+      }
+    }
   });
 
-  // From 2 ** 53 on, `time + 1` is the same number, so no later change is ever the latest one.
-  it.todo('does not lock the settings and the shift after a reset when a review was made in the far future', async () => {
-    const { tab } = await openTab(exportSave(load({ reviews: [review({ at: 2 ** 53 })] })));
-    tab.getState().reset();
-    await flush();
-    tab.getState().setSetting('theme', 'dark');
-    await flush();
-    expect(tab.getState().settings.theme).toBe('dark');
+  it('has no commendation with a date that cannot be shown', () => {
+    const { earned } = load({ earned: { 'cold-case': 8.64e15 + 1, 'root-cause': 1e308, 'cross-repo': 5 } });
+    expect(earned).toEqual({ 'cross-repo': 5 });
   });
 });
 
 describe('three saves combined after one of them was reset', () => {
-  // The pack of a day opened after the reset is kept only while that day is the current shift.
-  it.todo('have the same packs however they are grouped', () => {
-    const first = { day: '2026-12-16', ids: ['a', 'b'] };
-    const second = { day: '2026-12-18', ids: ['c', 'd'] };
-    const a = { ...EMPTY, shift: first, packs: [first], editedAt: { shift: 200 } };
-    const b = { ...EMPTY, replacedAt: 100 };
-    const c = { ...EMPTY, shift: second, packs: [second], editedAt: { shift: 300 } };
-    expect(mergeSaves(a, mergeSaves(b, c)).packs).toEqual(mergeSaves(mergeSaves(a, b), c).packs);
+  const at = (day: string, time: number): PersistedGameState => {
+    const shift = { day, ids: [`${day}-a`, `${day}-b`] };
+    return { ...EMPTY, shift, packs: [shift], editedAt: { shift: time } };
+  };
+  const reset = { ...EMPTY, replacedAt: 100 };
+
+  it('have the same packs however they are grouped', () => {
+    const [a, c] = [at('2026-12-16', 200), at('2026-12-18', 300)];
+    const both = [...a.packs, ...c.packs];
+    expect(mergeSaves(mergeSaves(a, reset), c).packs).toEqual(both);
+    expect(mergeSaves(a, mergeSaves(reset, c)).packs).toEqual(both);
+    expect(mergeSaves(mergeSaves(c, reset), a).packs).toEqual(both);
+    expect(mergeSaves(c, mergeSaves(reset, a)).packs).toEqual(both);
+  });
+
+  it('do not get back a pack that was opened before the reset', () => {
+    const [a, c] = [at('2026-12-16', 50), at('2026-12-18', 300)];
+    expect(mergeSaves(mergeSaves(a, reset), c).packs).toEqual(c.packs);
+    expect(mergeSaves(a, mergeSaves(reset, c)).packs).toEqual(c.packs);
   });
 });
