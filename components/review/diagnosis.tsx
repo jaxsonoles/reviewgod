@@ -1,5 +1,6 @@
 import { FOCUS_TARGET, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { GameCase } from '@/lib/game/types';
@@ -76,12 +77,13 @@ export function DiagnosisStep({
                 'min-h-14 flex-row items-center gap-3 rounded-lg border px-3.5 py-3',
                 isAnswer ? 'border-good bg-good-subtle' : wrongPick ? 'border-bad bg-bad-subtle' : 'border-border',
                 answered && !isAnswer && !wrongPick && 'opacity-60',
-                Platform.select({ web: answered ? '' : 'hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring' })
+                Platform.select({ web: answered ? '' : 'hover:bg-muted' }),
+                FOCUS_RING
               )}>
               <View
                 className={cn(
                   'size-6 items-center justify-center rounded-full border',
-                  isAnswer ? 'border-good bg-good-fill' : wrongPick ? 'border-bad bg-bad-fill' : 'border-input'
+                  isAnswer ? 'border-good bg-good-fill' : wrongPick ? 'border-bad bg-bad-fill' : 'border-input-strong'
                 )}>
                 {isAnswer ? (
                   <Icon as={Check} className="size-3.5 text-white" />

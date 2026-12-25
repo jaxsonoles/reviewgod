@@ -2,9 +2,11 @@ import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { SubPage } from '@/components/shell/sub-page';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import licenses from '@/content/licenses.json';
 import { CASES } from '@/lib/game/cases';
+import { cn } from '@/lib/utils';
 import { Linking, ScrollView, View } from 'react-native';
 
 interface Licence {
@@ -48,7 +50,7 @@ export default function LicensesScreen() {
                     <DialogTitle>{repo}</DialogTitle>
                     <Text className="text-muted-foreground text-sm">{lic.spdx}</Text>
                   </DialogHeader>
-                  <ScrollView className="border-border bg-muted max-h-[60vh] rounded-md border" contentContainerClassName="gap-3 p-3">
+                  <ScrollView className={cn('border-border bg-muted max-h-[60vh] rounded-md border', FOCUS_RING_INSET)} contentContainerClassName="gap-3 p-3">
                     {lic.notice && (
                       <View className="border-border gap-1 border-b pb-3">
                         <Text className="text-muted-foreground font-mono-medium text-[11px] uppercase tracking-wider">

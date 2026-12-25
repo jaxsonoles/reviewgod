@@ -1,4 +1,5 @@
 import { useLayout } from '@/components/hooks/use-layout';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -24,7 +25,7 @@ export function Page({ title, subtitle, aside, children, width = 'normal', foote
   return (
     <View className="flex-1">
       <ScrollView
-        className="flex-1"
+        className={cn('flex-1', FOCUS_RING_INSET)}
         contentContainerClassName="pb-12"
         keyboardShouldPersistTaps="handled">
         <View

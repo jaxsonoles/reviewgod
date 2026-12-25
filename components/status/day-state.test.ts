@@ -15,7 +15,7 @@ describe('DAY_STATE', () => {
       const meta = DAY_STATE[state];
       expect(meta).toBeDefined();
       expect(meta.label.trim().length).toBeGreaterThan(0);
-      expect(meta.bar.trim().length).toBeGreaterThan(0);
+      expect([meta.bar.frame, ...meta.bar.fill].filter(Boolean).length).toBeGreaterThan(0);
       expect(meta.text.trim().length).toBeGreaterThan(0);
       expect(typeof meta.icon).toBe('function');
       icons.add(meta.icon);

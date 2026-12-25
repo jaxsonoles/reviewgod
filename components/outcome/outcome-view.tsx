@@ -9,10 +9,12 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import { CATEGORY_LABELS } from '@/lib/game/cases';
 import type { Review } from '@/lib/game/stats';
 import type { GameCase } from '@/lib/game/types';
+import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -195,13 +197,13 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
     return (
       <View className="flex-1 flex-row">
         <View className="border-border w-[440px] border-r">
-          <ScrollView className="flex-1" contentContainerClassName="gap-8 px-8 pb-10 pt-8">
+          <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="gap-8 px-8 pb-10 pt-8">
             {story}
             {tail}
           </ScrollView>
           <View className="border-border border-t px-8 py-4">{actions}</View>
         </View>
-        <ScrollView className="flex-1" contentContainerClassName="px-8 pb-10 pt-8">
+        <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-8 pb-10 pt-8">
           {diffs}
         </ScrollView>
         {overlay}
@@ -211,7 +213,7 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
 
   return (
     <View className="flex-1">
-      <ScrollView className="flex-1" contentContainerClassName="gap-8 px-4 pb-10 pt-6">
+      <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="gap-8 px-4 pb-10 pt-6">
         {story}
         {diffs}
         {tail}

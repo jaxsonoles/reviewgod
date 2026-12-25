@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/review/top-bar';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
@@ -20,7 +21,7 @@ export function SubPage({
   return (
     <View className="bg-background flex-1">
       <TopBar backLabel={backLabel} backHref={backHref} title="" />
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
+      <ScrollView className={FOCUS_RING_INSET} contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
         <View className="w-full max-w-[680px] gap-6 self-center px-5 pt-8">
           <Text role="heading" aria-level={1} className="font-sans-semibold text-2xl tracking-tight">
             {title}

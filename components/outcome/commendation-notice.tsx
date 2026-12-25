@@ -1,6 +1,7 @@
 import { ScreenLink } from '@/components/common/screen-link';
 import { useLayout } from '@/components/hooks/use-layout';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Commendation } from '@/lib/game/commendations';
@@ -43,7 +44,7 @@ export function CommendationNotice({ items, delay }: { items: Commendation[]; de
           href="/you"
           push
           accessibilityLabel={`Commendation earned: ${first.title}. ${first.description} Open your performance review.`}
-          className="min-h-11 flex-1 flex-row items-center gap-3">
+          className={cn('min-h-11 flex-1 flex-row items-center gap-3 rounded-md', FOCUS_RING)}>
           <View className="bg-accent size-9 items-center justify-center rounded-lg">
             <Icon as={Medal} className="text-accent-foreground size-5" />
           </View>

@@ -1,3 +1,4 @@
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { TextClassContext } from '@/components/ui/text';
@@ -51,9 +52,10 @@ function DropdownMenuSubTrigger({
         className={cn(
           'active:bg-accent group flex flex-row items-center justify-between rounded-sm px-2 py-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none [&_svg]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default [&_svg]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           className,
           open && 'bg-accent',
           inset && 'pl-8'
@@ -88,6 +90,43 @@ function DropdownMenuSubContent({
 
 const FullWindowOverlay = Platform.OS === 'ios' ? RNFullWindowOverlay : React.Fragment;
 
+/**
+ * Whether the mouse was used last in an open menu. The menu moves the focus to the item under the mouse, and browsers
+ * may show the focus ring for that. It has its fill, so the ring waits for a key.
+ */
+function useByMouse() {
+  const [byMouse, setByMouse] = React.useState(false);
+  React.useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKey = () => setByMouse(false);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
+  return [byMouse, setByMouse] as const;
+}
+
+/**
+ * The box of an open menu. It is drawn only while the menu is open, so each opening starts without the mouse:
+ * a menu that was closed with the mouse and is opened again by a screen reader or by voice shows its ring.
+ */
+function MenuBox({ className, onPointerMove, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const [byMouse, setByMouse] = useByMouse();
+  return (
+    <DropdownMenuPrimitive.Content
+      {...props}
+      className={cn(className, Platform.select({ web: byMouse && '[&_[role^=menuitem]]:outline-none!' }))}
+      onPointerMove={Platform.select({
+        web: (event: Parameters<NonNullable<typeof onPointerMove>>[0]) => {
+          // A finger that scrolls the list is not a mouse, and moves no focus.
+          if (event.nativeEvent.pointerType === 'mouse') setByMouse(true);
+          onPointerMove?.(event);
+        },
+        default: onPointerMove,
+      })}
+    />
+  );
+}
+
 function DropdownMenuContent({
   className,
   overlayClassName,
@@ -116,7 +155,7 @@ function DropdownMenuContent({
           asChild={Platform.OS !== 'web'}>
           <NativeOnlyAnimatedView entering={FadeIn.reduceMotion(ReduceMotion.System)} as="Pressable">
             <TextClassContext.Provider value="text-popover-foreground">
-              <DropdownMenuPrimitive.Content
+              <MenuBox
                 className={cn(
                   'bg-popover border-border min-w-[8rem] flex-col overflow-hidden rounded-md border p-1 shadow-lg shadow-black/5',
                   Platform.select({
@@ -159,11 +198,12 @@ function DropdownMenuItem({
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm px-2 py-2 sm:py-1.5',
           Platform.select({
             web: cn(
-              'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+              'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
               variant === 'destructive' && 'focus:bg-destructive/10 dark:focus:bg-destructive/20'
             ),
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           variant === 'destructive' && 'active:bg-destructive/10 dark:active:bg-destructive/20',
           props.disabled && 'opacity-50',
           inset && 'pl-8',
@@ -188,9 +228,10 @@ function DropdownMenuCheckboxItem({
         className={cn(
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm py-2 pl-8 pr-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           props.disabled && 'opacity-50',
           className
         )}
@@ -225,9 +266,10 @@ function DropdownMenuRadioItem({
         className={cn(
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm py-2 pl-8 pr-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           props.disabled && 'opacity-50',
           className
         )}

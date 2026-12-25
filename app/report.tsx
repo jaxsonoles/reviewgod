@@ -14,6 +14,7 @@ import { ShareCard } from '@/components/report/share-card';
 import { SectionTitle } from '@/components/shell/page';
 import { TopBar } from '@/components/review/top-bar';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
@@ -156,7 +157,7 @@ export default function ReportScreen() {
   return (
     <View className="bg-background flex-1">
       <TopBar backLabel="Queue" backHref="/" title="" />
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
+      <ScrollView className={FOCUS_RING_INSET} contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
         <View className="w-full max-w-[880px] gap-8 self-center px-5 pt-8">
           <View className="gap-1">
             {/* The static page is built on another day: name the shift once the real date is known. */}

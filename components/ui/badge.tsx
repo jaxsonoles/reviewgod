@@ -1,3 +1,4 @@
+import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import { Slot } from '@rn-primitives/slot';
@@ -8,8 +9,9 @@ const badgeVariants = cva(
   cn(
     'border-border group shrink-0 flex-row items-center justify-center gap-1 overflow-hidden rounded-md border px-1.5 py-0.5',
     Platform.select({
-      web: 'focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive w-fit whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3',
-    })
+      web: 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive w-fit whitespace-nowrap transition-[color,box-shadow] [&>svg]:pointer-events-none [&>svg]:size-3',
+    }),
+    FOCUS_RING
   ),
   {
     variants: {

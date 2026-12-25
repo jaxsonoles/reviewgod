@@ -30,7 +30,7 @@ Other places: **Practice** (every case, filter by status, category, difficulty),
 
 Points = base x difficulty multiplier (1, 1.5, 2), minus 30% if the hint was used, plus 50 for a correct diagnosis. Rounded to whole numbers.
 
-Signature idea: **your uptime.** The home screen has a status-page strip, one bar per day, coloured by how that day's shift went. A bug you approve is an incident in your production. Uptime is the share of counted reviews with no incident (nothing got through, no false alarm). Blocking on the wrong line is amber, not an incident.
+Signature idea: **your uptime.** The home screen has a status-page strip, one bar per day, whose shape and colour show how that day's shift went. A bug you approve is an incident in your production. Uptime is the share of counted reviews with no incident (nothing got through, no false alarm). Blocking on the wrong line is amber, not an incident.
 
 ## Honesty rules
 - Anything presented as history must come from the case data. Invented flavour (pager alerts, ranks) must read as the game, never as something that happened to the real project.
