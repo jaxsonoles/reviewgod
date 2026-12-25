@@ -22,8 +22,9 @@ export default function YouScreen() {
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const packs = useGame((s) => s.packs);
+  const dates = useGame((s) => s.earned);
   const st = React.useMemo(() => stats(reviews, dayKey(), CASES, { packs }), [reviews, packs]);
-  const medals = React.useMemo(() => commendations(reviews, CASES, { packs }), [reviews, packs]);
+  const medals = React.useMemo(() => commendations(reviews, CASES, { packs, earned: dates }), [reviews, packs, dates]);
   const earned = medals.filter((m) => m.earnedAt !== null).length;
 
   // False alarm rate: of the clean changes you have seen, how many you blocked.

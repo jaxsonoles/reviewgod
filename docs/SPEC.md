@@ -104,8 +104,10 @@ export interface OnCallState { handled: number; good: number; misses: number; bu
 export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[]): OnCallState;
 // commendations.ts
 export interface Commendation { id: string; title: string; description: string; earnedAt: number | null }
-export function commendations(reviews: Review[], all?: GameCase[], o?: { packs?: SavedShift[]; retired?: RetiredCase[] }): Commendation[]; // stable order, about ten
-export function newlyEarned(before: Review[], after: Review[], all?: GameCase[]): Commendation[];
-// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the packs of the last 90 days played);
+export function commendations(reviews: Review[], all?: GameCase[], o?: { packs?: SavedShift[]; retired?: RetiredCase[]; earned?: EarnedDates }): Commendation[]; // stable order, about ten
+export type EarnedDates = Record<string, number>; // id to the time it was first earned
+export function withEarned(earned: EarnedDates, reviews: Review[], packs: SavedShift[], all?: GameCase[]): EarnedDates;
+export function newlyEarned(before: Commendation[], after: Commendation[]): Commendation[];
+// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the packs of the last 90 days played); earned: EarnedDates (kept for good);
 //   onCall: { run: OnCallRun | null; best: { good: number; points: number } | null }; startOnCall(): void; finishOnCall(): void (updates best, keeps run for the summary until the next start)
 ```

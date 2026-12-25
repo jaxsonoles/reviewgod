@@ -1,8 +1,8 @@
 import { CASES } from '@/lib/game/cases';
-import { newlyEarned, type Commendation } from '@/lib/game/commendations';
-import { dayKey, type SavedShift } from '@/lib/game/daily';
+import { commendations, newlyEarned, type Commendation } from '@/lib/game/commendations';
+import { dayKey } from '@/lib/game/daily';
 import { rankFor, stats, type Rank, type Review } from '@/lib/game/stats';
-import { useGame } from '@/lib/game/store';
+import { useGame, type PersistedGameState } from '@/lib/game/store';
 
 /** What one review changed beyond its own verdict. Computed once, when it is submitted. */
 export interface Moments {
@@ -12,13 +12,15 @@ export interface Moments {
 
 export const NO_MOMENTS: Moments = { rankUp: null, earned: [] };
 
-function momentsOf(before: Review[], after: Review[], packs: SavedShift[]): Moments {
+const medals = ({ reviews, packs, earned }: PersistedGameState) => commendations(reviews, CASES, { packs, earned });
+
+function momentsOf(before: PersistedGameState, after: PersistedGameState): Moments {
   const today = dayKey();
-  const was = rankFor(stats(before, today).totalPoints).rank;
-  const now = rankFor(stats(after, today).totalPoints).rank;
+  const was = rankFor(stats(before.reviews, today).totalPoints).rank;
+  const now = rankFor(stats(after.reviews, today).totalPoints).rank;
   return {
     rankUp: now.id !== was.id && now.min > was.min ? now : null,
-    earned: newlyEarned(before, after, CASES, { packs }),
+    earned: newlyEarned(medals(before), medals(after)),
   };
 }
 
@@ -30,9 +32,9 @@ export interface Recorded {
 
 /** Saves a review. What it changed is read from the store, so a review that was not added changes nothing. */
 export function recordReview(review: Review): Recorded {
-  const before = useGame.getState().reviews;
+  const before = useGame.getState();
   useGame.getState().addReview(review);
-  const { reviews: after, packs } = useGame.getState();
-  if (after === before) return { review, moments: NO_MOMENTS };
-  return { review: after[after.length - 1], moments: momentsOf(before, after, packs) };
+  const after = useGame.getState();
+  if (after.reviews === before.reviews) return { review, moments: NO_MOMENTS };
+  return { review: after.reviews[after.reviews.length - 1], moments: momentsOf(before, after) };
 }

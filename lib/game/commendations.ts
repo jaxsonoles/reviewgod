@@ -228,15 +228,20 @@ const SPECS: CommendationSpec[] = [
   },
 ];
 
+/** When each earned commendation was first earned, by id. */
+export type EarnedDates = Record<string, number>;
+
 export interface CommendationOptions {
   packs?: readonly SavedShift[];
   retired?: RetiredCase[];
+  /** already earned: these keep their date, whatever the cases say now */
+  earned?: EarnedDates;
 }
 
 export function commendations(
   reviews: Review[],
   all: GameCase[] = CASES,
-  { packs = [], retired = RETIRED }: CommendationOptions = {},
+  { packs = [], retired = RETIRED, earned = {} }: CommendationOptions = {},
 ): Commendation[] {
   const ctx: EvalContext = {
     counted: countedReviews(reviews),
@@ -249,18 +254,26 @@ export function commendations(
     id: spec.id,
     title: spec.title,
     description: spec.description,
-    earnedAt: spec.check(ctx),
+    earnedAt: earned[spec.id] ?? spec.check(ctx),
   }));
 }
 
-export function newlyEarned(
-  before: Review[],
-  after: Review[],
+/** `earned` with everything these reviews have earned since. */
+export function withEarned(
+  earned: EarnedDates,
+  reviews: Review[],
+  packs: readonly SavedShift[],
   all: GameCase[] = CASES,
-  options?: CommendationOptions,
-): Commendation[] {
-  const prev = commendations(before, all, options);
-  const next = commendations(after, all, options);
-  const earnedBefore = new Set(prev.filter((c) => c.earnedAt !== null).map((c) => c.id));
-  return next.filter((c) => c.earnedAt !== null && !earnedBefore.has(c.id));
+): EarnedDates {
+  const next = { ...earned };
+  for (const c of commendations(reviews, all, { packs, earned })) {
+    if (c.earnedAt !== null) next[c.id] = c.earnedAt;
+  }
+  return next;
+}
+
+/** What `after` has earned that `before` had not. */
+export function newlyEarned(before: Commendation[], after: Commendation[]): Commendation[] {
+  const had = new Set(before.filter((c) => c.earnedAt !== null).map((c) => c.id));
+  return after.filter((c) => c.earnedAt !== null && !had.has(c.id));
 }

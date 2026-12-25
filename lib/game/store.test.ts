@@ -61,6 +61,7 @@ afterEach(() => {
     settings: { haptics: true, theme: 'system', onboarded: false },
     shift: null,
     packs: [],
+    earned: {},
     onCall: { run: null, best: null },
     replacedAt: 0,
     editedAt: {},
@@ -83,6 +84,9 @@ async function openTab(raw: StateStorage): Promise<GameStore> {
 function savedState(map: Map<string, string>) {
   return JSON.parse(map.get(SAVE_KEY)!).state;
 }
+
+/** A catch on a removed line earns "Read the red" at once, whatever the case is. */
+const removedLine: Review['decision'] = { type: 'request-changes', at: { path: 'a.py', side: 'old', line: 1 } };
 
 const caseIds = (reviews: Review[]) => reviews.map((r) => r.caseId);
 
@@ -561,6 +565,66 @@ describe('the packs of past days', () => {
   });
 });
 
+describe('earned commendations', () => {
+  const medal = (at: number, caseId = 'm') =>
+    makeReview({ caseId, mode: 'practice', at, verdict: 'caught', decision: removedLine });
+
+  it('are saved with the review that earned them, and announced once', async () => {
+    const { raw, map } = makeMemoryStorage();
+    useGame.persist.setOptions({ storage: createSafePersistStorage(raw) });
+    expect(recordReview(medal(500)).moments.earned.map((c) => c.id)).toEqual(['read-the-red']);
+    await settle();
+    expect(savedState(map).earned).toEqual({ 'read-the-red': 500 });
+
+    // One stored earlier keeps its date and is not news when it is earned again.
+    useGame.setState({ reviews: [], earned: { 'read-the-red': 200 } });
+    expect(recordReview(medal(600)).moments.earned).toEqual([]);
+    expect(useGame.getState().earned).toEqual({ 'read-the-red': 200 });
+  });
+
+  it('are combined from two tabs, each with its first date', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const one = await openTab(raw);
+    const two = await openTab(raw);
+    one.setState({ earned: { 'cold-case': 300, 'root-cause': 400 } });
+    await settle();
+    two.setState({ earned: { 'cold-case': 200, 'root-cause': 450, 'cross-repo': 500 } });
+    await settle();
+    const all = { 'cold-case': 200, 'root-cause': 400, 'cross-repo': 500 };
+    expect(savedState(map).earned).toEqual(all);
+    expect(two.getState().earned).toEqual(all);
+  });
+
+  it('do not come back from a stale tab after a reset, unless earned again', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const first = await openTab(raw);
+    for (let i = 0; i < 4; i++) {
+      first.getState().addReview(makeReview({ caseId: `d${i}`, mode: 'practice', verdict: 'caught', diagnosisCorrect: true }));
+    }
+    first.getState().addReview(medal(1000));
+    await settle();
+    const stale = await openTab(raw);
+    expect(Object.keys(stale.getState().earned)).toEqual(['read-the-red']);
+    first.getState().reset();
+    await settle();
+    expect(savedState(map).earned).toEqual({});
+
+    // In the stale tab this is the fifth diagnosis, but four of them were reset.
+    const at = first.getState().replacedAt + 1;
+    stale.getState().addReview({ ...medal(at, 'new'), diagnosisCorrect: true });
+    expect(stale.getState().earned['root-cause']).toBe(at);
+    await settle();
+    expect(savedState(map).earned).toEqual({ 'read-the-red': at });
+    expect(stale.getState().earned).toEqual({ 'read-the-red': at });
+  });
+
+  it('skip anything in a save that is not a date', () => {
+    const state = { reviews: [], earned: { 'cold-case': 5, 'root-cause': 'soon', 'cross-repo': null } };
+    const save = readExport(JSON.stringify({ version: 3, state })) as PersistedGameState;
+    expect(save.earned).toEqual({ 'cold-case': 5 });
+  });
+});
+
 describe('a save from version 2', () => {
   // Written by the last version 2 build. On the 17th the player did a page left over from the 16th and four of the
   // five pages of the day, which counted as finished. On the 19th, two pages are done.
@@ -586,6 +650,25 @@ describe('a save from version 2', () => {
 
     const imported = readExport(text) as PersistedGameState;
     expect(judge(imported, '2026-12-19', 4)).toEqual({ streak: 3, strip: ['ok', 'ok', 'ok', 'partial'] });
+  });
+
+  it('gets the commendations it had already earned, on load and on import', async () => {
+    // What the version 2 build showed for this save.
+    const shown = {
+      'clean-shift': 1797440640000,
+      'cold-case': 1797440520000,
+      'read-the-red': 1797613380000,
+      'unassisted-hard': 1797440640000,
+      'root-cause': 1797526800000,
+      'quiet-pager': 1797527040000,
+      'cross-repo': 1797526800000,
+      'three-day-streak': 1797613440000,
+    };
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: text });
+    const tab = await openTab(raw);
+    expect(tab.getState().earned).toEqual(shown);
+    expect(savedState(map).earned).toEqual(shown);
+    expect((readExport(text) as PersistedGameState).earned).toEqual(shown);
   });
 
   it('keeps the last day it played, whose pack is still saved, as it was', async () => {
@@ -971,7 +1054,9 @@ describe('export and import', () => {
     const run = from.getState().onCall.run!;
     from.getState().addReview(makeReview({ caseId: run.order[0], mode: 'oncall', run: run.id }));
     from.getState().finishOnCall();
-    const { reviews, settings, shift, packs, onCall } = from.getState();
+    from.getState().addReview(makeReview({ caseId: 'red', mode: 'practice', verdict: 'caught', decision: removedLine }));
+    const { reviews, settings, shift, packs, earned, onCall } = from.getState();
+    expect(earned).toEqual({ 'read-the-red': 1000 });
     expect(packs).toEqual([shift!]);
 
     const { raw, map } = makeMemoryStorage();
@@ -979,9 +1064,9 @@ describe('export and import', () => {
     to.getState().openShift('2026-12-20');
     to.getState().importSave(importable(exportSave(from.getState())));
     await settle();
-    expect(to.getState()).toMatchObject({ reviews, settings, shift, packs, onCall });
-    expect(savedState(map)).toMatchObject({ reviews, settings, shift, packs, onCall });
-    expect((await openTab(raw)).getState()).toMatchObject({ reviews, settings, shift, packs, onCall });
+    expect(to.getState()).toMatchObject({ reviews, settings, shift, packs, earned, onCall });
+    expect(savedState(map)).toMatchObject({ reviews, settings, shift, packs, earned, onCall });
+    expect((await openTab(raw)).getState()).toMatchObject({ reviews, settings, shift, packs, earned, onCall });
   });
 
   it('replaces progress for good, even with a stale tab open', async () => {
