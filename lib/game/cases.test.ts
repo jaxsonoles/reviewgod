@@ -162,6 +162,12 @@ describe('cases', () => {
     for (const c of CASES) expect(getCase(c.id)).toBe(c);
   });
 
+  it('links the pull request that made the change, not the release that shipped it', () => {
+    const c = getCase('homeassistant-zwave-setpoint')!;
+    expect(c.pr).toEqual({ number: 102395, url: 'https://github.com/home-assistant/core/pull/102395', base: 'dev' });
+    expect(c.original.sha).toStartWith('c7affa75');
+  });
+
   it('follows every rule of the case builder in every bundled case', () => {
     expect(CASES.flatMap((c) => problemsWith(c).map((p) => `${c.id}: ${p}`))).toEqual([]);
   });

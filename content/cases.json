@@ -1,9 +1,10 @@
 {
- "builtAt": "2026-12-16",
+ "builtAt": "2026-12-24",
  "cases": [
   {
    "id": "airflow-clean-perms-none",
    "kind": "bug",
+   "since": 1,
    "repo": "apache/airflow",
    "license": "Apache-2.0",
    "title": "[AIRFLOW-5490] Fix incorrect None comparison",
@@ -453,6 +454,7 @@
   {
    "id": "airflow-postgres-copy-expert",
    "kind": "bug",
+   "since": 1,
    "repo": "apache/airflow",
    "license": "Apache-2.0",
    "title": "[AIRFLOW-2525] Fix PostgresHook.copy_expert to work with \"COPY FROM\"",
@@ -1175,6 +1177,7 @@
   {
    "id": "celery-beat-entry-kwargs",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "Safeguard against schedule entry without kwargs",
@@ -1855,6 +1858,7 @@
   {
    "id": "celery-database-store-children",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "fix(backends.database): store children",
@@ -2397,6 +2401,7 @@
   {
    "id": "celery-eager-result-name",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "Fix eager tasks does not populate name field",
@@ -3821,6 +3826,7 @@
   {
    "id": "click-confirm-none",
    "kind": "clean",
+   "since": 1,
    "repo": "pallets/click",
    "license": "BSD-3-Clause",
    "title": "click.confirm with default=None repeats prompt",
@@ -4264,14 +4270,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "656c391b60c93f2cb052967f7e9c66a8d678900d",
-    "yearsLive": 5.8
+    "checked": "2026-12-25",
+    "headSha": "433aba86a63681012bf7173a8881d3aca0ecc9e8"
    }
   },
   {
    "id": "click-glob-invalid",
    "kind": "clean",
+   "since": 1,
    "repo": "pallets/click",
    "license": "BSD-3-Clause",
    "title": "glob expansion on Windows doesn't fail on invalid values",
@@ -4720,14 +4726,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "656c391b60c93f2cb052967f7e9c66a8d678900d",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "433aba86a63681012bf7173a8881d3aca0ecc9e8"
    }
   },
   {
    "id": "cpython-mimetypes-urlparse",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-22347: Update mimetypes.guess_type to allow proper parsing of URLs (GH-15522)",
@@ -5155,6 +5161,7 @@
   {
    "id": "cpython-ntpath-abspath-fallback",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)",
@@ -5875,6 +5882,7 @@
   {
    "id": "cpython-tracemalloc-total-nframe",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-37961, tracemalloc: add Traceback.total_nframe (GH-15545)",
@@ -7301,6 +7309,7 @@
   {
    "id": "cpython-unittest-skip-starttest",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "gh-106584: Fix exit code for unittest in Python 3.12",
@@ -8302,6 +8311,7 @@
   {
    "id": "cpython-urllib-suburi",
    "kind": "clean",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-46756: Fix authorization check in urllib.request (GH-31353)",
@@ -8541,14 +8551,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f5806e035b4243517b8573e0212291b1f58f4996",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "b29e39aaaca979f858a05365f7ec47f703e30192"
    }
   },
   {
    "id": "django-alogin-auser",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #36540 -- Updated request.auser() in contrib.auth.alogin() and contrib.auth.alogout().",
@@ -9487,6 +9497,7 @@
   {
    "id": "django-cookie-secure-check",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #33526 -- Made CSRF_COOKIE_SECURE/SESSION_COOKIE_SECURE/SESSION_COOKIE_HTTPONLY don't pass on truthy values.",
@@ -10050,14 +10061,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-field-error-messages",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Made Field.error_messages a cached property.",
@@ -10482,14 +10493,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-list-display-relations",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #34513 -- Added system check for relational fields in ModelAdmin.list_display.",
@@ -10723,14 +10734,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-m2m-deconstruct-to",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #33515 -- Prevented recreation of migration for ManyToManyField to lowercased swappable setting.",
@@ -10994,14 +11005,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-method-decorator-partial",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #29253 -- Fixed method_decorator() crash if decorator sets a new attribute.",
@@ -11554,6 +11565,7 @@
   {
    "id": "django-options-property-names",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #35270 -- Optimized model's Options._property_names.",
@@ -12171,6 +12183,7 @@
   {
    "id": "django-orderby-subset-groupby",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #26434 -- Removed faulty clearing of ordering field when missing from explicit grouping.",
@@ -12998,6 +13011,7 @@
   {
    "id": "django-password-validator-messages",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #35782 -- Allowed overriding password validation error messages.",
@@ -14117,6 +14131,7 @@
   {
    "id": "django-pattern-ops-collation",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #33901 -- Skipped varchar_pattern_ops/text_pattern_ops index creation when db_collation is set.",
@@ -14734,6 +14749,7 @@
   {
    "id": "django-shallow-where-clone",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children.",
@@ -15216,6 +15232,7 @@
   {
    "id": "django-sqlite-add-field-alter",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #32502 -- Avoided table rebuild when adding fields with no default on SQLite.",
@@ -15899,6 +15916,7 @@
   {
    "id": "django-sqlite-mkdir-parent",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #36496 -- Ensured the parent path to a sqlite file exists.",
@@ -16534,6 +16552,7 @@
   {
    "id": "django-usercreationform-iexact",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #25617 -- Added case-insensitive unique username validation in UserCreationForm.",
@@ -17310,6 +17329,7 @@
   {
    "id": "django-wordwrap-textwrap",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed CVE-2025-26699 -- Mitigated potential DoS in wordwrap template filter.",
@@ -18051,6 +18071,7 @@
   {
    "id": "drf-boolean-html-default",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Only HTML forms should have implicit default False for boolean fields",
@@ -18679,6 +18700,7 @@
   {
    "id": "drf-cursor-pagination-nulls",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Ensure CursorPagination respects nulls in the ordering field",
@@ -20579,6 +20601,7 @@
   {
    "id": "drf-field-root-cache",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Cached the field's root and context property.",
@@ -21446,6 +21469,7 @@
   {
    "id": "drf-throttle-history-deque",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "pick deque instead of list",
@@ -22066,6 +22090,7 @@
   {
    "id": "drf-validationerror-tuple",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Handle tuples same as lists in ValidationError detail context",
@@ -22442,14 +22467,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "badb326883074e8f6ea633e853f1dbcf5bd6d67a",
-    "yearsLive": 5.9
+    "checked": "2026-12-25",
+    "headSha": "48c6f99ac69442e47e79ade831eed0b8fba34b83"
    }
   },
   {
    "id": "flask-static-folder-sep",
    "kind": "bug",
+   "since": 1,
    "repo": "pallets/flask",
    "license": "BSD-3-Clause",
    "title": "Handle different sep across os",
@@ -22951,18 +22976,19 @@
   {
    "id": "homeassistant-zwave-setpoint",
    "kind": "bug",
+   "since": 1,
    "repo": "home-assistant/core",
    "license": "Apache-2.0",
    "title": "Fix temperature setting for multi-setpoint z-wave device",
    "pr": {
-    "number": 102397,
-    "url": "https://github.com/home-assistant/core/pull/102397",
-    "base": "master"
+    "number": 102395,
+    "url": "https://github.com/home-assistant/core/pull/102395",
+    "base": "dev"
    },
    "original": {
-    "sha": "2d6dc2bcccff7518366655a67947d73506fc1e50",
-    "url": "https://github.com/home-assistant/core/commit/2d6dc2bcccff7518366655a67947d73506fc1e50",
-    "date": "2023-10-20T18:04:45Z",
+    "sha": "c7affa75d4bbf75bd2a8c1f98113211912857e2b",
+    "url": "https://github.com/home-assistant/core/commit/c7affa75d4bbf75bd2a8c1f98113211912857e2b",
+    "date": "2023-10-20T17:57:00Z",
     "subject": "Fix temperature setting for multi-setpoint z-wave device (#102395)"
    },
    "files": [
@@ -23443,6 +23469,7 @@
   {
    "id": "httpx-asgi-app-exception",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/httpx",
    "license": "BSD-3-Clause",
    "title": "Fix exception suppression in asgi transport",
@@ -23664,14 +23691,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
    }
   },
   {
    "id": "httpx-url-pattern-elif",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/httpx",
    "license": "BSD-3-Clause",
    "title": "Refactor `httpx/_utils.py`",
@@ -24007,14 +24034,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
    }
   },
   {
    "id": "kombu-channel-id-alloc",
    "kind": "clean",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "reduce memory usage of Transport",
@@ -24780,14 +24807,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f2f076e82333df4bafb7139c211abbdedf8d2d66",
-    "yearsLive": 5.0
+    "checked": "2026-12-25",
+    "headSha": "93f1a752d7d50ea26e850473edd560479a3fdfb9"
    }
   },
   {
    "id": "kombu-code-quality-refactor",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "chore: Refactor code quality issues",
@@ -25556,6 +25583,7 @@
   {
    "id": "kombu-redis-restore-visible",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "on worker restart - restore visible regardless to time",
@@ -26308,6 +26336,7 @@
   {
    "id": "kombu-sentinel-ssl",
    "kind": "clean",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "redis: Support Sentinel with SSL",
@@ -27054,14 +27083,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f2f076e82333df4bafb7139c211abbdedf8d2d66",
-    "yearsLive": 6.0
+    "checked": "2026-12-25",
+    "headSha": "93f1a752d7d50ea26e850473edd560479a3fdfb9"
    }
   },
   {
    "id": "mypy-builtin-typeshed-check",
    "kind": "bug",
+   "since": 1,
    "repo": "python/mypy",
    "license": "MIT",
    "title": "Ensure builtin modules are from typeshed sooner",
@@ -27848,6 +27877,7 @@
   {
    "id": "mypy-missing-stubs-cache",
    "kind": "bug",
+   "since": 1,
    "repo": "python/mypy",
    "license": "MIT",
    "title": "Invalidate cache when previously missing stubs are added",
@@ -29091,6 +29121,7 @@
   {
    "id": "pandas-corrwith-fastpath",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "PERF: faster corrwith method for pearson and spearman correlation when other is a Series and axis = 0 (column-wise)",
@@ -29897,6 +29928,7 @@
   {
    "id": "pandas-nargminmax-argsort",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "REF: define nanargminmax without values_for_argsort",
@@ -31052,6 +31084,7 @@
   {
    "id": "pandas-resample-origin",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "BUG: Timestamp origin takes no effect in resample for 'MS' frequency",
@@ -32963,6 +32996,7 @@
   {
    "id": "pandas-to-sql-multivalues",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "enable multivalues insert",
@@ -34010,6 +34044,7 @@
   {
    "id": "pip-build-env-cert",
    "kind": "bug",
+   "since": 1,
    "repo": "pypa/pip",
    "license": "MIT",
    "title": "Pass CA and client TLS certificates to build subprocesses",
@@ -35381,6 +35416,7 @@
   {
    "id": "pydantic-anyurl-build-quote",
    "kind": "bug",
+   "since": 1,
    "repo": "pydantic/pydantic",
    "license": "MIT",
    "title": "Fix `AnyUrl.build` doesn't do percent encoding (#3061)",
@@ -37391,6 +37427,7 @@
   {
    "id": "pytest-cache-warn-reason",
    "kind": "clean",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Include reason in cache path warnings to aid debugging",
@@ -37702,14 +37739,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "49ea458e0338e9911d2739fb8474aeccf25eab4b",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "083dabb1e5bd283e70a1fa1ed46cb44aecb95e61"
    }
   },
   {
    "id": "pytest-caplog-handler-level",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Allow tests to override \"global\" `log_level` (rebased)",
@@ -38697,6 +38734,7 @@
   {
    "id": "pytest-eager-version-flag",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Handle --version eagerly to avoid loading the entire infrastructure",
@@ -40009,6 +40047,7 @@
   {
    "id": "pytest-nodekeywords-iter",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "mark/structures: micro-optimize item.keywords/NodeKeywords",
@@ -40729,6 +40768,7 @@
   {
    "id": "pytest-nose-cleanup",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Remove unused code related to `nose`",
@@ -41250,6 +41290,7 @@
   {
    "id": "pytest-tracebackhide-chain",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Correctly handle tracebackhide for chained exceptions",
@@ -43414,6 +43455,7 @@
   {
    "id": "pytest-windows-samefile",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Fix collection of short paths on Windows",
@@ -43883,6 +43925,7 @@
   {
    "id": "requests-chunked-buffering",
    "kind": "bug",
+   "since": 1,
    "repo": "psf/requests",
    "license": "Apache-2.0",
    "title": "Use buffering for HTTP responses on chunked requests",
@@ -44376,6 +44419,7 @@
   {
    "id": "requests-no-proxy-arg",
    "kind": "bug",
+   "since": 1,
    "repo": "psf/requests",
    "license": "Apache-2.0",
    "title": "Allow use of 'no_proxy' in the proxies argument",
@@ -45857,6 +45901,7 @@
   {
    "id": "sklearn-gridsearch-predict-proba",
    "kind": "bug",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "ENH: GridSearchCV can has predict_proba",
@@ -46259,6 +46304,7 @@
   {
    "id": "sklearn-load-files-extensions",
    "kind": "clean",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "ENH Adds file extension selection to load_files",
@@ -47215,14 +47261,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "107d174fb2895d58b10e702f5e85eed51208d37d",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391"
    }
   },
   {
    "id": "sklearn-minibatch-kmeans-reassign",
    "kind": "bug",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "COSMIT skip some repeated computations in k-means",
@@ -47958,6 +48004,7 @@
   {
    "id": "sklearn-multioutput-available-if",
    "kind": "clean",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "FIX fix available_if for MultiOutputRegressor.partial_fit",
@@ -48251,14 +48298,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "107d174fb2895d58b10e702f5e85eed51208d37d",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391"
    }
   },
   {
    "id": "sqlalchemy-url-quote-plus",
    "kind": "bug",
+   "since": 1,
    "repo": "sqlalchemy/sqlalchemy",
    "license": "MIT",
    "title": "Replace custom URL-encoding method with quote_plus",
@@ -49046,6 +49093,7 @@
   {
    "id": "sympy-replace-equality",
    "kind": "bug",
+   "since": 1,
    "repo": "sympy/sympy",
    "license": "BSD-3-Clause",
    "title": "strengthen equality test in replace/bottom_up",
@@ -50358,6 +50406,7 @@
   {
    "id": "tornado-request-cookies",
    "kind": "bug",
+   "since": 1,
    "repo": "tornadoweb/tornado",
    "license": "Apache-2.0",
    "title": "Move 'cookies' property from RequestHandler to HTTPRequest",
@@ -51436,6 +51485,7 @@
   {
    "id": "twisted-repr-qualname",
    "kind": "bug",
+   "since": 1,
    "repo": "twisted/twisted",
    "license": "MIT",
    "title": "The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.",
@@ -52634,6 +52684,7 @@
   {
    "id": "urllib3-proxy-connect-error",
    "kind": "bug",
+   "since": 1,
    "repo": "urllib3/urllib3",
    "license": "MIT",
    "title": "Raise special error if connection to proxy fails",
@@ -53618,6 +53669,7 @@
   {
    "id": "urllib3-proxy-scheme-msg",
    "kind": "clean",
+   "since": 1,
    "repo": "urllib3/urllib3",
    "license": "MIT",
    "title": "Improve message for ProxySchemeUnknown exception",
@@ -53863,10 +53915,10 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "2cb4be9effbdb919d95b20b7142d71826f5d103b",
-    "yearsLive": 6.0
+    "checked": "2026-12-25",
+    "headSha": "2cb4be9effbdb919d95b20b7142d71826f5d103b"
    }
   }
- ]
+ ],
+ "retired": []
 }

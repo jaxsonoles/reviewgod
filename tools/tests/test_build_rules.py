@@ -44,12 +44,17 @@ class BuildCase(unittest.TestCase):
         return self.hub.responses[f"repos/{REPO}/commits/{sha}"]
 
     def pulls(self, *prs):
+        """The pull requests GitHub lists for the original commit."""
         self.hub.responses[f"repos/{REPO}/commits/{ORIGINAL}/pulls"] = list(prs)
 
+    def numbered(self, p):
+        """A pull request that can be asked for by its number."""
+        self.hub.responses[f"repos/{REPO}/pulls/{p['number']}"] = p
 
-def pr(number, repo=REPO, merged="2020-01-01T12:00:00Z", base="main"):
+
+def pr(number, repo=REPO, merged="2020-01-01T12:00:00Z", base="main", merge_commit=None):
     return {"number": number, "html_url": f"https://github.com/{repo}/pull/{number}", "merged_at": merged,
-            "base": {"ref": base, "repo": {"full_name": repo}}}
+            "merge_commit_sha": merge_commit, "base": {"ref": base, "repo": {"full_name": repo}}}
 
 
 class SmallPartsTests(BuildCase):
@@ -80,6 +85,37 @@ class SmallPartsTests(BuildCase):
             with self.subTest(prs=len(prs)):
                 self.pulls(*prs)
                 self.assertIsNone(self.pull())
+
+    def test_the_number_in_the_subject_wins_over_a_release_that_contains_the_commit(self):
+        self.numbered(pr(77, base="dev"))
+        self.pulls(pr(80, base="master"))
+        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev"})
+
+    def test_the_last_number_in_the_subject_is_the_pull_request(self):
+        self.commit(ORIGINAL)["commit"]["message"] = 'Revert "Fix (#75)" (#76) (#77)\n\nSee (#74)'
+        for number in (74, 75, 76, 77):
+            self.numbered(pr(number))
+        self.assertEqual(self.pull()["number"], 77)
+
+    def test_a_number_that_is_no_pull_request_merged_here_falls_back_to_the_list(self):
+        self.pulls(pr(80))
+        self.assertEqual(self.pull()["number"], 80)  # 77 is a 404: an issue has that number
+        for other in (pr(77, merged=None), pr(77, repo="someone/click")):
+            with self.subTest(merged=other["merged_at"]):
+                self.numbered(other)
+                self.assertEqual(self.pull()["number"], 80)
+
+    def test_a_number_elsewhere_in_the_subject_is_not_the_pull_request(self):
+        self.numbered(pr(77))
+        self.pulls(pr(80, base="3.6"))
+        for subject in ("bpo-1: Drop a check (GH-77)", "Fix the bug from (#77) again", 'Revert "Drop a check (#77)"', "Fix #77"):
+            with self.subTest(subject=subject):
+                self.commit(ORIGINAL)["commit"]["message"] = f"{subject}\n\n(#77)"
+                self.assertEqual(self.pull()["number"], 80)
+
+    def test_the_pull_request_that_merged_as_this_commit_is_preferred_in_the_list(self):
+        self.pulls(pr(80, merge_commit=HEAD), pr(81, merge_commit=ORIGINAL))
+        self.assertEqual(self.pull()["number"], 81)
 
 
 class BugCaseTests(BuildCase):

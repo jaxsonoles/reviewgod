@@ -99,12 +99,28 @@ def find(files: list[dict], a: dict) -> dict:
 
 
 def pull(repo: str, c: dict) -> dict | None:
-    try:
-        prs = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if p.get("merged_at")]
-    except gh.NotFound:
-        return None
-    prs = [p for p in prs if p["base"]["repo"]["full_name"].lower() == repo.lower()]
-    return {"number": prs[0]["number"], "url": prs[0]["html_url"], "base": prs[0]["base"]["ref"]} if prs else None
+    """The pull request that brought the commit in, or None if it was pushed without one."""
+    def merged_here(p: dict) -> bool:
+        return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
+
+    found = None
+    # GitHub puts "(#N)" at the end of a squashed commit. It goes first, because a commit copied to a release
+    # branch keeps it, while GitHub only lists the release pull request for that copy. "(GH-N)" is not used:
+    # a CPython backport carries the number of the pull request to the main branch, not its own.
+    named = re.search(r"\(#(\d+)\)\s*$", c["commit"]["message"].split("\n")[0])
+    if named:
+        try:
+            p = gh.api(f"repos/{repo}/pulls/{named[1]}")
+            found = p if merged_here(p) else None
+        except gh.NotFound:  # the number of an issue
+            pass
+    if not found:
+        try:
+            prs = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
+        except gh.NotFound:
+            return None
+        found = next((p for p in prs if p.get("merge_commit_sha") == c["sha"]), prs[0] if prs else None)
+    return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"]} if found else None
 
 
 def build(a: dict) -> dict:
