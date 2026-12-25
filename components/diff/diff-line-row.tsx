@@ -74,7 +74,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
       </View>
       <Text
         className={cn(
-          'w-5 py-[3px] text-center font-mono text-[13px] leading-5',
+          'w-5 select-none py-[3px] text-center font-mono text-[13px] leading-5',
           line.t === 'add' && 'text-diff-add-sign',
           line.t === 'del' && 'text-diff-del-sign'
         )}

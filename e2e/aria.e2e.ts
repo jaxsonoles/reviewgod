@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { DiffLine } from '../lib/game/types';
 import {
   button,
   caseWith,
@@ -14,6 +15,7 @@ import {
   lineName,
   madeReview,
   packOf,
+  refOf,
   savedGame,
   seed,
   test,
@@ -176,11 +178,37 @@ test.describe('the diff after the verdict', () => {
         expect(said[at].mark, name).toBe(!wrong ? undefined : item.answer.length > 1 ? 'one of the lines that broke' : 'the line that broke');
       }
       expect(said.filter((s) => s.mark)).toHaveLength(item.answer.length);
-      // None of it is drawn, and none of it is copied with the code.
-      await page.locator('[id^="dl-o"]').first().evaluate((el) => getSelection()!.selectAllChildren(el));
-      expect(await page.evaluate(() => getSelection()!.toString())).not.toContain('Line ');
+      // Two lines, one of them with a mark, are copied as their code alone.
+      const [{ path, side, line }] = item.answer;
+      const isAnswer = (l: DiffLine) => (side === 'old' ? l.t === 'del' && l.o === line : l.n === line);
+      const { lines } = item.files.find((f) => f.path === path)!.hunks.find((h) => h.lines.some(isAnswer))!;
+      const second = Math.max(1, lines.findIndex(isAnswer));
+      const two = lines.slice(second - 1, second + 1);
+      const rows = two.map((l) => page.locator('[id^="dl-o"]').filter({ hasText: new RegExp(`^${lineName(item, refOf(path, l)).split(':')[0]}[,:]`) }).first());
+      const [firstId, lastId] = await Promise.all(rows.map((row) => row.getAttribute('id')));
+      const copied = await page.evaluate(([start, end]) => {
+        getSelection()!.setBaseAndExtent(document.getElementById(start!)!, 0, document.getElementById(end!)!, document.getElementById(end!)!.childNodes.length);
+        return getSelection()!.toString();
+      }, [firstId, lastId]);
+      expect(copied.split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(two.map((l) => l.s.trim()).filter(Boolean));
     });
   }
+});
+
+// Chromium takes both spellings for one, so this reads the style sheets as they are sent.
+test('the hidden words of a line are kept out of a copy in Safari too', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto(`/review/${item.id}`);
+  await decide(page, item, decisionFor(item, 'wrong-line')!);
+  const words = page.getByText(/^Line \d+, added/).first();
+  await expect(words).toBeAttached();
+  const rules = await words.evaluate(async (el) => {
+    const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => fetch(link.href).then((r) => r.text()));
+    const own = (await Promise.all(sheets)).join('\n').matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    return [...own].filter(([, selector]) => /^\.[^\s,>:]*(?:\\:[^\s,>:]*)*$/.test(selector) && el.matches(selector)).map(([, , body]) => body);
+  });
+  expect(rules.join(';').split(';')).toContain('user-select:none');
+  expect(rules.join(';').split(';')).toContain('-webkit-user-select:none');
 });
 
 test('the introduction says which step of how many this is', async ({ page }) => {
