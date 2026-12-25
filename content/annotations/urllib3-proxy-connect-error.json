@@ -1,0 +1,63 @@
+{
+ "id": "urllib3-proxy-connect-error",
+ "kind": "bug",
+ "repo": "urllib3/urllib3",
+ "original": "51d485a558f81397b360a49ce4c87cc1ddabb61c",
+ "fix": "e74080c073a78a3efb5f242e30d964d6fdc061a2",
+ "outcome": "hotfix",
+ "show": [
+  "urllib3/connectionpool.py",
+  "urllib3/exceptions.py"
+ ],
+ "prompt": "urllib3 sends HTTP requests, optionally through a proxy server. VerifiedHTTPSConnection is the connection class it uses for HTTPS requests with certificate checks, whether or not a proxy is involved. This change adds a ProxyError so that when the proxy itself cannot be reached, users get a clear message instead of a generic socket error.",
+ "hint": "ProxyError is raised in two places here. Compare the conditions under which each one runs.",
+ "category": "error-handling",
+ "difficulty": 1,
+ "answer": [
+  {
+   "path": "urllib3/connectionpool.py",
+   "side": "new",
+   "line": 104,
+   "code": "raise ProxyError('Cannot connect to proxy. Socket error: %s.' % e)"
+  },
+  {
+   "path": "urllib3/connectionpool.py",
+   "side": "new",
+   "line": 103,
+   "code": "except SocketError as e:"
+  }
+ ],
+ "near": [
+  {
+   "path": "urllib3/connectionpool.py",
+   "side": "new",
+   "line": 100,
+   "code": "try:"
+  },
+  {
+   "path": "urllib3/connectionpool.py",
+   "side": "new",
+   "line": 101,
+   "code": "sock = socket.create_connection((self.host, self.port),"
+  }
+ ],
+ "diagnosis": {
+  "question": "What does a user see when an HTTPS site is down and no proxy is configured?",
+  "options": [
+   "A MaxRetryError once all retries are used up",
+   "The request hangs until the socket timeout ends",
+   "A ProxyError saying the proxy cannot be reached"
+  ],
+  "correct": 2
+ },
+ "happened": "Twenty-three days later, a pull request removed the try/except from VerifiedHTTPSConnection.connect, keeping only the proxy check in urlopen. Its message says socket errors there had always been wrapped in ProxyError, which should only happen when the connection is to a proxy.",
+ "why": "connect() runs for every verified HTTPS connection, proxied or not, and the new except does not check which case it is in. Any socket failure there, such as a refused connection or an unknown host, is reported as 'Cannot connect to proxy'. That points people at a proxy they do not have. The check added in urlopen was enough on its own, because it only fires when self.proxy is set.",
+ "quote": "Before this path SocketErrors were always wrapped in ProxyErrors. This should only happen if the connection is to a proxy.",
+ "lesson": "A specific error is only helpful when it is true. Before you translate a generic exception into a specific one, check that the specific cause is the only one possible.",
+ "links": [
+  {
+   "label": "urllib3 pull request #235",
+   "url": "https://github.com/urllib3/urllib3/pull/235"
+  }
+ ]
+}

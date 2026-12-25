@@ -1,0 +1,21 @@
+{
+ "id": "httpx-url-pattern-elif",
+ "kind": "clean",
+ "repo": "encode/httpx",
+ "original": "a4161062501a32ce258e9f990737d494bfe419aa",
+ "show": [
+  "httpx/_utils.py"
+ ],
+ "prompt": "httpx uses URLPattern to decide which proxy settings apply to a URL. A pattern's host can be '*' (any host), '*.example.com' (subdomains only), '*example.com' (the domain and its subdomains) or a plain host. The constructor turns the host into a regular expression. This change is a refactor that flattens the nested if/else.",
+ "hint": "In an elif chain the order of the tests matters. Which branch does each kind of host reach, old and new?",
+ "difficulty": 1,
+ "happened": "Merged on 9 February 2022 (PR #1943), a cleanup split out of a larger pull request at a maintainer's suggestion. The flattened chain is still on the main branch today.",
+ "why": "The new chain asks the same questions in the same order. Empty hosts and '*' are caught first and get host_regex = None, which is right because they match any host. '*.' is tested before '*', which matters because '*.example.com' also starts with '*'; with the two swapped it would get the wrong regular expression. A plain host still falls to the final else. Every other branch sets a real host_regex, so no pattern skips the host test by accident.",
+ "lesson": "For a pure refactor, compare the order of the conditions, not only their text. Reordering is where flattening an if/else usually goes wrong.",
+ "links": [
+  {
+   "label": "httpx PR #1943",
+   "url": "https://github.com/encode/httpx/pull/1943"
+  }
+ ]
+}

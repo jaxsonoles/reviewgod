@@ -1,0 +1,37 @@
+{
+ "id": "pytest-nodekeywords-iter",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "c4b9b14a44339ffd440572ad09427876c87ffc61",
+ "fix": "cf4495ffe1e681db02bb932b9d04d15052667ce4",
+ "outcome": "hotfix",
+ "show": ["src/_pytest/mark/structures.py"],
+ "prompt": "NodeKeywords is a dict-like mapping that stores markers and keyword names for a pytest node (such as a test function, class, or module) while inheriting keywords from its parent node. This change optimizes NodeKeywords by adding __slots__, direct lookup methods, and avoiding temporary set allocations in __iter__ and __len__.",
+ "hint": "The old __iter__ built a set first. Does the new version return exactly the same keys?",
+ "category": "edge-case",
+ "difficulty": 2,
+ "answer": [
+  {"path": "src/_pytest/mark/structures.py", "side": "new", "line": 584, "code": "yield from self.parent.keywords"},
+  {"path": "src/_pytest/mark/structures.py", "side": "new", "line": 587, "code": "return len(self._markers) + ("},
+  {"path": "src/_pytest/mark/structures.py", "side": "new", "line": 588, "code": "len(self.parent.keywords) if self.parent is not None else 0"}
+ ],
+ "near": [
+  {"path": "src/_pytest/mark/structures.py", "side": "old", "line": 566, "code": "seen = set(self._markers)"},
+  {"path": "src/_pytest/mark/structures.py", "side": "old", "line": 568, "code": "seen.update(self.parent.keywords)"},
+  {"path": "src/_pytest/mark/structures.py", "side": "new", "line": 582, "code": "yield from self._markers"}
+ ],
+ "diagnosis": {
+  "question": "What breaks when a child node and its parent share a keyword?",
+  "options": [
+   "Iterating yields the shared key more than once and len() double-counts it",
+   "Looking up the shared key returns the parent value instead of the child value",
+   "Calling update() raises AttributeError because __slots__ blocks new attributes"
+  ],
+  "correct": 0
+ },
+ "happened": "Within a day of merging, a follow-up PR fixed the regression by skipping keys from self.parent.keywords that already exist in self._markers and computing __len__ by counting yielded keys.",
+ "why": "A child node can define a marker or keyword that already appears on its parent (for example, the same mark on a class and a test method). Removing the set in _seen() meant __iter__ yielded overlapping keys twice and __len__ added the two lengths together.",
+ "quote": "mark/structures: fix NodeKeywords.{__iter__,__len__} given duplicates",
+ "lesson": "Before removing a deduplication structure like a set during an optimization, check whether the combined sources can overlap.",
+ "links": [{"label": "pytest PR #9168", "url": "https://github.com/pytest-dev/pytest/pull/9168"}]
+}

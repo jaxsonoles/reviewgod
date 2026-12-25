@@ -1,0 +1,38 @@
+{
+ "id": "pip-build-env-cert",
+ "kind": "bug",
+ "repo": "pypa/pip",
+ "original": "34fc0e20bd91f7facd1ba735c892a487309003f3",
+ "fix": "519c21210b24fc2b884741262ea3274827b4a9c5",
+ "outcome": "hotfix",
+ "show": ["src/pip/_internal/build_env.py", "src/pip/_internal/index/package_finder.py", "src/pip/_vendor/requests/certs.py"],
+ "prompt": "When building a package from source, pip spawns a nested pip subprocess to install build dependencies. By default, pip trusts the OS certificate store (via truststore) unless --cert overrides it with a specific CA bundle file. finder.custom_cert is that path when configured, or None otherwise, while where() returns pip's bundled certifi CA file. This change replaces an old env-var hack with CLI flags.",
+ "hint": "Picture a user who never passes --cert. What is the nested pip told to do, and is that what the outer pip does?",
+ "category": "none-handling",
+ "difficulty": 2,
+ "answer": [
+  {"path": "src/pip/_internal/build_env.py", "side": "new", "line": 250, "code": "finder.custom_cert or where(),"},
+  {"path": "src/pip/_internal/build_env.py", "side": "new", "line": 249, "code": "\"--cert\","}
+ ],
+ "near": [
+  {"path": "src/pip/_internal/build_env.py", "side": "new", "line": 277, "code": "if finder.client_cert:"},
+  {"path": "src/pip/_internal/index/package_finder.py", "side": "new", "line": 675, "code": "return verify if isinstance(verify, str) else None"}
+ ],
+ "diagnosis": {
+  "question": "What breaks for users who rely on a corporate root CA in their OS trust store?",
+  "options": [
+   "The build subprocess crashes with TypeError when custom_cert is None",
+   "Client TLS certificates are passed as CA bundles, breaking mutual TLS",
+   "Passing --cert where() forces certifi and disables OS truststore in build subprocesses"
+  ],
+  "correct": 2
+ },
+ "happened": "After this shipped in pip 25.0, a user behind an SSL-terminating proxy with a root CA installed in the system trust store reported that 'pip install .' failed with SSL errors while installing build dependencies, even though 'pip install <pkg>' worked. Pip fixed it in PR #13195 by passing --cert only when finder.custom_cert is set.",
+ "why": "When no --cert option is set, finder.custom_cert is None. Writing finder.custom_cert or where() falls back to certifi's CA bundle path and unconditionally passes --cert to the nested pip process. Receiving --cert tells the nested pip to verify TLS against only that bundle file instead of using truststore and the OS certificate store.",
+ "quote": "After that patch, --cert would always be given to the nested pip call, either pointing to pip's CA bundle, or to whatever the user had set on the CLI. This means truststore is always disabled",
+ "lesson": "Distinguish between 'not set' (None) and 'explicitly set to a default'. Falling back with 'or default' can turn an optional override into a forced flag that disables automatic behavior.",
+ "links": [
+  {"label": "pip issue #13186", "url": "https://github.com/pypa/pip/issues/13186"},
+  {"label": "pip PR #13195", "url": "https://github.com/pypa/pip/pull/13195"}
+ ]
+}

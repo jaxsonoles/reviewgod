@@ -1,0 +1,37 @@
+{
+ "id": "mypy-builtin-typeshed-check",
+ "kind": "bug",
+ "repo": "python/mypy",
+ "original": "cbabbf7f1450eb1098d947386bcac92e90ff5909",
+ "fix": "9d03933ce514a5f7f310800df434e447daca07f5",
+ "outcome": "hotfix",
+ "show": ["mypy/build.py"],
+ "prompt": "In mypy, BuildManager checks that no user file shadows a core standard library module such as builtins or sys. This change moves that check into BuildManager.__init__ and lets core modules come from options.custom_typeshed_dir. In a file not shown, the same commit changes is_typeshed_file() so it only matches mypy's own bundled copy of typeshed.",
+ "hint": "find_module() returns a path the way it found it, so a module under the current directory can come back relative. Follow one through the new loop.",
+ "category": "error-handling",
+ "difficulty": 2,
+ "answer": [
+  {"path": "mypy/build.py", "side": "new", "line": 677, "code": "if os.path.commonpath((path, custom_typeshed_dir)) == custom_typeshed_dir:"}
+ ],
+ "near": [
+  {"path": "mypy/build.py", "side": "new", "line": 676, "code": "custom_typeshed_dir = os.path.abspath(options.custom_typeshed_dir)"},
+  {"path": "mypy/build.py", "side": "new", "line": 665, "code": "path = self.find_module_cache.find_module(module)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a user runs mypy with --custom-typeshed-dir . inside a typeshed checkout?",
+  "options": [
+   "commonpath() returns the root directory and falsely flags every builtin as shadowed",
+   "abspath() strips the trailing slash so the equality check always evaluates to False",
+   "os.path.commonpath() raises ValueError because one path is relative and the other is absolute"
+  ],
+  "correct": 2
+ },
+ "happened": "About an hour after it merged, a typeshed contributor reported (#13295) that running stubtest, or mypy itself, with --custom-typeshed-dir . crashed with ValueError: Can't mix absolute and relative paths. The next day a fix (#13296) made path absolute before calling commonpath().",
+ "why": "Line 676 makes custom_typeshed_dir absolute, but path can still be relative, such as stdlib/builtins.pyi when you run inside a typeshed checkout. That file is not mypy's bundled typeshed, so it gets past lines 670 and 672 and reaches line 677. os.path.commonpath() raises ValueError when given a mix of relative and absolute paths.",
+ "quote": "Fix `--custom-typeshed-dir` crash caused by #13155 (#13296)",
+ "lesson": "Normalize every path the same way before calling os.path.commonpath(), because mixing relative and absolute paths raises ValueError.",
+ "links": [
+  {"label": "mypy issue #13295", "url": "https://github.com/python/mypy/issues/13295"},
+  {"label": "mypy PR #13296", "url": "https://github.com/python/mypy/pull/13296"}
+ ]
+}

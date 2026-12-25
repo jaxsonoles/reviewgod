@@ -1,0 +1,201 @@
+import { DiffView } from '@/components/diff/diff-view';
+import type { LineNote } from '@/components/diff/line-note';
+import type { Moments } from '@/components/game/moments';
+import type { ReviewMode } from '@/components/game/progress';
+import { VERDICT } from '@/components/game/verdict-meta';
+import { useHaptics } from '@/components/hooks/use-haptics';
+import { useLayout } from '@/components/hooks/use-layout';
+import { TeammateReaction } from '@/components/team/teammate-reaction';
+import { Badge } from '@/components/ui/badge';
+import { Text } from '@/components/ui/text';
+import { CATEGORY_LABELS } from '@/lib/game/cases';
+import type { Review } from '@/lib/game/stats';
+import type { GameCase } from '@/lib/game/types';
+import * as React from 'react';
+import { ScrollView, View } from 'react-native';
+import { CommendationNotice } from './commendation-notice';
+import { caseLinks, caseTimeline } from './history';
+import { PagerAlert } from './pager-alert';
+import { PointsBreakdown } from './points-breakdown';
+import { RankUpDialog } from './rank-up-dialog';
+import { FixQuote, Lesson, LinkList, Prose, Section } from './sections';
+import { historyDays, TimeVsHistory } from './time-vs-history';
+import { Timeline } from './timeline';
+import { VerdictHero } from './verdict-hero';
+
+interface OutcomeViewProps {
+  item: GameCase;
+  review: Review;
+  mode: ReviewMode;
+  /** just decided: play the moment (haptics, pager). False when resuming. */
+  fresh: boolean;
+  /** rank-up and commendations this review earned; null when resuming */
+  moments: Moments | null;
+  /** false for repeat attempts, which earn nothing */
+  counted: boolean;
+  comment?: string;
+  actions: React.ReactNode;
+  bottomInset: number;
+}
+
+const YOURS_LABEL: Record<Review['verdict'], string> = {
+  caught: 'You blocked here',
+  close: 'You blocked here, close',
+  'wrong-line': 'You blocked here',
+  'got-through': '',
+  'clean-approve': '',
+  'false-alarm': 'You blocked here',
+};
+
+/** One label per run of adjacent fault lines, under the last one; the rest stay pinned but unlabelled. */
+function faultNotes(answer: GameCase['answer']): LineNote[] {
+  const sorted = [...answer].sort((a, b) => a.path.localeCompare(b.path) || a.side.localeCompare(b.side) || a.line - b.line);
+  return sorted.map((ref, i) => {
+    const next = sorted[i + 1];
+    const prev = sorted[i - 1];
+    const continues = !!next && next.path === ref.path && next.side === ref.side && next.line === ref.line + 1;
+    const inRun = continues || (!!prev && prev.path === ref.path && prev.side === ref.side && prev.line === ref.line - 1);
+    return { ref, tone: 'fault', label: continues ? '' : inRun ? 'The lines that broke' : 'The line that broke' };
+  });
+}
+
+/** "What actually happened": verdict first, then the real history, the fix and the lesson. */
+export function OutcomeView({ item, review, mode, fresh, moments, counted, comment, actions, bottomInset }: OutcomeViewProps) {
+  const { wide } = useLayout();
+  const haptic = useHaptics();
+  const meta = VERDICT[review.verdict];
+
+  React.useEffect(() => {
+    if (!fresh) return;
+    haptic(meta.tone === 'good' ? 'success' : meta.tone === 'warn' ? 'warning' : 'error');
+  }, [fresh, haptic, meta.tone]);
+
+  const notes = React.useMemo((): LineNote[] => {
+    const list = faultNotes(item.answer);
+    if (review.decision.type === 'request-changes') {
+      list.push({ ref: review.decision.at, tone: 'yours', label: YOURS_LABEL[review.verdict] });
+    }
+    return list;
+  }, [item, review]);
+
+  const out = item.outcome;
+  const uncountedLabel = mode === 'practice' ? 'Practice retry, no points' : 'Seen before, no points';
+  const days = historyDays(item, review);
+  const paged = fresh && review.verdict === 'got-through' && out.type !== 'held';
+  const overlay = (
+    <>
+      {paged ? <PagerAlert repo={item.repo} days={out.daysLive} /> : null}
+      {moments?.earned.length ? <CommendationNotice items={moments.earned} delay={paged ? 6000 : 1600} /> : null}
+      {moments?.rankUp ? <RankUpDialog rank={moments.rankUp} /> : null}
+    </>
+  );
+  const story = (
+    <View className="gap-8">
+      <View className="gap-5">
+        <VerdictHero
+          verdict={review.verdict}
+          points={review.points}
+          counted={counted}
+          uncountedLabel={uncountedLabel}
+          fresh={fresh}
+        />
+        {days !== null && review.seconds !== null ? (
+          <TimeVsHistory seconds={review.seconds} days={days} play={fresh} />
+        ) : null}
+        <View className="flex-row flex-wrap gap-2">
+          <Badge variant="outline">
+            <Text>{item.kind === 'bug' ? (out.type === 'revert' ? 'Reverted' : 'Hotfixed') : 'Still running'}</Text>
+          </Badge>
+          {item.category ? (
+            <Badge variant="muted">
+              <Text>{CATEGORY_LABELS[item.category]}</Text>
+            </Badge>
+          ) : null}
+        </View>
+        {comment ? (
+          <Text className="text-muted-foreground text-sm leading-5">
+            Your comment: <Text className="text-foreground text-sm">“{comment}”</Text>
+          </Text>
+        ) : null}
+        <TeammateReaction verdict={review.verdict} seed={`${review.caseId}:${review.at}`} delay={fresh ? 700 : 0} />
+      </View>
+
+      <Section title="Timeline">
+        <Timeline items={caseTimeline(item)} />
+      </Section>
+
+      {out.type !== 'held' ? (
+        <FixQuote quote={out.quote} source={`From the ${out.type === 'revert' ? 'revert' : 'fix'} commit message, ${out.fix.sha.slice(0, 7)}`} />
+      ) : null}
+
+      <Section title="What happened">
+        <Prose>{item.happened}</Prose>
+      </Section>
+      <Section title={item.kind === 'bug' ? 'Why it broke' : 'Why it was fine'}>
+        <Prose>{item.why}</Prose>
+      </Section>
+      <Lesson text={item.lesson} />
+    </View>
+  );
+
+  const diffs = (
+    <View className="gap-8">
+      <Section title={item.kind === 'bug' ? 'Where it was' : 'The change'}>
+        <View className={wide ? '' : '-mx-4'}>
+          <DiffView files={item.files} idPrefix="o" wrap={!wide} bothGutters={wide} notes={notes} bleed={!wide} />
+        </View>
+      </Section>
+      {out.type !== 'held' ? (
+        <Section title={out.type === 'revert' ? 'The revert' : 'The fix'}>
+          <Text className="text-muted-foreground -mt-1 font-mono text-xs leading-[18px]">{out.fix.subject}</Text>
+          <View className={wide ? '' : '-mx-4'}>
+          <DiffView files={out.files} idPrefix="f" wrap={!wide} bothGutters={wide} bleed={!wide} />
+        </View>
+        </Section>
+      ) : null}
+    </View>
+  );
+
+  const tail = (
+    <View className="gap-8">
+      <Section title="Points">
+        <PointsBreakdown item={item} review={review} counted={counted} uncountedLabel={uncountedLabel} />
+      </Section>
+      <Section title="Sources">
+        <LinkList links={caseLinks(item)} />
+      </Section>
+    </View>
+  );
+
+  if (wide) {
+    return (
+      <View className="flex-1 flex-row">
+        <View className="border-border w-[440px] border-r">
+          <ScrollView className="flex-1" contentContainerClassName="gap-8 px-8 pb-10 pt-8">
+            {story}
+            {tail}
+          </ScrollView>
+          <View className="border-border border-t px-8 py-4">{actions}</View>
+        </View>
+        <ScrollView className="flex-1" contentContainerClassName="px-8 pb-10 pt-8">
+          {diffs}
+        </ScrollView>
+        {overlay}
+      </View>
+    );
+  }
+
+  return (
+    <View className="flex-1">
+      <ScrollView className="flex-1" contentContainerClassName="gap-8 px-4 pb-10 pt-6">
+        {story}
+        {diffs}
+        {tail}
+      </ScrollView>
+      <View className="border-border bg-background border-t px-4 pt-3" style={{ paddingBottom: bottomInset + 12 }}>
+        {actions}
+      </View>
+      {overlay}
+    </View>
+  );
+}

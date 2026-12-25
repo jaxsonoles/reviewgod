@@ -1,0 +1,217 @@
+"""Mine real "this broke it" labels out of public Python repositories.
+
+A candidate is a pair of commits: the change that was merged, and the later
+commit whose message names it as the cause ("Regression in <sha>", "This
+reverts commit <sha>", "regression from #123"). Only permissively licensed
+repositories and small diffs are kept.
+
+    python tools/mine.py bugs            # content/candidates/bugs.json
+    python tools/mine.py clean           # content/candidates/clean.json
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import datetime as dt
+import json
+import random
+import re
+import sys
+from pathlib import Path
+
+import gh
+
+ROOT = Path(__file__).parent.parent
+OUT = ROOT / "content" / "candidates"
+
+# SPDX ids checked against each repository's LICENSE file.
+REPOS = {
+    "django/django": "BSD-3-Clause", "pandas-dev/pandas": "BSD-3-Clause",
+    "python/cpython": "PSF-2.0", "pytest-dev/pytest": "MIT", "pallets/werkzeug": "BSD-3-Clause",
+    "pallets/flask": "BSD-3-Clause", "pallets/click": "BSD-3-Clause", "pallets/jinja": "BSD-3-Clause",
+    "psf/requests": "Apache-2.0", "urllib3/urllib3": "MIT", "aio-libs/aiohttp": "Apache-2.0",
+    "encode/httpx": "BSD-3-Clause", "encode/starlette": "BSD-3-Clause", "encode/django-rest-framework": "BSD-3-Clause",
+    "pydantic/pydantic": "MIT", "fastapi/fastapi": "MIT", "celery/celery": "BSD-3-Clause",
+    "celery/kombu": "BSD-3-Clause", "scikit-learn/scikit-learn": "BSD-3-Clause", "numpy/numpy": "BSD-3-Clause",
+    "scipy/scipy": "BSD-3-Clause", "sympy/sympy": "BSD-3-Clause", "networkx/networkx": "BSD-3-Clause",
+    "pydata/xarray": "Apache-2.0", "dask/dask": "BSD-3-Clause", "dask/distributed": "BSD-3-Clause",
+    "pypa/pip": "MIT", "pypa/setuptools": "MIT", "pypa/virtualenv": "MIT", "python-poetry/poetry": "MIT",
+    "psf/black": "MIT", "python/mypy": "MIT", "scrapy/scrapy": "BSD-3-Clause", "sqlalchemy/sqlalchemy": "MIT",
+    "tornadoweb/tornado": "Apache-2.0", "twisted/twisted": "MIT", "Textualize/rich": "MIT",
+    "home-assistant/core": "Apache-2.0", "apache/airflow": "Apache-2.0", "saltstack/salt": "Apache-2.0",
+    "huggingface/transformers": "Apache-2.0", "wagtail/wagtail": "BSD-3-Clause", "sphinx-doc/sphinx": "BSD-2-Clause",
+    "ipython/ipython": "BSD-3-Clause", "tox-dev/tox": "MIT", "redis/redis-py": "MIT", "boto/boto3": "Apache-2.0",
+    "spotify/luigi": "Apache-2.0", "conda/conda": "BSD-3-Clause", "getpelican/pelican": "",
+    "HypothesisWorks/hypothesis": "", "coveragepy/coveragepy": "Apache-2.0", "marshmallow-code/marshmallow": "MIT",
+    "streamlit/streamlit": "Apache-2.0", "locustio/locust": "MIT", "mitmproxy/mitmproxy": "MIT",
+}
+REPOS = {k: v for k, v in REPOS.items() if v}  # blank = not permissive, skipped
+
+PHRASES = ['"Regression in"', '"This reverts commit"', '"regression from"', '"introduced in"',
+           '"introduced by"', '"broken by"', '"broken in"', '"caused by"', '"bug introduced"', '"regressed in"']
+
+SHA_REF = re.compile(
+    r"(?:regress(?:ion|ed)?|revert(?:s|ed|ing)?|introduced|broken|broke|caused|bug|since|after)"
+    r"[^.\n]{0,60}?\b([0-9a-f]{7,40})\b", re.I)
+PR_REF = re.compile(
+    r"(?:regress(?:ion|ed)?|reverts?|introduced|broken|broke|caused)[^.\n]{0,40}?(?:#|/pull/)(\d{2,6})\b", re.I)
+
+
+def is_source(path: str) -> bool:
+    return (path.endswith((".py", ".pyx")) and not re.search(r"(^|/)(tests?|testing|docs?|examples?|benchmarks?)/|(^|/)(test_|conftest)|_test\.py$", path))
+
+
+def source_files(c: dict) -> list[dict]:
+    return [f for f in c.get("files", []) if is_source(f["filename"])]
+
+
+def changed(files: list[dict]) -> int:
+    return sum(f["additions"] + f["deletions"] for f in files)
+
+
+def patch_lines(files: list[dict], sign: str) -> set[tuple[str, str]]:
+    out = set()
+    for f in files:
+        for line in (f.get("patch") or "").splitlines():
+            if line.startswith(sign) and len(line[1:].strip()) > 3:
+                out.add((f["filename"], line[1:].strip()))
+    return out
+
+
+def slim(c: dict, repo: str) -> dict:
+    return {"sha": c["sha"], "url": f"https://github.com/{repo}/commit/{c['sha']}",
+            "date": c["commit"]["committer"]["date"], "message": c["commit"]["message"][:3000],
+            "files": [{"path": f["filename"], "add": f["additions"], "del": f["deletions"],
+                       "patch": (f.get("patch") or "") if is_source(f["filename"]) else None,
+                       "status": f["status"]} for f in c["files"]]}
+
+
+def days(a: str, b: str) -> int:
+    p = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return (p(b) - p(a)).days
+
+
+def resolve(repo: str, ref: str, is_pr: bool) -> dict | None:
+    try:
+        if is_pr:
+            pr = gh.api(f"repos/{repo}/pulls/{ref}")
+            if not pr.get("merged_at"):
+                return None
+            ref = pr["merge_commit_sha"]
+        return gh.commit(repo, ref)
+    except gh.NotFound:
+        return None
+
+
+def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
+    try:
+        fix = gh.commit(repo, fix_sha)
+    except gh.NotFound:
+        return None
+    fix_src = source_files(fix)
+    if not fix_src or not 1 <= changed(fix_src) <= 60 or len(fix_src) > 3:
+        return None
+    orig = resolve(repo, ref, is_pr)
+    if not orig or orig["sha"] == fix["sha"] or len(orig.get("parents", [])) != 1:
+        return None
+    src = source_files(orig)
+    if not src or len(src) > 3 or not 2 <= changed(src) <= 70:
+        return None
+    if not {f["filename"] for f in src} & {f["filename"] for f in fix_src}:
+        return None
+    gap = days(orig["commit"]["committer"]["date"], fix["commit"]["committer"]["date"])
+    if gap < 0:
+        return None
+    # Lines the bad change added that the fix then removed, and the reverse:
+    # the objective evidence for which line was at fault.
+    culprits = patch_lines(src, "+") & patch_lines(fix_src, "-")
+    restored = patch_lines(src, "-") & patch_lines(fix_src, "+")
+    is_revert = bool(re.search(r"\brevert", fix["commit"]["message"], re.I))
+    return {"repo": repo, "license": REPOS[repo], "days": gap, "isRevert": is_revert,
+            "overlap": sorted(x[1] for x in culprits), "restored": sorted(x[1] for x in restored),
+            "size": changed(src), "fixSize": changed(fix_src),
+            "original": slim(orig, repo), "fix": slim(fix, repo)}
+
+
+def mine_repo(repo: str) -> list[dict]:
+    jobs = {}
+    for phrase in PHRASES:
+        for page in (1, 2, 3):
+            try:
+                res = gh.search_commits(f"repo:{repo} {phrase}", page)
+            except (gh.NotFound, RuntimeError):
+                break
+            for item in res["items"]:
+                msg = item["commit"]["message"]
+                for m in SHA_REF.finditer(msg):
+                    if re.search(r"[a-f]", m[1]) and re.search(r"\d", m[1]):
+                        jobs[(item["sha"], m[1], False)] = 1
+                for m in PR_REF.finditer(msg):
+                    jobs[(item["sha"], m[1], True)] = 1
+            if len(res["items"]) < 100:
+                break
+    keys = list(jobs)
+    random.Random(7).shuffle(keys)
+    found = {}
+    with cf.ThreadPoolExecutor(8) as pool:
+        for c in pool.map(lambda k: pair(repo, *k), keys[:160]):
+            if c:
+                found[(c["original"]["sha"], c["fix"]["sha"])] = c
+    print(f"{repo}: {len(keys)} labelled refs, {len(found)} small pairs", flush=True)
+    return list(found.values())
+
+
+def score(c: dict) -> float:
+    s = 3.0 if c["overlap"] else 0
+    s += 1.5 if c["restored"] else 0
+    s += 2 if len(c["fix"]["message"]) > 250 else 0
+    s += 1 if c["size"] <= 30 else 0
+    s -= 1.5 if c["isRevert"] and len(c["fix"]["message"]) < 200 else 0
+    return s
+
+
+def bugs() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    allc: list[dict] = []
+    for repo in REPOS:
+        allc += mine_repo(repo)
+        allc.sort(key=score, reverse=True)
+        (OUT / "bugs.json").write_text(json.dumps(allc, indent=1), encoding="utf-8")
+    print("total", len(allc))
+
+
+def clean() -> None:
+    """Small logic changes, at least two years old, whose added lines all survive today."""
+    out = []
+    names = [r for r in REPOS if r not in ("apache/airflow", "huggingface/transformers")]
+    for repo in names:
+        head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        kept = 0
+        for year in ("2023-06-01", "2022-03-01", "2021-03-01"):
+            listing = gh.api(f"repos/{repo}/commits", until=f"{year}T00:00:00Z", per_page=60)
+            with cf.ThreadPoolExecutor(8) as pool:
+                commits = list(pool.map(lambda x: gh.commit(repo, x["sha"]), listing))
+            for c in commits:
+                src = source_files(c)
+                if len(c.get("parents", [])) != 1 or not 1 <= len(src) <= 2 or not 6 <= changed(src) <= 45:
+                    continue
+                adds = patch_lines(src, "+")
+                logic = [a for a in adds if re.search(r"\b(if|for|while|return|except|with|and|or|not|lambda)\b|==|\[", a[1])]
+                if len(logic) < 3:
+                    continue
+                try:
+                    alive = all(text in gh.raw(repo, head, path) for path, text in adds)
+                except (gh.NotFound, UnicodeDecodeError):
+                    continue
+                if alive:
+                    out.append({"repo": repo, "license": REPOS[repo], "head": head,
+                                "checked": dt.date.today().isoformat(), "size": changed(src),
+                                "original": slim(c, repo)})
+                    kept += 1
+            if kept >= 8:
+                break
+        print(f"{repo}: {kept} clean", flush=True)
+        (OUT / "clean.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    {"bugs": bugs, "clean": clean}[sys.argv[1]]()

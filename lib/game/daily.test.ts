@@ -1,0 +1,259 @@
+/// <reference types="bun" />
+import { describe, expect, it } from 'bun:test';
+import { addDays, dailyCases, dayIndex, dayKey, resolveShift, shiftNumber } from './daily';
+import type { Difficulty, GameCase } from './types';
+
+function makePool(bugs: number, cleans: number, difficulties?: Difficulty[]): GameCase[] {
+  const out: GameCase[] = [];
+  const diffFor = (i: number): Difficulty =>
+    difficulties ? difficulties[i % difficulties.length] : (((i % 3) + 1) as Difficulty);
+
+  for (let i = 0; i < bugs; i++) {
+    out.push({
+      id: `bug-${String(i).padStart(3, '0')}`,
+      kind: 'bug',
+      repo: 'org/repo',
+      license: 'MIT',
+      title: `Bug ${i}`,
+      pr: null,
+      original: { sha: 'a', url: 'https://example.com', date: '2024-01-01', subject: 's' },
+      files: [],
+      hiddenFiles: 0,
+      prompt: 'p',
+      hint: 'h',
+      category: 'edge-case',
+      difficulty: diffFor(i),
+      answer: [{ path: 'a.py', side: 'new', line: 1 }],
+      near: [],
+      diagnosis: { question: 'q', options: ['a', 'b', 'c'], correct: 0 },
+      outcome: { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 },
+      happened: 'h',
+      why: 'w',
+      lesson: 'l',
+      links: [],
+    });
+  }
+
+  for (let i = 0; i < cleans; i++) {
+    out.push({
+      id: `clean-${String(i).padStart(3, '0')}`,
+      kind: 'clean',
+      repo: 'org/repo',
+      license: 'MIT',
+      title: `Clean ${i}`,
+      pr: null,
+      original: { sha: 'a', url: 'https://example.com', date: '2024-01-01', subject: 's' },
+      files: [],
+      hiddenFiles: 0,
+      prompt: 'p',
+      hint: 'h',
+      category: null,
+      difficulty: diffFor(bugs + i),
+      answer: [],
+      near: [],
+      diagnosis: null,
+      outcome: { type: 'held', checked: '2026-01-01', headSha: 'b', yearsLive: 1 },
+      happened: 'h',
+      why: 'w',
+      lesson: 'l',
+      links: [],
+    });
+  }
+
+  return out;
+}
+
+describe('dayKey, shiftNumber, and DST-safe calendar math', () => {
+  it('formats local calendar dates with zero padding', () => {
+    expect(dayKey(new Date(2026, 0, 5, 14, 30))).toBe('2026-01-05');
+    expect(dayKey(new Date(2026, 11, 16, 0, 1))).toBe('2026-12-16');
+  });
+
+  it('numbers launch day 2026-12-16 as shift 1', () => {
+    expect(shiftNumber('2026-12-16')).toBe(1);
+    expect(shiftNumber('2026-12-17')).toBe(2);
+    expect(shiftNumber('2026-12-15')).toBe(0);
+  });
+
+  it('steps days cleanly across DST transitions, year boundaries, and leap days', () => {
+    // US spring-forward and fall-back transitions
+    expect(addDays('2026-03-08', 1)).toBe('2026-03-09');
+    expect(dayIndex('2026-03-09') - dayIndex('2026-03-08')).toBe(1);
+    expect(addDays('2026-11-01', 1)).toBe('2026-11-02');
+    expect(dayIndex('2026-11-02') - dayIndex('2026-11-01')).toBe(1);
+    // Year and leap-year boundaries
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addDays('2028-02-29', 1)).toBe('2028-03-01');
+  });
+});
+
+describe('dailyCases', () => {
+  it('handles small pools (0, 1, 3, 5) without throwing', () => {
+    expect(dailyCases('2026-12-16', [])).toEqual([]);
+    expect(dailyCases('2026-12-16', makePool(1, 0))).toHaveLength(1);
+    expect(dailyCases('2026-12-16', makePool(2, 1))).toHaveLength(3);
+    expect(dailyCases('2026-12-16', makePool(3, 2))).toHaveLength(5);
+  });
+
+  it('is deterministic and independent of input array order', () => {
+    const pool = makePool(40, 20);
+    const reversed = pool.slice().reverse();
+
+    const a = dailyCases('2026-12-25', pool).map((c) => c.id);
+    const b = dailyCases('2026-12-25', reversed).map((c) => c.id);
+    expect(a).toEqual(b);
+    expect(a).toHaveLength(5);
+  });
+
+  it('does not repeat any case until the pool is exhausted (divisible pool)', () => {
+    const pool = makePool(42, 18); // 60 cases = 12 full days
+    const seen = new Set<string>();
+
+    for (let d = 0; d < 12; d++) {
+      const pack = dailyCases(addDays('2026-12-16', d), pool);
+      expect(pack).toHaveLength(5);
+      for (const c of pack) {
+        expect(seen.has(c.id)).toBe(false);
+        seen.add(c.id);
+      }
+    }
+    expect(seen.size).toBe(60);
+  });
+
+  it('handles non-multiple-of-5 pools with distinct packs and full pool exhaustion', () => {
+    for (const [bugs, cleans] of [
+      [5, 2], // 7
+      [8, 4], // 12
+      [10, 3], // 13
+      [1, 5], // 6 (clean-heavy)
+      [6, 0], // 6 (bugs-only)
+    ] as const) {
+      const pool = makePool(bugs, cleans);
+      const total = bugs + cleans;
+      const fullDaysBeforeWrap = Math.floor(total / 5);
+      const seen = new Set<string>();
+
+      // Check 40 consecutive days never duplicate within a single day
+      for (let d = 0; d < 40; d++) {
+        const pack = dailyCases(addDays('2026-12-16', d), pool);
+        expect(pack).toHaveLength(5);
+        expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+
+        if (d < fullDaysBeforeWrap) {
+          for (const c of pack) {
+            expect(seen.has(c.id)).toBe(false);
+            seen.add(c.id);
+          }
+        } else if (d === fullDaysBeforeWrap) {
+          for (const c of pack) seen.add(c.id);
+        }
+      }
+
+      // After ceil(total / 5) days, every single case in the pool has been seen
+      expect(seen.size).toBe(total);
+    }
+  });
+
+  it('does not bring a case back a day or two after the pool wraps around', () => {
+    for (const [bugs, cleans] of [
+      [51, 17], // the real pool once the clean cases ship
+      [42, 18], // divisible by five: one cycle per super-cycle
+      [51, 0], // the real pool today
+    ] as const) {
+      const pool = makePool(bugs, cleans);
+      const last = new Map<string, number>();
+      let minGap = Infinity;
+      for (let d = 0; d < 400; d++) {
+        for (const c of dailyCases(addDays('2026-12-16', d), pool)) {
+          const prev = last.get(c.id);
+          if (prev !== undefined) minGap = Math.min(minGap, d - prev);
+          last.set(c.id, d);
+        }
+      }
+      expect([bugs, cleans, minGap >= 3]).toEqual([bugs, cleans, true]);
+    }
+  });
+
+  it('follows the spec clean-count mix (mostly 1 or 2, occasionally 0 or 3)', () => {
+    const pool = makePool(42, 18); // 30% clean
+    const counts = new Map<number, number>();
+
+    for (let d = 0; d < 60; d++) {
+      const pack = dailyCases(addDays('2026-12-16', d), pool);
+      const cleanCount = pack.filter((c) => c.kind === 'clean').length;
+      expect(cleanCount).toBeGreaterThanOrEqual(0);
+      expect(cleanCount).toBeLessThanOrEqual(3);
+      counts.set(cleanCount, (counts.get(cleanCount) ?? 0) + 1);
+    }
+
+    const oneOrTwo = (counts.get(1) ?? 0) + (counts.get(2) ?? 0);
+    expect(oneOrTwo).toBeGreaterThanOrEqual(40);
+  });
+
+  it('sorts easier first without revealing which cases are clean', () => {
+    const mixed = makePool(40, 20);
+    for (let d = 0; d < 20; d++) {
+      const pack = dailyCases(addDays('2026-12-16', d), mixed);
+      for (let i = 1; i < pack.length; i++) {
+        expect(pack[i - 1].difficulty).toBeLessThanOrEqual(pack[i].difficulty);
+      }
+    }
+
+    // With uniform difficulty, clean cases should appear across all 5 slots over time
+    const uniform = makePool(35, 25, [1]);
+    const cleanSlots = new Set<number>();
+    for (let d = 0; d < 30; d++) {
+      const pack = dailyCases(addDays('2026-12-16', d), uniform);
+      pack.forEach((c, idx) => {
+        if (c.kind === 'clean') cleanSlots.add(idx);
+      });
+    }
+    expect(cleanSlots.size).toBe(5);
+  });
+
+  it('works for dates before launch day', () => {
+    const pool = makePool(10, 5);
+    const pack = dailyCases('2026-12-10', pool);
+    expect(pack).toHaveLength(5);
+    expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+  });
+});
+
+describe('resolveShift', () => {
+  it('uses the saved pack when the day matches and every id still exists, even after cases are added', () => {
+    const originalPool = makePool(10, 5);
+    const originalPack = dailyCases('2026-12-16', originalPool);
+    const saved = { day: '2026-12-16', ids: originalPack.map((c) => c.id) };
+
+    // App update adds more cases, which would otherwise change dailyCases output
+    const expandedPool = makePool(20, 10);
+    const resolved = resolveShift('2026-12-16', saved, expandedPool);
+    expect(resolved.map((c) => c.id)).toEqual(saved.ids);
+  });
+
+  it('falls back to dailyCases when saved is null, for a different day, or has missing/duplicate ids', () => {
+    const pool = makePool(10, 5);
+    const expected = dailyCases('2026-12-16', pool).map((c) => c.id);
+
+    expect(resolveShift('2026-12-16', null, pool).map((c) => c.id)).toEqual(expected);
+    expect(
+      resolveShift('2026-12-16', { day: '2026-12-15', ids: ['bug-000', 'bug-001'] }, pool).map(
+        (c) => c.id,
+      ),
+    ).toEqual(expected);
+    expect(
+      resolveShift('2026-12-16', { day: '2026-12-16', ids: ['bug-000', 'deleted-id'] }, pool).map(
+        (c) => c.id,
+      ),
+    ).toEqual(expected);
+    expect(
+      resolveShift('2026-12-16', { day: '2026-12-16', ids: ['bug-000', 'bug-000'] }, pool).map(
+        (c) => c.id,
+      ),
+    ).toEqual(expected);
+    expect(
+      resolveShift('2026-12-16', { day: '2026-12-16', ids: [] }, pool).map((c) => c.id),
+    ).toEqual(expected);
+  });
+});

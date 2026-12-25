@@ -1,0 +1,37 @@
+{
+ "id": "cpython-mimetypes-urlparse",
+ "kind": "bug",
+ "repo": "python/cpython",
+ "original": "87bd2071c756188b6cd577889fb1682831142ceb",
+ "fix": "19a3d873005e5730eeabdc394c961e93f2ec02f0",
+ "outcome": "revert",
+ "show": ["Lib/mimetypes.py"],
+ "prompt": "mimetypes.guess_type() takes a URL or a plain file name and guesses the type from the extension: \"notes.tar.gz\" gives ('application/x-tar', 'gzip'). The old code used _splittype, which only splits off a \"scheme:\" prefix, so \"//example.com\" was read as a file name. This change parses the input with urllib.parse.urlparse and keeps its scheme and path.",
+ "hint": "guess_type() still gets plain file names, and file names can contain almost any character. Which characters mean something to a URL parser?",
+ "category": "encoding-parsing",
+ "difficulty": 2,
+ "answer": [
+  {"path": "Lib/mimetypes.py", "side": "new", "line": 118, "code": "scheme, url = p.scheme, p.path"},
+  {"path": "Lib/mimetypes.py", "side": "new", "line": 117, "code": "p = urllib.parse.urlparse(url)"}
+ ],
+ "near": [
+  {"path": "Lib/mimetypes.py", "side": "old", "line": 117, "code": "scheme, url = urllib.parse._splittype(url)"}
+ ],
+ "diagnosis": {
+  "question": "What does guess_type(\";1.tar.gz\") return after this change?",
+  "options": [
+   "('text/plain', None), because \";\" starts a data URL parameter",
+   "A ValueError, because urlparse rejects input that starts with \";\"",
+   "(None, None), because the name ends up outside p.path"
+  ],
+  "correct": 2
+ },
+ "happened": "The change was cherry-picked into 3.7.5rc1. A project's test suite then failed on Debian: guess_type(\";1.tar.gz\") returned (None, None) where it used to return ('application/x-tar', 'gzip'). A bisect pointed at this commit. It was marked a release blocker for 3.7.5 and 3.8.0, and with both final releases days away it was reverted.",
+ "why": "urlparse splits a string as scheme://netloc/path;params?query#fragment, and guess_type keeps only the path. A plain file name has no scheme, so all of it should count as path, but a \";\", \"?\" or \"#\" inside it ends the path early. For \";1.tar.gz\" the path is empty and \"1.tar.gz\" lands in params, so there is no extension to look up. _splittype only removed a \"scheme:\" prefix and left the rest alone.",
+ "quote": "Revert \"bpo-22347: Update mimetypes.guess_type to allow oper parsing of URLs (GH-15522)\"",
+ "lesson": "Swapping in a stricter parser changes which characters are special. Rerun the old inputs, like odd file names, not only the new ones you meant to support.",
+ "links": [
+  {"label": "CPython issue 82630 (bpo-38449)", "url": "https://github.com/python/cpython/issues/82630"},
+  {"label": "CPython issue 66543 (bpo-22347)", "url": "https://github.com/python/cpython/issues/66543"}
+ ]
+}

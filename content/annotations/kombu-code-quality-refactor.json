@@ -1,0 +1,38 @@
+{
+ "id": "kombu-code-quality-refactor",
+ "kind": "bug",
+ "repo": "celery/kombu",
+ "original": "3b6cd13d3b6da22f86a23b93b66c49133776cc75",
+ "fix": "a920bb036515645460799f0019e294963a28e1ee",
+ "outcome": "revert",
+ "show": ["kombu/transport/qpid.py", "kombu/utils/compat.py"],
+ "prompt": "Kombu is a Python messaging library. This cleanup applies two static-analysis suggestions: simplifying an if/else that returns a boolean in the Qpid transport, and changing a call inside kombu.utils.compat.nested(). nested() enters several context managers at once, then calls their __exit__ methods in reverse order when the with block ends. ConsumerMixin uses it to run its consumers.",
+ "hint": "For each half of the change, ask whether the new code calls the same thing the old code did.",
+ "category": "error-handling",
+ "difficulty": 1,
+ "answer": [
+  {"path": "kombu/utils/compat.py", "side": "new", "line": 133, "code": "if sys.exit(*exc):"}
+ ],
+ "near": [
+  {"path": "kombu/utils/compat.py", "side": "new", "line": 131, "code": "exit = exits.pop()"},
+  {"path": "kombu/utils/compat.py", "side": "old", "line": 133, "code": "if exit(*exc):"},
+  {"path": "kombu/utils/compat.py", "side": "new", "line": 136, "code": "exc = sys.exc_info()"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a with nested(...) block exits?",
+  "options": [
+   "Python exits the process with status code 0 and skips the remaining context managers",
+   "Each context manager runs __exit__ twice, once from exits and once from sys",
+   "No __exit__ runs and sys.exit(*exc) raises a TypeError that gets reraised on teardown"
+  ],
+  "correct": 2
+ },
+ "happened": "A static-analysis tool suggested replacing bare exit() calls with sys.exit(). Three weeks after the change merged, a maintainer reverted it, saying it 'contains issues and it breaks unittests'. The comment does not say which line broke the tests, but the sys.exit() call can never work.",
+ "why": "Inside nested(), exit is a local variable holding one context manager's __exit__ method, popped from exits. The tool mistook it for the builtin exit(). sys.exit() takes at most one argument, so sys.exit(*exc) with three always raises TypeError. The bare except stores that error and nested() raises it at the end. No context manager's __exit__ ever runs.",
+ "quote": "Revert \"chore: Refactor code quality issues (#1320)\" (#1342)",
+ "lesson": "Before accepting an automated rewrite, check what the name means in that scope. A local variable can share a name with a builtin.",
+ "links": [
+  {"label": "Kombu PR #1320", "url": "https://github.com/celery/kombu/pull/1320"},
+  {"label": "Kombu PR #1342", "url": "https://github.com/celery/kombu/pull/1342"}
+ ]
+}

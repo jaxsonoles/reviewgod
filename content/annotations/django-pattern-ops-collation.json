@@ -1,0 +1,36 @@
+{
+ "id": "django-pattern-ops-collation",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "f3f9d03edf17ccfa17263c7efa0b1350d1ac9278",
+ "fix": "34b411762b50883d768d7b67e0a158ec39da8b09",
+ "outcome": "hotfix",
+ "show": ["django/db/backends/postgresql/schema.py"],
+ "prompt": "On PostgreSQL, Django adds a second \"_like\" index (varchar_pattern_ops or text_pattern_ops) to indexed text columns so LIKE and startswith can use an index. A collation sets how text is compared and can be deterministic or non-deterministic (such as case-insensitive). Unique fields with a case-insensitive collation crashed, so this change skips the _like index when db_collation is set.",
+ "hint": "Read the new comment alongside the if statement below it. Does the condition match the scope the comment describes?",
+ "category": "wrong-condition",
+ "difficulty": 2,
+ "answer": [{"path": "django/db/backends/postgresql/schema.py", "side": "new", "line": 101, "code": "if getattr(field, \"db_collation\", None):"}],
+ "near": [
+  {"path": "django/db/backends/postgresql/schema.py", "side": "new", "line": 102, "code": "return None"},
+  {"path": "django/db/backends/postgresql/schema.py", "side": "new", "line": 99, "code": "# Non-deterministic collations on Postgresql don't support indexes"},
+  {"path": "django/db/backends/postgresql/schema.py", "side": "new", "line": 100, "code": "# for operator classes varchar_pattern_ops/text_pattern_ops."}
+ ],
+ "diagnosis": {
+  "question": "Which fields does this change hurt?",
+  "options": [
+   "Fields with a deterministic collation silently lose their _like index",
+   "Array fields with a collation still crash when the migration runs",
+   "Fields without a collation now get two copies of the _like index"
+  ],
+  "correct": 0
+ },
+ "happened": "The change shipped in Django 4.2. A later ticket reported that setting a deterministic collation also stopped Django from creating the varchar_pattern_ops and text_pattern_ops indexes. The fix asks Postgres whether the collation is deterministic, by reading pg_collation, and skips the index only when it is not.",
+ "why": "The comment names the real limit: only non-deterministic collations, such as case-insensitive ones, can't have pattern_ops indexes. The check tests whether any collation is set at all. A field with an ordinary deterministic locale collation passes the check too, so Django quietly skips its _like index. Nothing fails; LIKE and startswith queries on that column silently lose the index the old code built for them.",
+ "quote": "Restored varchar_pattern_ops/text_pattern_ops index creation when deterministic collaction is set.",
+ "lesson": "When a comment narrows the problem to one subtype, check that the condition under it tests for that subtype rather than the whole category.",
+ "links": [
+  {"label": "Django ticket #34932", "url": "https://code.djangoproject.com/ticket/34932"},
+  {"label": "Django ticket #33901", "url": "https://code.djangoproject.com/ticket/33901"}
+ ]
+}

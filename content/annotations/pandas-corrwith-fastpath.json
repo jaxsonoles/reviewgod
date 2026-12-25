@@ -1,0 +1,41 @@
+{
+ "id": "pandas-corrwith-fastpath",
+ "kind": "bug",
+ "repo": "pandas-dev/pandas",
+ "original": "5efb570ec3de616dfeb036d0ee622275955b7888",
+ "fix": "523bf3414de1ad888669df8a53d423be719388f5",
+ "outcome": "revert",
+ "show": ["pandas/core/frame.py"],
+ "prompt": "DataFrame.corrwith computes pairwise correlation between each column of a DataFrame and a Series. Spearman correlation is the Pearson correlation of ranked values. Calling Series.corr() column by column via apply() is slow, so this change adds a NumPy fast path for Pearson and Spearman when axis=0.",
+ "hint": "Would the fast path give the same answer as other.corr(x) for every column and every kind of data that the slow path handled?",
+ "category": "edge-case",
+ "difficulty": 2,
+ "answer": [
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9863, "code": "r[nonnull_mask].argsort().argsort(),"},
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9864, "code": "k[nonnull_mask].argsort().argsort(),"},
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9850, "code": "numeric_cols = self.select_dtypes(include=np.number).columns"}
+ ],
+ "near": [
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9862, "code": "corrs[numeric_cols[i]] = np.corrcoef("},
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9851, "code": "ndf = self[numeric_cols].values.transpose()"},
+  {"path": "pandas/core/frame.py", "side": "new", "line": 9852, "code": "k = other.values"}
+ ],
+ "diagnosis": {
+  "question": "What goes wrong in this new fast path?",
+  "options": [
+   "Spearman gives wrong correlations on tied values, and boolean columns are dropped",
+   "np.corrcoef returns a 1-D array so indexing [0, 1] raises an IndexError",
+   "Masking with ~np.isnan drops every row whenever any column contains a zero"
+  ],
+  "correct": 0
+ },
+ "happened": "The speedup shipped in pandas 1.5.0. After 227 days, users filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1.",
+ "why": "Double argsort() gives tied values distinct ranks (for example, [10, 10, 20] becomes [0, 1, 2] instead of [0.5, 0.5, 2]), which corrupts Spearman correlation. On top of that, select_dtypes(include=np.number) skips bool columns even though _get_numeric_data() above includes them.",
+ "quote": "Revert \"PERF: faster corrwith method for pearson and spearman correlation when other is a Series and axis = 0 (column-wise) (#46174)\"",
+ "lesson": "When replacing a library call with a manual NumPy shortcut, test ties, edge dtypes, and missing values against the old implementation.",
+ "links": [
+  {"label": "pandas issue #48826", "url": "https://github.com/pandas-dev/pandas/issues/48826"},
+  {"label": "pandas issue #49141", "url": "https://github.com/pandas-dev/pandas/issues/49141"},
+  {"label": "pandas PR #49140", "url": "https://github.com/pandas-dev/pandas/pull/49140"}
+ ]
+}

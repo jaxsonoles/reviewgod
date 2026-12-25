@@ -1,0 +1,44 @@
+# Writing a case
+
+Each case is one JSON file in `content/annotations/<id>.json`. You write the explanation and point at lines. `tools/build_cases.py` fetches the code, dates and messages from the real commits and rejects anything that does not match. Read `content/annotations/django-shallow-where-clone.json` first: it is the reference.
+
+Players are high school and college students who know basic Python. They have not seen the codebase.
+
+## Picking
+Candidates are in `content/candidates/bugs.json` and `clean.json` (big files: filter them with Python, do not read them whole). Each bug has `original`, `fix`, `overlap` (lines the change added and the fix removed) and messages.
+
+Keep a bug only if all of these hold:
+- The fault is a real behaviour bug: wrong result, crash, regression, leak, slowdown, security hole. Not CI, docs, typing, style, dependency pins, packaging, or a policy change of heart.
+- The fix message or linked issue says what went wrong. If the reason for a revert is not stated anywhere you can read, drop it. Never guess a reason.
+- **Someone can work it out from the shown diff plus your prompt.** This is the most common reason to drop a case. If the bug depends on code far away that a sentence cannot explain, drop it.
+- One to four lines are clearly at fault.
+- The diff shown is under about 70 changed lines, ideally under 30.
+
+Keep a clean case only if the change is real logic that a nervous reviewer might wrongly flag, and you have looked for a real bug in it and found none. Check the repo history for later fixes to those lines (`gh api "repos/R/commits?path=P&since=..."`). Docs, typing or trivial renames make boring clean cases.
+
+Aim for variety in repository, category and difficulty.
+
+## Fields
+- `id`: `<project>-<short-slug>`, same as the file name. The slug must not describe the bug any more than the PR title does.
+- `show`: source files to display. Show all changed source files unless one is irrelevant.
+- `prompt` (max 420 chars): what this code does and what the change is meant to do. Explain the domain terms a student needs. Neutral: never hint that something is wrong. A clean case's prompt must sound exactly like a bug case's.
+- `hint` (max 180): what a helpful teammate would ask. Narrows it without naming the line. Clean cases need a hint of the same style that does not say "this is fine".
+- `answer` (1 to 4 lines): tapping any is a full hit. `code` must be the exact line. `side: "new"` uses the new line number (added and unchanged lines), `side: "old"` the old number (removed lines only). Prefer the line the fix changed. If a removed guard is the bug, the removed line is the answer.
+- `near` (0 to 8): lines a player with the right idea could reasonably tap.
+- `difficulty`: 1 spottable by a careful beginner, 2 needs thought, 3 subtle.
+- `category`: one of none-handling, edge-case, wrong-condition, type-mismatch, state-mutation, error-handling, api-contract, concurrency, performance, encoding-parsing.
+- `diagnosis`: a question and three options of similar length (max 150 chars each) with the correct index. Wrong options must be plausible to someone who half understands. Vary which index is correct.
+- `happened` (max 520): what actually occurred, from the commit messages and issue. Facts only. Do not invent user impact, outages, numbers or dates.
+- `why` (max 620): the mechanism, plainly.
+- `quote`: verbatim substring of the fix commit message, at least 15 characters, the most informative bit.
+- `lesson` (max 220): one transferable habit.
+- `links`: the issue or ticket if you opened it and it exists.
+- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it is still there today; `why` says why the scary-looking part is right.
+
+## Style
+Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".
+
+## Commands (run inside `tools/`)
+    python build_cases.py --check ../content/annotations/ID.json
+    python build_cases.py --show  ../content/annotations/ID.json   # line numbers
+Do not run the builder without arguments, and do not edit files you were not asked to write. The disk has under 1 GB free: never clone a repository. Use `gh api` and the cached helpers in `tools/gh.py`.

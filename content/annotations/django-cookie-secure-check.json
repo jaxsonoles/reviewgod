@@ -1,0 +1,22 @@
+{
+ "id": "django-cookie-secure-check",
+ "kind": "clean",
+ "repo": "django/django",
+ "original": "1299bc33e131a3c44b544b58c706bc998c4228ed",
+ "show": [
+  "django/core/checks/security/csrf.py",
+  "django/core/checks/security/sessions.py"
+ ],
+ "prompt": "manage.py check --deploy runs security checks on your settings and warns about risky values. These checks warn unless CSRF_COOKIE_SECURE, SESSION_COOKIE_SECURE and SESSION_COOKIE_HTTPONLY are on, which keeps cookies off plain HTTP and away from JavaScript. Before, any truthy value passed. This change makes the three checks pass only when the setting is exactly True.",
+ "hint": "Environment variables are always strings. Which values pass the old check, and which pass the new one?",
+ "difficulty": 2,
+ "happened": "Ticket #33526 asked Django to accept truthy values in these checks. It was closed as wontfix: a maintainer replied that truthy values are risky, since an environment variable set to 0 arrives as the string '0' and bool('0') is True. Instead this change (PR #15443, merged 21 February 2022) made the three checks strict. It is still on the main branch today.",
+ "why": "Comparing with 'is True' looks like a style slip, but it is the point. Settings read from the environment are strings, and bool('0') and bool('False') are both True, so the old truthiness test passed values whose author may have meant off. Now only the boolean True passes, as some other deploy checks already required, and anything else gets a warning asking for an explicit True. The early return keeps the W010, W011 and W012 logic the same for every other value.",
+ "lesson": "PEP 8 warns against comparing to True, but 'is True' is right when you must refuse look-alikes. Ask whether the value can be a string before blocking it as style.",
+ "links": [
+  {
+   "label": "Django ticket #33526",
+   "url": "https://code.djangoproject.com/ticket/33526"
+  }
+ ]
+}

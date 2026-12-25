@@ -1,0 +1,37 @@
+/** Local Date for a 'YYYY-MM-DD' key. */
+export function dateOfKey(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function formatDay(key: string, opts: { weekday?: boolean; year?: boolean } = {}): string {
+  return dateOfKey(key).toLocaleDateString('en-US', {
+    weekday: opts.weekday ? 'short' : undefined,
+    month: 'short',
+    day: 'numeric',
+    year: opts.year ? 'numeric' : undefined,
+  });
+}
+
+/** Format an ISO timestamp from case data as a calendar date. */
+export function formatIsoDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Review time as people say it: "48s", "1m 42s", "12m". */
+export function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  return rest ? `${m}m ${rest}s` : `${m}m`;
+}

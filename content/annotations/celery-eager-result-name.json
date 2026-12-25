@@ -1,0 +1,67 @@
+{
+ "id": "celery-eager-result-name",
+ "kind": "bug",
+ "repo": "celery/celery",
+ "original": "1c363876147325a196c474e757e355c451a0cdff",
+ "fix": "c08e811b383f72157b98e21e178c5c42762d671d",
+ "outcome": "revert",
+ "show": [
+  "celery/app/task.py",
+  "celery/result.py"
+ ],
+ "prompt": "Task.apply() runs a Celery task right away in the current process (eager mode) instead of on a worker, and wraps the outcome in an EagerResult. EagerResult is a public class, so code outside Celery can also create one directly. Eager results did not fill in the task's name field; this change stores the name on the request and on the EagerResult.",
+ "hint": "Celery's own call site in task.py was updated. What happens to external code written against the existing EagerResult constructor?",
+ "category": "api-contract",
+ "difficulty": 2,
+ "answer": [
+  {
+   "path": "celery/result.py",
+   "side": "new",
+   "line": 986,
+   "code": "def __init__(self, id, name, ret_value, state, traceback=None):"
+  }
+ ],
+ "near": [
+  {
+   "path": "celery/app/task.py",
+   "side": "new",
+   "line": 828,
+   "code": "return EagerResult(task_id, self.name, retval, state, traceback=tb)"
+  },
+  {
+   "path": "celery/result.py",
+   "side": "old",
+   "line": 986,
+   "code": "def __init__(self, id, ret_value, state, traceback=None):"
+  },
+  {
+   "path": "celery/result.py",
+   "side": "new",
+   "line": 990,
+   "code": "self._name = name"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens to existing code that calls EagerResult(task_id, value, 'SUCCESS')?",
+  "options": [
+   "It raises a TypeError about a missing argument",
+   "It works, and the name field is left as None",
+   "It stores the task name as the result value"
+  ],
+  "correct": 0
+ },
+ "happened": "The change went out in patch releases 5.3.2 and 5.3.3. A user reported a breaking change: their code that builds EagerResult objects now failed with TypeError: EagerResult.__init__() missing 1 required positional argument: 'state'. A maintainer said they would yank the releases, and the change was reverted 39 days after it merged.",
+ "why": "The new name parameter was inserted in the middle of the positional parameters. Old calls pass three positional values, which now land in id, name and ret_value, leaving the required state empty, so Python raises a TypeError. Only Celery's own call in apply() was updated to the new order. Adding name at the end with a default would have kept old callers working.",
+ "quote": "Revert \"Fix eager tasks does not populate name field (#8383)\"",
+ "lesson": "Inserting a parameter into a public constructor breaks every caller that passes arguments by position. Add new parameters at the end with a default.",
+ "links": [
+  {
+   "label": "celery issue #8472",
+   "url": "https://github.com/celery/celery/issues/8472"
+  },
+  {
+   "label": "celery pull request #8476",
+   "url": "https://github.com/celery/celery/pull/8476"
+  }
+ ]
+}

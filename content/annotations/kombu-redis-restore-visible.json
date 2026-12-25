@@ -1,0 +1,40 @@
+{
+ "id": "kombu-redis-restore-visible",
+ "kind": "bug",
+ "repo": "celery/kombu",
+ "original": "a307726faa8b64a71e04932b762498f51c1d7208",
+ "fix": "c70c115c2b174a7b8f90e8421f3c711e3cb1d4e6",
+ "outcome": "revert",
+ "show": ["kombu/transport/redis.py"],
+ "prompt": "In Kombu's Redis transport, messages a worker has taken but not yet acknowledged are kept in a Redis sorted set (unacked_index_key), scored by the time they were delivered. Workers call restore_visible() when they start polling and again from time to time, to put back on the queue any message older than visibility_timeout. This change sets the cutoff, ceil, differently under the gevent pool.",
+ "hint": "Picture several gevent workers sharing one Redis. Which messages does a single run of restore_visible() put back on the queue?",
+ "category": "concurrency",
+ "difficulty": 2,
+ "answer": [
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 195, "code": "ceil = time()"},
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 194, "code": "if env == 'gevent':"}
+ ],
+ "near": [
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 189, "code": "ceil = time() - self.visibility_timeout"},
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 196, "code": "visible = client.zrevrangebyscore("},
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 197, "code": "self.unacked_index_key, ceil, 0,"},
+  {"path": "kombu/transport/redis.py", "side": "new", "line": 200, "code": "self.restore_by_tag(tag, client)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a gevent worker calls restore_visible() while tasks are still unacknowledged in Redis?",
+  "options": [
+   "It requeues unacknowledged tasks immediately regardless of visibility_timeout, causing duplicate concurrent execution",
+   "It holds the Redis mutex until visibility_timeout expires, blocking other workers from polling",
+   "It skips restoring timed-out tasks because gevent uses a different clock epoch than time()"
+  ],
+  "correct": 0
+ },
+ "happened": "The change was meant to help gevent workers pick up tasks left behind when a worker was killed. About two years later, a user reported that a gevent worker restores all unacked tasks when it starts, including tasks waiting for their ETA, so the same task ran several times at the exact same moment. Another user confirmed duplicate runs. Kombu reverted the change two days later.",
+ "why": "Normally ceil = time() - visibility_timeout, so zrevrangebyscore(unacked_index_key, ceil, 0) only picks messages that have been unacknowledged for longer than the timeout. With ceil = time(), it picks every unacknowledged message, including ones other workers are running right now or holding until their ETA. restore_by_tag() puts each one back on the queue, so it gets delivered again.",
+ "quote": "Revert \"on worker restart - restore visible regardless to time (#905)\"",
+ "lesson": "A timeout that guards shared state protects every worker, not only yours. Skipping it in one place can hand out work that someone else is still doing.",
+ "links": [
+  {"label": "Celery issue #4976", "url": "https://github.com/celery/celery/issues/4976"},
+  {"label": "Kombu PR #1259", "url": "https://github.com/celery/kombu/pull/1259"}
+ ]
+}

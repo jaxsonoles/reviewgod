@@ -1,0 +1,39 @@
+{
+ "id": "pytest-caplog-handler-level",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "fcbaab8b0b89abc622dbfb7982cf9bd8c91ef301",
+ "fix": "0e0275d8d999863921121d08baab8231f8fa27d8",
+ "outcome": "hotfix",
+ "show": ["src/_pytest/logging.py"],
+ "prompt": "Pytest's caplog fixture captures log records during a test using a shared LogCaptureHandler. Tests can adjust the logging level with caplog.set_level() for the rest of a test, or temporarily with caplog.at_level(). Both methods should restore changes when done. This change updates them so tests can also override a global log_level setting.",
+ "hint": "Compare everything set_level mutates against what _finalize restores, and check how at_level right below handles the same object.",
+ "category": "state-mutation",
+ "difficulty": 1,
+ "answer": [
+  {"path": "src/_pytest/logging.py", "side": "new", "line": 435, "code": "self.handler.setLevel(level)"}
+ ],
+ "near": [
+  {"path": "src/_pytest/logging.py", "side": "new", "line": 348, "code": "def _finalize(self) -> None:"},
+  {"path": "src/_pytest/logging.py", "side": "new", "line": 354, "code": "for logger_name, level in self._initial_logger_levels.items():"},
+  {"path": "src/_pytest/logging.py", "side": "new", "line": 346, "code": "self._initial_logger_levels = {}  # type: Dict[Optional[str], int]"},
+  {"path": "src/_pytest/logging.py", "side": "new", "line": 433, "code": "self._initial_logger_levels.setdefault(logger, logger_obj.level)"}
+ ],
+ "diagnosis": {
+  "question": "What goes wrong across tests in a suite?",
+  "options": [
+   "Log records emitted inside caplog.at_level() are dropped after the with block exits",
+   "A level set via caplog.set_level() sticks on the capture handler for later tests",
+   "Calling caplog.set_level() twice in one test raises a KeyError during teardown"
+  ],
+  "correct": 1
+ },
+ "happened": "The change shipped in pytest 6.0. Fifty days after merge, a user reported that calling caplog.set_level(42) in one test left caplog.handler.level at 42 in the next test instead of resetting it to 0. Pytest added _initial_handler_level and restored it in _finalize().",
+ "why": "at_level() saved handler_orig_level before calling self.handler.setLevel(level) and restored it in its finally block. set_level() also called self.handler.setLevel(level), but it never recorded the original handler level and _finalize() only restored logger levels.",
+ "quote": "logging: fix capture handler level not reset on teardown after caplog.set_level()",
+ "lesson": "Whenever a method mutates shared state, trace its teardown path right away and check that every new mutation has a matching restore.",
+ "links": [
+  {"label": "pytest issue #7569", "url": "https://github.com/pytest-dev/pytest/issues/7569"},
+  {"label": "pytest PR #7571", "url": "https://github.com/pytest-dev/pytest/pull/7571"}
+ ]
+}

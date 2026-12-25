@@ -1,0 +1,22 @@
+{
+ "rejected": "Clean claim does not hold up well enough to be fair. The InconsistencyError removed here was added on purpose in 2012 (celery/kombu#113: 'If the key gets deleted (e.g. by max-memory-policies of redis), kombu silently fails to submit the task'). Redis cannot tell 'no queues bound' from 'binding key evicted or flushed', and the change resolves that ambiguity by returning []. At this commit virtual Channel._lookup only warns and reroutes when a dead-letter queue is set (deadletter_queue defaults to None), so a published message is dropped with no error and no warning, where before it raised an error that kombu treats as a connection error. The removed NO_ROUTE_ERROR text, shown in the diff, names exactly this case ('Probably the key has been removed from the Redis database'), so a careful player who blocks on line 999 for silent message loss has a sound reason. The annotation's 'why' also wrongly said the caller always warns. The change is a defensible trade-off the maintainers chose, not a clear-cut clean change.",
+ "id": "kombu-redis-empty-table",
+ "kind": "clean",
+ "repo": "celery/kombu",
+ "original": "73b10a93464bcf91126c2cf35dbdc096073789df",
+ "show": [
+  "kombu/transport/redis.py"
+ ],
+ "prompt": "Kombu is the messaging library under Celery. With Redis as the broker, each exchange has a Redis set listing the queues bound to it, and get_table() reads that set to route a message. Redis deletes a set when its last member is removed. The caller treats a message that matches no bound queue as undeliverable. This change stops get_table() from raising InconsistencyError when the set is empty.",
+ "hint": "Is an exchange with no bound queues really a broken state? Compare it with an exchange whose queues do not match the routing key.",
+ "difficulty": 2,
+ "happened": "Merged on 25 October 2021 (PR #1404, fixing issue #1063). The pull request shows two scripts that hit the error: publishing to a declared exchange with no queues, and publishing after the only bound queue was deleted. The return [] is still on the main branch today.",
+ "why": "In Redis an empty set and a missing key look the same: smembers returns nothing for both. So 'no values' does not mean the data is corrupt. It is the normal state of an exchange with no bound queues, because none were bound yet or the last one was deleted. Returning [] lets the caller treat it like any routing key that matches nothing: it warns that the message is undeliverable and uses the dead-letter queue if one is configured. AMQP brokers also drop messages that match no queue. Before, publishing to such an exchange raised an error.",
+ "lesson": "Before blocking a removed error, ask whether the state it guarded is really an error. In Redis, an empty set and a missing key are the same thing.",
+ "links": [
+  {
+   "label": "Kombu PR #1404",
+   "url": "https://github.com/celery/kombu/pull/1404"
+  }
+ ]
+}

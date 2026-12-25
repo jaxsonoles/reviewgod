@@ -1,0 +1,38 @@
+{
+ "id": "cpython-ntpath-abspath-fallback",
+ "kind": "bug",
+ "repo": "python/cpython",
+ "original": "b0bf51b32240369ccb736dc32ff82bb96f375402",
+ "fix": "d03b7757811ae51277f8ed399a9a0fd78dfd3425",
+ "outcome": "hotfix",
+ "show": ["Lib/ntpath.py"],
+ "prompt": "os.path.abspath() turns a path into a full, absolute one. On Windows, ntpath asks the OS through _getfullpathname. When Windows rejected a bad path like \" \", the old code returned it unchanged, so the result was not absolute. This change moves the generic \"join with the current folder, then normpath\" logic into _abspath_fallback and uses it whenever _getfullpathname fails.",
+ "hint": "Follow the normal Windows path, where _getfullpathname succeeds. Is the value handed back processed the same way as before?",
+ "category": "edge-case",
+ "difficulty": 2,
+ "answer": [
+  {"path": "Lib/ntpath.py", "side": "new", "line": 548, "code": "return _getfullpathname(path)"},
+  {"path": "Lib/ntpath.py", "side": "old", "line": 552, "code": "return normpath(path)"}
+ ],
+ "near": [
+  {"path": "Lib/ntpath.py", "side": "new", "line": 547, "code": "try:"},
+  {"path": "Lib/ntpath.py", "side": "old", "line": 545, "code": "path = _getfullpathname(path)"}
+ ],
+ "diagnosis": {
+  "question": "What changed for abspath(\"/abc/\") on Windows?",
+  "options": [
+   "It keeps the trailing backslash: C:\\abc\\ instead of C:\\abc",
+   "It raises OSError instead of falling back to the current folder",
+   "It returns \"/abc/\" unchanged, since it already looks absolute"
+  ],
+  "correct": 0
+ },
+ "happened": "The change shipped in Python 3.6.7. Someone then reported that abspath(\"/abc/\") gave C:\\abc on 3.6.6 but C:\\abc\\ on 3.6.7, which broke a test for Django's safe_join(). A core developer agreed it no longer trimmed the ending separator the way normpath() promises. The fix wraps the result of _getfullpathname in normpath() again.",
+ "why": "The old Windows branch always finished with normpath(path), which among other things removes a trailing separator. The new code returns whatever _getfullpathname gives back, and Windows keeps the trailing backslash. An earlier comment on the issue had called that normpath call redundant. Code that compares paths as strings, like a check that a joined path stays inside a base folder, now gets a different answer.",
+ "quote": "Fix ntpath.abspath to trim ending separator",
+ "lesson": "Before you drop a call as redundant, list what it guaranteed. Here normpath was the only thing trimming the trailing separator.",
+ "links": [
+  {"label": "CPython issue 75230 (bpo-31047)", "url": "https://github.com/python/cpython/issues/75230"},
+  {"label": "Fix pull request #10082", "url": "https://github.com/python/cpython/pull/10082"}
+ ]
+}

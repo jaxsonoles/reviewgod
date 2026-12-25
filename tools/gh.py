@@ -1,0 +1,109 @@
+"""Tiny cached GitHub client. Standard library only.
+
+Auth: uses GITHUB_TOKEN if set, otherwise asks the GitHub CLI (`gh auth token`).
+Every response is cached under tools/.cache so reruns are free and repeatable.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+CACHE = Path(__file__).parent / ".cache"
+API = "https://api.github.com/"
+_token: str | None = None
+_search_lock = threading.Lock()
+_last_search = 0.0
+
+
+class NotFound(Exception):
+    pass
+
+
+def token() -> str:
+    global _token
+    if _token is None:
+        _token = os.environ.get("GITHUB_TOKEN") or subprocess.run(
+            ["gh", "auth", "token"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    return _token
+
+
+def _cache_path(key: str) -> Path:
+    return CACHE / (hashlib.sha256(key.encode()).hexdigest()[:40] + ".gz")
+
+
+def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
+    path = _cache_path(accept + " " + url)
+    if use_cache and path.exists():
+        data = gzip.decompress(path.read_bytes())
+        if data == b"__404__":
+            raise NotFound(url)
+        return data
+    req = urllib.request.Request(
+        url, headers={"Accept": accept, "User-Agent": "got-through-miner"}
+    )
+    if url.startswith(API):
+        req.add_header("Authorization", f"Bearer {token()}")
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(req, timeout=40) as res:
+                data = res.read()
+            break
+        except urllib.error.HTTPError as err:
+            if err.code in (404, 422, 451):
+                CACHE.mkdir(exist_ok=True)
+                path.write_bytes(gzip.compress(b"__404__"))
+                raise NotFound(url) from err
+            if err.code in (403, 429) or err.code >= 500:
+                wait = int(err.headers.get("Retry-After") or 0)
+                if err.headers.get("X-RateLimit-Remaining") == "0":
+                    wait = max(wait, int(err.headers["X-RateLimit-Reset"]) - int(time.time()) + 2)
+                time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            time.sleep(2 * (attempt + 1))
+    else:
+        raise RuntimeError(f"gave up on {url}")
+    CACHE.mkdir(exist_ok=True)
+    path.write_bytes(gzip.compress(data))
+    return data
+
+
+def api(path: str, use_cache: bool = True, **params) -> dict | list:
+    url = API + path.lstrip("/")
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    return json.loads(_fetch(url, "application/vnd.github+json", use_cache))
+
+
+def search_commits(query: str, page: int = 1) -> dict:
+    """Commit search is limited to 30 requests a minute, so pace uncached calls."""
+    global _last_search
+    url = API + "search/commits?" + urllib.parse.urlencode(
+        {"q": query, "per_page": 100, "page": page}
+    )
+    if not _cache_path("application/vnd.github+json " + url).exists():
+        with _search_lock:
+            time.sleep(max(0.0, 2.2 - (time.time() - _last_search)))
+            _last_search = time.time()
+    return json.loads(_fetch(url, "application/vnd.github+json", True))
+
+
+def commit(repo: str, sha: str) -> dict:
+    return api(f"repos/{repo}/commits/{sha}")
+
+
+def raw(repo: str, sha: str, path: str) -> str:
+    """The file exactly as it was at that commit."""
+    url = f"https://raw.githubusercontent.com/{repo}/{sha}/{urllib.parse.quote(path)}"
+    return _fetch(url, "text/plain", True).decode("utf-8")

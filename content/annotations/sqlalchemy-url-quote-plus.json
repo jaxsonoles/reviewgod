@@ -1,0 +1,38 @@
+{
+ "id": "sqlalchemy-url-quote-plus",
+ "kind": "bug",
+ "repo": "sqlalchemy/sqlalchemy",
+ "original": "b80e17c3f3e21059ba1a425d75bf3e0f9384d4d2",
+ "fix": "1acca3d6c6cf035c36ddfa1f281b4932ace18b24",
+ "outcome": "revert",
+ "show": ["lib/sqlalchemy/engine/url.py"],
+ "prompt": "In SQLAlchemy, a URL object holds a parsed database connection string. render_as_string() turns it back into text, escaping the username, password and query parameters, and the URL parser decodes the username and password with _sqla_url_unquote. This change replaces the old regex-based _sqla_url_quote helper with urllib.parse.quote_plus and uses it for query keys and values too.",
+ "hint": "A URL that render_as_string() produces should parse back to the same URL. Try it with a few unusual passwords.",
+ "category": "encoding-parsing",
+ "difficulty": 2,
+ "answer": [
+  {"path": "lib/sqlalchemy/engine/url.py", "side": "new", "line": 909, "code": "_sqla_url_quote = quote_plus"}
+ ],
+ "near": [
+  {"path": "lib/sqlalchemy/engine/url.py", "side": "new", "line": 912, "code": "_sqla_url_unquote = unquote"},
+  {"path": "lib/sqlalchemy/engine/url.py", "side": "old", "line": 909, "code": "def _sqla_url_quote(text: str) -> str:"},
+  {"path": "lib/sqlalchemy/engine/url.py", "side": "old", "line": 910, "code": "return re.sub(r\"[:@/]\", lambda m: \"%%%X\" % ord(m.group(0)), text)"},
+  {"path": "lib/sqlalchemy/engine/url.py", "side": "new", "line": 629, "code": "else _sqla_url_quote(str(self.password))"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a URL with a space in the password is rendered and parsed back?",
+  "options": [
+   "quote_plus raises ValueError when given a password that contains whitespace",
+   "Spaces are encoded as '+' by quote_plus, and unquote leaves '+' unchanged instead of restoring spaces",
+   "Query parameters lose their '=' separators because _sqla_url_quote escapes them"
+  ],
+  "correct": 1
+ },
+ "happened": "Forty-five minutes after the change merged, the maintainer reverted it, noting that SQLAlchemy's URL parsing does not read plus signs in the password as spaces.",
+ "why": "quote_plus writes a space as '+', the style used in HTML form data. _sqla_url_unquote is urllib.parse.unquote, which only decodes percent escapes like '%20' and leaves '+' alone. So a password 'my pass' renders as 'my+pass' and parses back as 'my+pass'. quote_plus is only safe when paired with unquote_plus.",
+ "quote": "our URL parsing does not interpret plus signs as spaces in the password. so we cannot use this function as is",
+ "lesson": "Encoder and decoder pairs must match: quote_plus pairs with unquote_plus, while plain unquote requires percent-encoding such as quote.",
+ "links": [
+  {"label": "SQLAlchemy PR #10726", "url": "https://github.com/sqlalchemy/sqlalchemy/pull/10726"}
+ ]
+}

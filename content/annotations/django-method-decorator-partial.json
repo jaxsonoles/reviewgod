@@ -1,0 +1,35 @@
+{
+ "id": "django-method-decorator-partial",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "f434f5b84f7fcea9a76a551621ecce70786e2899",
+ "fix": "8806e8809e023017e6958b9fa0bbd960938e0a91",
+ "outcome": "hotfix",
+ "show": ["django/utils/decorators.py"],
+ "prompt": "method_decorator() lets you put a decorator written for plain functions onto a class method. At call time, _wrapper binds the method to self and passes that bound method through each decorator. Some decorators set a new attribute on the function they receive (func.flag = True), and that fails on a bound method object. This change wraps the bound method in functools.partial, which does accept new attributes.",
+ "hint": "Decorators expect to be handed something that looks like a function. What does a function have that this new object might not?",
+ "category": "api-contract",
+ "difficulty": 2,
+ "answer": [{"path": "django/utils/decorators.py", "side": "new", "line": 42, "code": "bound_method = partial(method.__get__(self, type(self)))"}],
+ "near": [
+  {"path": "django/utils/decorators.py", "side": "new", "line": 44, "code": "bound_method = dec(bound_method)"},
+  {"path": "django/utils/decorators.py", "side": "new", "line": 43, "code": "for dec in decorators:"}
+ ],
+ "diagnosis": {
+  "question": "What happens to a decorator that logs func.__name__?",
+  "options": [
+   "It logs the name \"_wrapper\" instead of the real method name",
+   "It gets self twice, once from partial and once from the call",
+   "AttributeError: 'functools.partial' object has no attribute '__name__'"
+  ],
+  "correct": 2
+ },
+ "happened": "This change was itself a fix for an earlier regression, and it went out in Django 2.2. About three years later a ticket showed that a logging decorator reading func.__name__ failed under method_decorator() with AttributeError: 'functools.partial' object has no attribute '__name__'. The change was too old to qualify for a backport. The fix wraps the partial with wraps(method), copying the method's name, module and docstring onto it.",
+ "why": "A function carries attributes like __name__, __module__ and __doc__, and decorators often read them for logging or error messages. A bound method passes them through from its function. A partial object has no __name__ at all, and its __module__ and __doc__ describe functools.partial rather than the method. So a decorator that reads func.__name__ crashes. The fix keeps partial, so setting new attributes still works, and wraps it with wraps(method) to copy the method's attributes onto it.",
+ "quote": "Made method_decorator() preserve wrapper assignments.",
+ "lesson": "When you swap one kind of callable for another, check which attributes callers read from it, not only that it can still be called.",
+ "links": [
+  {"label": "Django ticket #33043", "url": "https://code.djangoproject.com/ticket/33043"},
+  {"label": "Django ticket #29253", "url": "https://code.djangoproject.com/ticket/29253"}
+ ]
+}

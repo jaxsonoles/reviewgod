@@ -1,0 +1,40 @@
+{
+ "id": "twisted-repr-qualname",
+ "kind": "bug",
+ "repo": "twisted/twisted",
+ "original": "c902ced7a7e7c955090c7bc30e6d7793025390f2",
+ "fix": "c16e7af497442a178b91dc5179a59eb0d798c1a8",
+ "outcome": "revert",
+ "show": ["src/twisted/internet/base.py", "src/twisted/internet/task.py"],
+ "prompt": "In Twisted, DelayedCall runs a callback once after a delay and LoopingCall runs one again and again on an interval. Both store the callback they were given and show it in __repr__ for logging and debugging. This cleanup drops the old fallback chain in both __repr__ methods, because every supported Python version now has __qualname__.",
+ "hint": "What kinds of objects can be passed in as the callback?",
+ "category": "error-handling",
+ "difficulty": 2,
+ "answer": [
+  {"path": "src/twisted/internet/base.py", "side": "new", "line": 245, "code": "L.extend((\" \", self.func.__qualname__, \"(\"))"},
+  {"path": "src/twisted/internet/task.py", "side": "new", "line": 293, "code": "self.f.__qualname__,"}
+ ],
+ "near": [
+  {"path": "src/twisted/internet/base.py", "side": "old", "line": 241, "code": "func = getattr(self.func, \"__qualname__\", None)"},
+  {"path": "src/twisted/internet/base.py", "side": "old", "line": 249, "code": "func = reflect.safe_repr(self.func)"},
+  {"path": "src/twisted/internet/task.py", "side": "old", "line": 293, "code": "func = getattr(self.f, \"__qualname__\", None)"},
+  {"path": "src/twisted/internet/task.py", "side": "old", "line": 301, "code": "func = reflect.safe_repr(self.f)"}
+ ],
+ "diagnosis": {
+  "question": "What happens when repr() is called on a DelayedCall or LoopingCall wrapping a callable object such as functools.partial?",
+  "options": [
+   "It raises AttributeError because not all Python callables define __qualname__",
+   "It returns the class name of DelayedCall instead of the scheduled callback",
+   "It causes infinite recursion if the callable holds a reference to the task"
+  ],
+  "correct": 0
+ },
+ "happened": "The bug was caught in the Twisted 21.7.0 release candidate. A user showed that LoopingCall(Foo()), where Foo is a class with __call__, crashed with AttributeError in __repr__, and filed it as a release-blocking regression. The cleanup was reverted the same day.",
+ "why": "Functions, methods and classes have __qualname__, but other callables do not. A functools.partial object, or an instance of a class that defines __call__, has no __qualname__ attribute. Removing the getattr() and safe_repr() fallback made __repr__ raise AttributeError whenever such a callback was logged or printed.",
+ "quote": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\"",
+ "lesson": "Being callable in Python does not guarantee __qualname__ or __name__; always guard attribute lookups on arbitrary user-supplied callables, especially inside __repr__.",
+ "links": [
+  {"label": "Twisted PR #1637", "url": "https://github.com/twisted/twisted/pull/1637"},
+  {"label": "Twisted issue #10235", "url": "https://github.com/twisted/twisted/issues/10235"}
+ ]
+}

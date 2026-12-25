@@ -1,0 +1,39 @@
+{
+ "id": "pandas-nargminmax-argsort",
+ "kind": "bug",
+ "repo": "pandas-dev/pandas",
+ "original": "840c1425541917ae820660cd66f6b8b5f4db2387",
+ "fix": "dda8c3529a1e7af5fdef016d2227460131408334",
+ "outcome": "revert",
+ "show": ["pandas/core/sorting.py"],
+ "prompt": "nargminmax finds the index of the minimum or maximum non-missing value in a pandas ExtensionArray. Previously it converted values via an internal helper _values_for_argsort() and called NumPy's argmin or argmax. This refactor removes that dependency by calling values.argsort() directly.",
+ "hint": "Compare the algorithmic work done before and after this change when values has a million elements.",
+ "category": "performance",
+ "difficulty": 2,
+ "answer": [
+  {"path": "pandas/core/sorting.py", "side": "new", "line": 418, "code": "sorters = values.argsort(ascending=False)"},
+  {"path": "pandas/core/sorting.py", "side": "new", "line": 420, "code": "sorters = values.argsort(ascending=True)"},
+  {"path": "pandas/core/sorting.py", "side": "new", "line": 422, "code": "return sorters[0]"}
+ ],
+ "near": [
+  {"path": "pandas/core/sorting.py", "side": "old", "line": 408, "code": "func = np.argmax if method == \"argmax\" else np.argmin"},
+  {"path": "pandas/core/sorting.py", "side": "old", "line": 417, "code": "return non_nan_idx[func(non_nans)]"}
+ ],
+ "diagnosis": {
+  "question": "Why did pandas revert this refactor?",
+  "options": [
+   "values.argsort(ascending=False) puts missing values at index 0 instead of the end",
+   "Sorting the entire array to read one element turns an O(n) scan into an O(n log n) sort",
+   "Returning sorters[0] yields a NumPy scalar that fails isinstance(..., int) checks"
+  ],
+  "correct": 1
+ },
+ "happened": "A maintainer pointed out that nargminmax had avoided argsort on purpose: \"doing a full argsort (to then only use a single index) is more expensive\". Fifteen days after merge, pandas reverted the change and planned to document how extension arrays should implement argmin and argmax instead.",
+ "why": "Finding the index of a minimum or maximum only requires a single O(n) pass over the array. Calling values.argsort() sorts every element in O(n log n) time and allocates a full index array, only to throw away everything except sorters[0].",
+ "quote": "Revert \"REF: define nanargminmax without values_for_argsort (#37815)\"",
+ "lesson": "Do not replace a linear scan with a full sort when you only need a single extreme value.",
+ "links": [
+  {"label": "pandas PR #37815", "url": "https://github.com/pandas-dev/pandas/pull/37815"},
+  {"label": "pandas PR #38177", "url": "https://github.com/pandas-dev/pandas/pull/38177"}
+ ]
+}

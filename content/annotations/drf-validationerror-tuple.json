@@ -1,0 +1,21 @@
+{
+ "id": "drf-validationerror-tuple",
+ "kind": "clean",
+ "repo": "encode/django-rest-framework",
+ "original": "19655edbf782aa1fbdd7f8cd56ff9e0b7786ad3c",
+ "show": [
+  "rest_framework/exceptions.py"
+ ],
+ "prompt": "In Django REST framework, ValidationError(detail) sends errors to the API client. A detail is usually a string, list or dict, and _get_error_details walks it to wrap each message. ReturnList, which list serializers return, is a list subclass that keeps a link to its serializer. A tuple like ('a', 'b') came out as one string. This change turns a tuple detail into a list and lets _get_error_details walk tuples.",
+ "hint": "Follow a tuple through __init__ and then _get_error_details. Which branches does it take, and what comes out?",
+ "difficulty": 1,
+ "happened": "Merged on 6 January 2021 (PR #7647). The pull request says a tuple detail used to appear in the response as the text \"('message1', 'message2')\" instead of a list of messages. Tuple handling is still on the main branch today.",
+ "why": "In __init__ a tuple is turned into a list first, so it no longer hits the 'wrap it in a list' branch that produced [('a', 'b')]. _get_error_details also accepts tuples and always builds a new list, so a tuple nested inside a dict comes out as a list too. A ReturnList is still a list, so it takes the same branch as before and is rebuilt with its serializer link. The response is JSON, which has no tuples, so a list is the right shape anyway.",
+ "lesson": "Widening an isinstance check is safe when every branch it now reaches can handle the new type. Trace one new value through all of them before blocking.",
+ "links": [
+  {
+   "label": "DRF PR #7647",
+   "url": "https://github.com/encode/django-rest-framework/pull/7647"
+  }
+ ]
+}

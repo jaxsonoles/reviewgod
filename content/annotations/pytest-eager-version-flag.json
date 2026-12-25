@@ -1,0 +1,38 @@
+{
+ "id": "pytest-eager-version-flag",
+ "kind": "bug",
+ "repo": "pytest-dev/pytest",
+ "original": "661682c25a9ff844a66ebd9b95d9925b8c4b65c8",
+ "fix": "d72943a57266ef368fb3498a3fd136cbf1c7aee6",
+ "outcome": "hotfix",
+ "show": ["src/_pytest/config/__init__.py", "src/_pytest/helpconfig.py"],
+ "prompt": "Pytest prints its version when invoked with -V or --version, and prints extra plugin details when passed twice (-VV or --version --version). Loading every plugin to show a plain version string can be slow, so this change handles a single version check at the start of main() before full startup.",
+ "hint": "List every way a user can ask for the version, then trace each one through both files.",
+ "category": "wrong-condition",
+ "difficulty": 1,
+ "answer": [
+  {"path": "src/_pytest/config/__init__.py", "side": "new", "line": 154, "code": "if isinstance(new_args, Sequence) and new_args.count(\"--version\") == 1:"},
+  {"path": "src/_pytest/helpconfig.py", "side": "new", "line": 157, "code": "if config.option.version > 1:"}
+ ],
+ "near": [
+  {"path": "src/_pytest/helpconfig.py", "side": "old", "line": 157, "code": "if config.option.version > 0:"},
+  {"path": "src/_pytest/config/__init__.py", "side": "new", "line": 1155, "code": "if getattr(self.option, \"version\", False) or \"--version\" in args:"}
+ ],
+ "diagnosis": {
+  "question": "What happens when a user runs pytest -V?",
+  "options": [
+   "Pytest prints verbose plugin version details instead of the short version line",
+   "Pytest exits with a UsageError claiming -V is an unrecognized argument",
+   "Pytest skips printing the version and goes on to run the test suite"
+  ],
+  "correct": 2
+ },
+ "happened": "The change lived for 191 days and shipped in pytest 9.0. A user reported that running pytest -V executed their tests instead of printing the version, while pytest --version worked. Pytest fixed the early check to count both --version and -V.",
+ "why": "main() only looked for \"--version\" in new_args, so \"-V\" missed the early return and went through normal argument parsing. That set config.option.version to 1, which no longer matched pytest_cmdline_main because its check had been tightened from > 0 to > 1.",
+ "quote": "Fix `-V` to show version information (#14382)",
+ "lesson": "When bypassing an argument parser for a fast path, check every alias and short flag that the parser accepts.",
+ "links": [
+  {"label": "pytest issue #14381", "url": "https://github.com/pytest-dev/pytest/issues/14381"},
+  {"label": "pytest PR #14382", "url": "https://github.com/pytest-dev/pytest/pull/14382"}
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "id": "kombu-channel-id-alloc",
+ "kind": "clean",
+ "repo": "celery/kombu",
+ "original": "507b3064004133d14b974d387200750f21309323",
+ "show": [
+  "kombu/transport/virtual/base.py"
+ ],
+ "prompt": "Kombu's virtual transports emulate AMQP channels over brokers like Redis. Each channel needs an id from 1 to channel_max (65535), unique within its connection. Ids are kept in array('H'), which holds unsigned 16-bit numbers, 0 to 65535. The Transport used to store every free id. This change stores only the ids in use and searches for the lowest free one when a channel opens.",
+ "hint": "Compare which id a new channel gets before and after the change, and what happens when the same channel is closed twice.",
+ "difficulty": 3,
+ "happened": "Merged on 23 December 2021 (PR #1470). The pull request says that while investigating a memory leak with the Redis broker, the array of free channel ids took more memory than anything else in the process, and that storing only used ids is almost always much smaller. The new allocation is still on the main branch today.",
+ "why": "The search looks slow, but it builds a set of the ids in use once per call and stops at the first gap, which is near the start when few channels are open, the usual case according to the pull request. Both versions hand out 1 first, and the largest id, 65535, still fits in the 16-bit array. Closing removes the id, and the ValueError guard makes a second close harmless, where the old code would have added the id to the free list twice. When every id is taken, the same ResourceError is raised.",
+ "lesson": "A linear scan is fine when the collection it scans stays small. Before blocking on speed, ask how many items it will hold in practice.",
+ "links": [
+  {
+   "label": "Kombu PR #1470",
+   "url": "https://github.com/celery/kombu/pull/1470"
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "id": "cpython-unittest-skip-starttest",
+ "kind": "bug",
+ "repo": "python/cpython",
+ "original": "8fc071345b50dd3de61ebeeaa287ccef21d061b2",
+ "fix": "ecabff98c41453f15ecd26ac255d531b571b9bc1",
+ "outcome": "revert",
+ "show": ["Lib/unittest/case.py", "Lib/unittest/result.py"],
+ "prompt": "TestCase.run() runs one test and reports to a result object: result.startTest(test) before it, result.stopTest(test) after. testsRun counts startTest calls, so skipped tests counted as run and an all-skipped run missed the new \"no tests ran\" exit code. This change calls startTest only after the skip check. Not shown: run()'s outer try ends with finally: result.stopTest(self).",
+ "hint": "Many projects subclass TestResult to build their own reports. Trace a skipped test. Which of their methods get called?",
+ "category": "api-contract",
+ "difficulty": 3,
+ "answer": [
+  {"path": "Lib/unittest/case.py", "side": "new", "line": 620, "code": "result.startTest(self)"},
+  {"path": "Lib/unittest/case.py", "side": "old", "line": 609, "code": "result.startTest(self)"}
+ ],
+ "near": [
+  {"path": "Lib/unittest/case.py", "side": "new", "line": 617, "code": "return result"},
+  {"path": "Lib/unittest/result.py", "side": "new", "line": 100, "code": "if self._stdout_buffer is not None:"},
+  {"path": "Lib/unittest/result.py", "side": "new", "line": 103, "code": "if self._stderr_buffer is not None:"}
+ ],
+ "diagnosis": {
+  "question": "What goes wrong when a test is skipped?",
+  "options": [
+   "It is counted twice in testsRun: once as skipped, once as run",
+   "stopTest() is called for it even though startTest() never was",
+   "Its skip reason is lost, so the report shows it as a pass"
+  ],
+  "correct": 1
+ },
+ "happened": "Users reported that result classes outside the standard library broke. unittest-xml-reporting's stopTest() uses data set up in startTest(), and now got called for skipped tests without it. Others saw failures in PyCharm's test runner. On the issue the change was called wrong, both for unbalancing the calls and for not covering all cases, and it was reverted. A different change fixed the exit code.",
+ "why": "Result classes treat startTest and stopTest as a pair: startTest sets things up, such as the output buffers, and stopTest tears them down. The skip path now returns before startTest, but the outer finally still calls stopTest. The edit to result.py shows the symptom: _restoreStdout had to learn that its buffers might never have been created. Subclasses outside the standard library got no such patch, so their stopTest read state that startTest never set.",
+ "quote": "Revert \"gh-106584: Fix exit code for unittest in Python 3.12 (#106588)\"",
+ "lesson": "If an API promises paired calls, move both halves together. A finally that always runs the second half needs the first half to have run too.",
+ "links": [
+  {"label": "CPython issue #113267", "url": "https://github.com/python/cpython/issues/113267"},
+  {"label": "CPython issue #106584", "url": "https://github.com/python/cpython/issues/106584"}
+ ]
+}

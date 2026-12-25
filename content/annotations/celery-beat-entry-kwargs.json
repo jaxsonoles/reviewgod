@@ -1,0 +1,32 @@
+{
+ "id": "celery-beat-entry-kwargs",
+ "kind": "bug",
+ "repo": "celery/celery",
+ "original": "1c955bf76a9a33052d87f2bccf0889fb21f27d41",
+ "fix": "1901ea8594185c015d1518d89f3b90180275c0b9",
+ "outcome": "hotfix",
+ "show": ["celery/beat.py"],
+ "prompt": "celery beat is Celery's scheduler: it sends tasks on a timetable, like every five minutes. Each schedule entry stores the task name, its args (a tuple of positional arguments) and its kwargs (a dict). Values wrapped in BeatLazyFunc are evaluated right before sending. This change moves that evaluation into two helpers so an entry whose kwargs is None no longer crashes.",
+ "hint": "Compare what apply_async hands to each helper with what each helper does with it.",
+ "category": "type-mismatch",
+ "difficulty": 1,
+ "answer": [{"path": "celery/beat.py", "side": "new", "line": 211, "code": "for v in entry_args.args"}],
+ "near": [
+  {"path": "celery/beat.py", "side": "new", "line": 401, "code": "entry_args = _evaluate_entry_args(entry.args)"},
+  {"path": "celery/beat.py", "side": "new", "line": 210, "code": "v() if isinstance(v, BeatLazyFunc) else v"}
+ ],
+ "diagnosis": {
+  "question": "What happens when beat sends a task that has positional arguments?",
+  "options": [
+   "The arguments reach the worker in reverse order",
+   "Lazy arguments are sent without being evaluated first",
+   "Sending fails with an AttributeError and the task is not queued"
+  ],
+  "correct": 2
+ },
+ "happened": "Nineteen days after the merge, a follow-up pull request reported the traceback AttributeError: 'tuple' object has no attribute 'args', raised from _evaluate_entry_args. The fix changed the loop to iterate over entry_args itself.",
+ "why": "The call site already passes entry.args, which is the tuple of arguments. Inside the helper, entry_args.args asks that tuple for an attribute named args, and tuples have none. Entries with no arguments slip through because of the early return for an empty value, so only tasks that take positional arguments break. The kwargs helper next to it does the right thing and iterates the dict it was given.",
+ "quote": "fix AttributeError regression in #6619",
+ "lesson": "When you pull code into a helper, check the parameter is the thing the old code used, not the object it came from. Test the helper with real input, not only the empty case.",
+ "links": [{"label": "celery pull request #6720", "url": "https://github.com/celery/celery/pull/6720"}]
+}

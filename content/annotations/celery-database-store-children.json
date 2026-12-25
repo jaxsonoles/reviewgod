@@ -1,0 +1,54 @@
+{
+ "id": "celery-database-store-children",
+ "kind": "bug",
+ "repo": "celery/celery",
+ "original": "51b28461d0d8b2fdf7db8a7cd2368ba11222bb6d",
+ "fix": "74c8bf7f2f7c310fb23858b9b6aebce787d50353",
+ "outcome": "revert",
+ "show": [
+  "celery/backends/database/models.py"
+ ],
+ "prompt": "Celery can save task results in a SQL database through SQLAlchemy. The Task class maps the celery_taskmeta table, one row per task. When Celery first connects, it calls SQLAlchemy's create_all() to create the table. Tasks can start child tasks, but with this backend AsyncResult.children was always empty. This change makes the database backend store each task's children.",
+ "hint": "Plenty of teams have run Celery against this database for years. What does create_all() do when celery_taskmeta already exists?",
+ "category": "api-contract",
+ "difficulty": 2,
+ "answer": [
+  {
+   "path": "celery/backends/database/models.py",
+   "side": "new",
+   "line": 28,
+   "code": "children = sa.Column(PickleType, nullable=True)"
+  }
+ ],
+ "near": [
+  {
+   "path": "celery/backends/database/models.py",
+   "side": "new",
+   "line": 40,
+   "code": "'children': self.children,"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens to an existing deployment after upgrading?",
+  "options": [
+   "Old results lose their tracebacks when the row is rewritten",
+   "Queries on the results table fail because a column is missing",
+   "Child task results are stored twice, doubling the table size"
+  ],
+  "correct": 1
+ },
+ "happened": "Users upgrading to 5.3.3 got SQLAlchemy errors: column celery_taskmeta.children does not exist. Rolling back to 5.3.1 made it go away. Maintainers reverted the change 67 days after it merged, to release an urgent patch, and said it could come back later with proper migration support.",
+ "why": "create_all() only creates tables that are missing. It never adds a column to a table that already exists. New installs got the children column, but existing databases kept the old table, while the model now told SQLAlchemy to read and write a children column. Loading or saving a result then failed. Adding a column to a model needs a migration for the databases already out there.",
+ "quote": "Revert \"fix(backends.database): store children\"",
+ "lesson": "Changing a database model changes a contract with every existing database. When you add a column, ask how tables created by older versions will get it.",
+ "links": [
+  {
+   "label": "celery issue #8470",
+   "url": "https://github.com/celery/celery/issues/8470"
+  },
+  {
+   "label": "celery pull request #8475",
+   "url": "https://github.com/celery/celery/pull/8475"
+  }
+ ]
+}

@@ -1,0 +1,183 @@
+@import "tailwindcss";
+@import "uniwind";
+
+@import "tw-animate-css";
+
+/*
+  Got Through design tokens.
+  Cool graphite neutrals, one cobalt accent for interaction and selection.
+  Green, red and amber carry meaning only: added, removed, good, incident, warning.
+  Every font weight is its own family so native and web render the real cut.
+*/
+
+@theme {
+  --radius: 8px;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --spacing-hairline: hairlineWidth();
+
+  --font-sans: IBMPlexSans_400Regular;
+  --font-sans-medium: IBMPlexSans_500Medium;
+  --font-sans-semibold: IBMPlexSans_600SemiBold;
+  --font-sans-bold: IBMPlexSans_700Bold;
+  --font-mono: IBMPlexMono_400Regular;
+  --font-mono-medium: IBMPlexMono_500Medium;
+  --font-mono-semibold: IBMPlexMono_600SemiBold;
+
+  --breakpoint-wide: 900px;
+
+  --color-canvas: unset;
+  --color-good: unset;
+  --color-good-fill: unset;
+  --color-good-subtle: unset;
+  --color-bad: unset;
+  --color-bad-fill: unset;
+  --color-bad-subtle: unset;
+  --color-warn: unset;
+  --color-warn-fill: unset;
+  --color-warn-subtle: unset;
+  --color-idle: unset;
+  --color-diff-add: unset;
+  --color-diff-add-gutter: unset;
+  --color-diff-add-sign: unset;
+  --color-diff-del: unset;
+  --color-diff-del-gutter: unset;
+  --color-diff-del-sign: unset;
+  --color-diff-hunk: unset;
+  --color-diff-hunk-foreground: unset;
+  --color-diff-select: unset;
+  --color-diff-gutter: unset;
+  --color-syn-keyword: unset;
+  --color-syn-string: unset;
+  --color-syn-number: unset;
+  --color-syn-comment: unset;
+  --color-syn-function: unset;
+  --color-syn-decorator: unset;
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #ffffff;
+      --color-foreground: #161a1f;
+      --color-canvas: #f6f7f9;
+      --color-card: #ffffff;
+      --color-card-foreground: #161a1f;
+      --color-popover: #ffffff;
+      --color-popover-foreground: #161a1f;
+      --color-primary: #1f4fd1;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: #eef1f4;
+      --color-secondary-foreground: #161a1f;
+      --color-muted: #f3f5f7;
+      --color-muted-foreground: #576170;
+      --color-accent: #e8eefc;
+      --color-accent-foreground: #1a43b5;
+      --color-destructive: #c2332f;
+      --color-border: #e0e4e9;
+      --color-input: #cdd3db;
+      --color-ring: #3866e6;
+
+      --color-sidebar: #f6f7f9;
+      --color-sidebar-foreground: #161a1f;
+      --color-sidebar-primary: #1f4fd1;
+      --color-sidebar-primary-foreground: #ffffff;
+      --color-sidebar-accent: #e8ebef;
+      --color-sidebar-accent-foreground: #161a1f;
+      --color-sidebar-border: #e3e6ea;
+      --color-sidebar-ring: #3866e6;
+
+      --color-good: #146c34;
+      --color-good-fill: #1f8a47;
+      --color-good-subtle: #e6f4ea;
+      --color-bad: #b32b27;
+      --color-bad-fill: #d0413c;
+      --color-bad-subtle: #fbeae9;
+      --color-warn: #8f5300;
+      --color-warn-fill: #e0a21f;
+      --color-warn-subtle: #fff3dc;
+      --color-idle: #dde2e8;
+
+      --color-diff-add: #e6f4ea;
+      --color-diff-add-gutter: #d3ecdb;
+      --color-diff-add-sign: #146c34;
+      --color-diff-del: #fcebea;
+      --color-diff-del-gutter: #f7d6d4;
+      --color-diff-del-sign: #b32b27;
+      --color-diff-hunk: #eef2fb;
+      --color-diff-hunk-foreground: #3f4f78;
+      --color-diff-select: #dfe7fc;
+      --color-diff-gutter: #535c69;
+
+      --color-syn-keyword: #8a2a97;
+      --color-syn-string: #0b6469;
+      --color-syn-number: #974600;
+      --color-syn-comment: #5a6472;
+      --color-syn-function: #1d4ac4;
+      --color-syn-decorator: #755600;
+    }
+
+    @variant dark {
+      --color-background: #0e1115;
+      --color-foreground: #e3e7ed;
+      --color-canvas: #0b0d10;
+      --color-card: #14181e;
+      --color-card-foreground: #e3e7ed;
+      --color-popover: #171c23;
+      --color-popover-foreground: #e3e7ed;
+      --color-primary: #3563e9;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: #1e242c;
+      --color-secondary-foreground: #e3e7ed;
+      --color-muted: #1a1f26;
+      --color-muted-foreground: #96a0ae;
+      --color-accent: #19233a;
+      --color-accent-foreground: #a8c0ff;
+      --color-destructive: #d23b35;
+      --color-border: #262c35;
+      --color-input: #343c47;
+      --color-ring: #5a86f7;
+
+      --color-sidebar: #111419;
+      --color-sidebar-foreground: #e3e7ed;
+      --color-sidebar-primary: #3563e9;
+      --color-sidebar-primary-foreground: #ffffff;
+      --color-sidebar-accent: #1c2129;
+      --color-sidebar-accent-foreground: #e3e7ed;
+      --color-sidebar-border: #21262e;
+      --color-sidebar-ring: #5a86f7;
+
+      --color-good: #57c98a;
+      --color-good-fill: #2f9e5e;
+      --color-good-subtle: #12291c;
+      --color-bad: #f27d76;
+      --color-bad-fill: #d9463f;
+      --color-bad-subtle: #2f1618;
+      --color-warn: #e3a43a;
+      --color-warn-fill: #d99a26;
+      --color-warn-subtle: #2c2210;
+      --color-idle: #262c35;
+
+      --color-diff-add: #11251a;
+      --color-diff-add-gutter: #173222;
+      --color-diff-add-sign: #57c98a;
+      --color-diff-del: #2b1618;
+      --color-diff-del-gutter: #3a1c1f;
+      --color-diff-del-sign: #f27d76;
+      --color-diff-hunk: #151c2c;
+      --color-diff-hunk-foreground: #a3b5de;
+      --color-diff-select: #1a2747;
+      --color-diff-gutter: #9099a7;
+
+      --color-syn-keyword: #db9deb;
+      --color-syn-string: #6bcfc6;
+      --color-syn-number: #f0a866;
+      --color-syn-comment: #8e98a6;
+      --color-syn-function: #93b3ff;
+      --color-syn-decorator: #e2c56c;
+    }
+  }
+}

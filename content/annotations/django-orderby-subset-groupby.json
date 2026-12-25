@@ -1,0 +1,36 @@
+{
+ "id": "django-orderby-subset-groupby",
+ "kind": "bug",
+ "repo": "django/django",
+ "original": "2ce5cb0f7a4618dfdc5f5c10e53e2e9b9543d298",
+ "fix": "a284a49153f005f2a7af087025e5112ba06cbd5f",
+ "outcome": "hotfix",
+ "show": ["django/db/models/sql/query.py"],
+ "prompt": "count() on a grouped queryset wraps it in a subquery and drops its ORDER BY. But when the ordering uses a column outside the GROUP BY, the database groups by that column too, so dropping it changed the count. Now the ordering is only cleared when every order_by item is already in group_by. order_by can hold expressions or strings, like .order_by(\"-date\") for newest first.",
+ "hint": "Not every string in order_by is a bare field name. What else can one look like, and what does F() make of it?",
+ "category": "encoding-parsing",
+ "difficulty": 2,
+ "answer": [{"path": "django/db/models/sql/query.py", "side": "new", "line": 2363, "code": "else F(order_by).resolve_expression(q)"}],
+ "near": [
+  {"path": "django/db/models/sql/query.py", "side": "new", "line": 2361, "code": "order_by.resolve_expression(q)"},
+  {"path": "django/db/models/sql/query.py", "side": "new", "line": 2365, "code": "for order_by in q.order_by"},
+  {"path": "django/db/models/sql/query.py", "side": "new", "line": 2359, "code": "order_by_set = {"}
+ ],
+ "diagnosis": {
+  "question": "What happens to a grouped queryset with .order_by(\"-latest\").count()?",
+  "options": [
+   "It counts as if the order were ascending and returns a wrong total",
+   "It raises FieldError: Cannot resolve keyword '-latest' into field",
+   "It skips the subquery and counts every row in the whole table"
+  ],
+  "correct": 1
+ },
+ "happened": "Someone testing Django's main branch reported that User.objects.values(\"is_staff\").annotate(latest=Max(\"date_joined\")).order_by(\"-latest\").count() now crashed with FieldError: Cannot resolve keyword '-latest' into field. The fix strips the leading \"-\" before building F(), and returns False for random ordering (\"?\"), which can't be compared with a GROUP BY.",
+ "why": "Strings in order_by are not always field names. A leading \"-\" means descending and \"?\" means random. F(\"-latest\") asks for a field literally named \"-latest\", which does not exist, so resolve_expression raises FieldError. Before this change, count() never looked at the ordering strings, so these querysets worked. Now a descending or random order on a values().annotate() queryset crashed count().",
+ "quote": "Fixed crash in Query.orderby_issubset_groupby for descending and random order_by strings.",
+ "lesson": "When you turn strings into objects, list every form the string can take. Prefixes and special values break a conversion that only expects plain names.",
+ "links": [
+  {"label": "Django ticket #37047", "url": "https://code.djangoproject.com/ticket/37047"},
+  {"label": "Django ticket #26434", "url": "https://code.djangoproject.com/ticket/26434"}
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "id": "pydantic-anyurl-build-quote",
+ "kind": "bug",
+ "repo": "pydantic/pydantic",
+ "original": "e34ff9255f281eaccac10d0436c082626d9146c3",
+ "fix": "a4367c1c5870b3eecdb4ce1ad5dd7865185dbda5",
+ "outcome": "revert",
+ "show": [
+  "pydantic/networks.py"
+ ],
+ "prompt": "AnyUrl.build glues URL parts (user, password, host, path, query) into one string. People call it to build things like database connection strings, and pydantic itself calls it to rebuild some URLs it has parsed. Percent encoding writes unsafe characters as %XX, so a space becomes %20. This change percent-encodes each part, using urllib's quote.",
+ "hint": "What happens if build() receives a path that is already percent-encoded, or a query containing characters like '+'?",
+ "category": "encoding-parsing",
+ "difficulty": 3,
+ "answer": [
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 253,
+   "code": "url += '/'.join(map(cls.quote, path.split('/')))"
+  },
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 256,
+   "code": "url += '?' + '&'.join(map(lambda s: '='.join(map(cls.quote, s.split('='))), queries))"
+  },
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 398,
+   "code": "def quote(cls, string: str, safe: str = '') -> str:"
+  },
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 399,
+   "code": "return quote_plus(string, safe) if cls.quote_plus else quote(string, safe)"
+  }
+ ],
+ "near": [
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 244,
+   "code": "url += cls.quote(user)"
+  },
+  {
+   "path": "pydantic/networks.py",
+   "side": "new",
+   "line": 246,
+   "code": "url += ':' + cls.quote(password)"
+  }
+ ],
+ "diagnosis": {
+  "question": "What happens to a URL whose path is already '/Foo%20Bar'?",
+  "options": [
+   "It is encoded again and becomes '/Foo%2520Bar'",
+   "It is decoded back to '/Foo Bar' with a real space",
+   "It is rejected as invalid because it contains a %"
+  ],
+  "correct": 0
+ },
+ "happened": "The change shipped in pydantic 1.10.0. Users reported that an already escaped URL like https://localhost/Foo%20Bar came back as Foo%2520Bar, and that a SQL Server connection string's query driver=ODBC+Driver+17 became driver=ODBC%2BDriver%2B17. Seventeen days after the merge, percent encoding was removed from URL building until V2.",
+ "why": "quote with safe='' encodes every character that is not a letter, digit or one of _.-~, and that includes % and +. A part that is already encoded gets encoded a second time, so %20 turns into %2520. In the connection string, the + signs were meant to reach the server as they were, and turning them into %2B made it unusable. build() cannot tell raw text from text that is already a valid URL piece, so encoding everything changes URLs that were fine.",
+ "quote": "Revert \"Fix `AnyUrl.build` doesn't do percent encoding (#3061) (#4224)\"",
+ "lesson": "Encoding is not safe to apply twice. Before escaping input, know whether it is raw text or already encoded, and test with values that contain %, + and /.",
+ "links": [
+  {
+   "label": "pydantic issue #4458",
+   "url": "https://github.com/pydantic/pydantic/issues/4458"
+  },
+  {
+   "label": "pydantic issue #4468",
+   "url": "https://github.com/pydantic/pydantic/issues/4468"
+  },
+  {
+   "label": "pydantic pull request #4470",
+   "url": "https://github.com/pydantic/pydantic/pull/4470"
+  }
+ ]
+}

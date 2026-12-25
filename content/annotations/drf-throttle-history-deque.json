@@ -1,0 +1,50 @@
+{
+ "id": "drf-throttle-history-deque",
+ "kind": "bug",
+ "repo": "encode/django-rest-framework",
+ "original": "ebcb8d53108f1ebe56b9a7aa78bbe09b1079953c",
+ "fix": "72c155d8f4897c13d302340e43eacb48ebe321f6",
+ "outcome": "revert",
+ "show": [
+  "rest_framework/throttling.py"
+ ],
+ "prompt": "A throttle limits how often a client can call an API. It keeps a history of recent request times under a key in Django's cache, which can be local memory, memcached or Redis, each with its own way of storing values. On success, throttle_success inserts the new time at the front and saves the history back with cache.set(). This change uses a deque, which is faster than a list at both ends.",
+ "hint": "The history makes a round trip through the cache. Can every cache backend store whatever object you hand it?",
+ "category": "encoding-parsing",
+ "difficulty": 2,
+ "answer": [
+  {
+   "path": "rest_framework/throttling.py",
+   "side": "new",
+   "line": 124,
+   "code": "self.history = self.cache.get(self.key, deque())"
+  }
+ ],
+ "near": [
+  {
+   "path": "rest_framework/throttling.py",
+   "side": "new",
+   "line": 5,
+   "code": "from collections import deque"
+  }
+ ],
+ "diagnosis": {
+  "question": "What breaks for some deployments after this change?",
+  "options": [
+   "Saving a new client's history fails because it cannot be serialized",
+   "Old timestamps are dropped from the wrong end of the history",
+   "Clients are throttled one request earlier than their limit"
+  ],
+  "correct": 0
+ },
+ "happened": "The change shipped in 3.12.3. A user reported that it broke throttling with django-redis 4.12.1: the cache serialized values as JSON, and a deque is not JSON serializable, so cache.set in throttle_success raised a TypeError for clients with no history yet. The change was reverted the next day.",
+ "why": "Some cache setups store values as JSON. JSON knows lists but not deques, so writing a deque fails. It only hits clients with no history yet, because a history that already exists comes back from a JSON cache as a list, and then the deque() default is never used. Local memory caches pickle values, which handles a deque fine, so the problem did not show up there.",
+ "quote": "Revert \"pick deque instead of list (#7849)\" (#7872)",
+ "lesson": "Anything you put in a cache, a queue or a session may be serialized. Before changing its type, check that every backend can store the new type.",
+ "links": [
+  {
+   "label": "DRF discussion #7870",
+   "url": "https://github.com/encode/django-rest-framework/discussions/7870"
+  }
+ ]
+}

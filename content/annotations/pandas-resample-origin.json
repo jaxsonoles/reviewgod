@@ -1,0 +1,40 @@
+{
+ "id": "pandas-resample-origin",
+ "kind": "bug",
+ "repo": "pandas-dev/pandas",
+ "original": "dfc4c3900a181e8a9dff724217d5a14e59ca2e4f",
+ "fix": "e74138cb1cd02211ecfa68e8ca187dcfc381f5f5",
+ "outcome": "revert",
+ "show": ["pandas/core/generic.py", "pandas/core/groupby/grouper.py", "pandas/core/resample.py"],
+ "prompt": "In pandas.resample(), first and last are the start and end timestamps of the data, and origin chooses the reference timestamp used to align bin boundaries (for example, aligning 17-minute bins to a specific anchor). This change makes Timestamp origins also affect non-tick frequencies such as month starts ('MS') and updates the range edge helper.",
+ "hint": "Pick a short series and a Timestamp origin outside it. What time range should the resampled index cover, and what range does it cover now?",
+ "category": "wrong-condition",
+ "difficulty": 2,
+ "answer": [
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2472, "code": "first = origin"},
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2474, "code": "last = origin"},
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2498, "code": "first = origin"}
+ ],
+ "near": [
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2471, "code": "if origin <= first:"},
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2473, "code": "elif origin >= last:"},
+  {"path": "pandas/core/resample.py", "side": "new", "line": 2497, "code": "if isinstance(origin, Timestamp):"}
+ ],
+ "diagnosis": {
+  "question": "What happens when resampling a short series with an earlier Timestamp origin?",
+  "options": [
+   "Resampling raises ValueError whenever origin is timezone-naive",
+   "The output index stretches back to origin and fills empty bins before the data",
+   "All observations before the first full frequency multiple after origin are dropped"
+  ],
+  "correct": 1
+ },
+ "happened": "The change shipped in pandas 2.1.0. A user then reported that resampling a 20-minute series with an origin 50 minutes earlier added empty bins all the way back to the origin. Pandas listed it as a regression, reverted the change 76 days after merge, and documented that origin only applies to tick frequencies.",
+ "why": "origin is meant to anchor the phase of the bins, not expand the data's time span. Assigning first = origin or last = origin stretched the output range out to the origin timestamp, generating empty bins across the gap (visible even in the updated 17W docstring example).",
+ "quote": "note that origin only takes effect for tick frequencies",
+ "lesson": "When a change alters the output of existing docstring examples, treat that as a warning and check that the old output was really wrong.",
+ "links": [
+  {"label": "pandas issue #55064", "url": "https://github.com/pandas-dev/pandas/issues/55064"},
+  {"label": "pandas PR #55077", "url": "https://github.com/pandas-dev/pandas/pull/55077"}
+ ]
+}
