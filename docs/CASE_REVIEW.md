@@ -2,7 +2,7 @@
 
 A case is reviewed by someone who did not write it. Assume nothing in it is right until you have seen the evidence.
 
-Do not read the annotation, the issue that proposed the case or the discussion on the pull request before step 1: they give the answer away. Run the commands from the root of the repository.
+Do not read the annotation, the issue that proposed the case or the discussion on the pull request before step 1: they give the answer away. [CONTRIBUTING.md](../CONTRIBUTING.md#the-blind-review) shows how to get only the case file from a pull request, so that you never run a contributor's code. Run the commands from the root of the repository.
 
 For each case, in this order:
 1. **Play it blind.** Run `python tools/build_cases.py --blind content/annotations/ID.json`. Do not open the annotation. Write down: approve or the line you would block on, why, and how sure you are. Then open the annotation.
@@ -13,7 +13,7 @@ For each case, in this order:
 6. **Diagnosis options.** Exactly one is right, and the two wrong ones are really wrong.
 7. **Writing.** Plain, short, kind, correct. No em dashes. Follows [CURATION.md](CURATION.md).
 
-Small fixes can go straight into the annotation. Then run `python tools/build_cases.py --check content/annotations/ID.json` again. If a case cannot be made fair and true, move it to `content/rejected/` with a `"rejected"` field saying why, so nobody spends time on it again.
+Suggest fixes in the pull request. Try them in your own copy of the file first, with `python tools/build_cases.py --check content/annotations/ID.json`. If a case cannot be made fair and true, move it to `content/rejected/` with a `"rejected"` field saying why, so nobody spends time on it again.
 
 When you are done, sign off in the pull request: say what you answered in step 1 and what you checked.
 

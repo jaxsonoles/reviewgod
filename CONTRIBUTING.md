@@ -139,15 +139,28 @@ Tell Git about the main repository once:
 git remote add upstream https://github.com/jaxsonoles/reviewgod.git
 ```
 
-Then take the number from the list of pull requests and get the case without seeing it:
+You run the tools from your own copy of `master`, and take only the case file from the pull request. **Never check out the contributor's branch or run code from it before a maintainer has read it:** the tools use your GitHub login.
+
+1. Take the number from the list of pull requests, and fetch it:
 
 ```sh
-git fetch upstream master pull/NUMBER/head:case-review
-git checkout case-review
+git fetch --force upstream master pull/NUMBER/head:case-review
+git checkout --detach upstream/master
 git diff --name-only upstream/master...case-review
 ```
 
-The last command prints only the names of the files. Run `--blind` on the one in `content/annotations/`, write down your answer, and only then open the file.
+2. Read the list of file names. A new case may change one file, `content/annotations/ID.json`. A correction may also change `content/cases.json` and `content/licenses.json`. **If anything else is on the list, stop and tell a maintainer in the pull request.**
+3. Copy that one file into your own folder, and play it:
+
+```sh
+git restore --source=case-review -- content/annotations/ID.json
+python tools/build_cases.py --blind content/annotations/ID.json
+```
+
+4. Write down your answer. Only then open the file, and check it with `--check` and [docs/CASE_REVIEW.md](docs/CASE_REVIEW.md).
+5. Afterwards, clean up. For a new case, delete the file with `git clean -f content/annotations/ID.json`. For a correction, put the old one back with `git restore content/annotations/ID.json`. Then go back to your own branch with `git checkout`.
+
+The same steps work for the next pull request.
 
 ## Change the app
 
