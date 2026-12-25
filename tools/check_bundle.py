@@ -70,12 +70,14 @@ MOST_PAGES = 20
 WHAT_TO_DO = f"""
 {BUNDLE} is made by a tool and never edited by hand. To change a case:
   1. Change its file in content/annotations/.
-  2. Merge the newest master of the main repository into your branch, and take its {BUNDLE}.
+  2. Merge the newest master of the main repository into your branch, and take its {BUNDLE} and {LICENCES}.
   3. Run: python tools/build_cases.py --only ID      (the id of your case; more than one is fine)
-  4. Commit your annotation and {BUNDLE} together.
+  4. Commit your annotation, {BUNDLE} and {LICENCES} together.
 If the problem is in a case you did not touch, leave the bundle alone and say so in the pull request: a
 maintainer rebuilds it. See "Correct a case that is already in the game" in CONTRIBUTING.md.
-{LICENCES} is made by the same tool. It has one licence for each project that has a case."""
+{LICENCES} is made by the same tool, with one licence for each project that has a case. --only keeps the
+licences that are there, so step 2 is what repairs a wrong one. If it is wrong on master too, a maintainer builds
+everything: python tools/build_cases.py"""
 
 
 def same(a: object, b: object) -> bool:
@@ -232,7 +234,8 @@ def against_base(bundle: dict, base: dict, annotations: dict[str, dict], today: 
     changed = [c for c in bundle["cases"] if not same(c, before.get(c["id"]))]
     if bundle["builtAt"] != base["builtAt"] and \
             not (days_after_build(base, bundle["builtAt"]) >= -1 and days_after_build(bundle, today.isoformat()) >= -1):
-        out.append(f"the bundle: builtAt is {bundle['builtAt']}, but it was {base['builtAt']} and today is {today}")
+        out.append(f"the bundle: builtAt is {bundle['builtAt']}, but it was {base['builtAt']} and today is {today}. "
+                   "If you take back an earlier change, build its case again after that: python tools/build_cases.py --only ID")
     for c in changed:
         # Only the cases that are as they were may have been checked by an earlier run.
         if c["kind"] == "clean" and days_after_build(bundle, c["outcome"]["checked"]) < -1:

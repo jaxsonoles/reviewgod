@@ -337,6 +337,62 @@ class MainTests(unittest.TestCase):
         self.only("flask-case")
         self.assertEqual(self.licences.read_bytes(), self.texts)
 
+    def check_against(self, base):
+        """check_bundle.py --base, where the base has these two files. GitHub answers as before."""
+        cases, licences = (json.loads(b.decode("utf-8")) for b in base)
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        self.hub.responses[f"repos/{fakes.REPO}/commits"] = []  # the licence files have no older version
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(check_bundle, "ROOT", self.root), mock.patch.object(check_bundle, "bundle_of", lambda _: cases), \
+                mock.patch.object(check_bundle, "licences_of", lambda _: licences), \
+                mock.patch.object(sys, "argv", ["check_bundle.py", "--base", "x"]), contextlib.redirect_stdout(out), \
+                mock.patch.dict("os.environ"):
+            code = check_bundle.main()
+        out.flush()
+        return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+    def both(self):
+        return self.bundle.read_bytes(), self.licences.read_bytes()
+
+    def test_a_revert_is_refused_until_its_case_is_built_again_as_the_message_says(self):
+        self.library()
+        old = self.both()
+        self.annotate(fakes.bug(since=2, hint="Which items?"))
+        self.only("click-total-none")
+        merged = self.both()
+        # git revert puts all three files back.
+        self.annotate(fakes.bug(since=2))
+        self.bundle.write_bytes(old[0])
+        code, out = self.check_against(merged)
+        self.assertEqual(code, 1)
+        self.assertIn("builtAt is 2026-12-20, but it was 2026-12-25", out)
+        command = re.search(r"take back an earlier change.*: python tools/build_cases\.py (--only) ID$", out, re.M)
+        self.assertIsNotNone(command, out)
+        self.assertEqual(self.run_main(command[1], "click-total-none")[0], 0)
+        self.assertEqual(self.check_against(merged)[0], 0)
+        self.assertEqual(self.read_bundle()["cases"], json.loads(old[0])["cases"])
+
+    def test_the_printed_steps_repair_a_wrong_licence_and_a_wrong_case(self):
+        self.library()
+        master = self.both()
+        self.annotate(fakes.bug(since=2, hint="Which items?"))
+        self.bundle.write_text(self.bundle.read_text(encoding="utf-8").replace("What can items be?", "Edited by hand."), encoding="utf-8")
+        self.licences.write_text(self.licences.read_text(encoding="utf-8").replace("BSD licence", "Do what you like"), encoding="utf-8")
+        for problem in ("Edited by hand.", "Do what you like"):
+            code, out = self.check_against(master)
+            self.assertEqual(code, 1)
+            self.assertIn(problem, out)
+            steps = dict(re.findall(r"^  (\d)\. (.*)$", out, re.M))
+            for name in re.findall(r"content/(\w+\.json)", steps["2"]):
+                (self.root / "content" / name).write_bytes(master[name == "licenses.json"])
+            args = re.search(r"python tools/build_cases\.py (--only ID)", steps["3"])[1].replace("ID", "click-total-none")
+            self.assertEqual(self.run_main(*args.split())[0], 0)
+            if problem == "Edited by hand.":  # the licence again, now with nothing else wrong
+                self.assertEqual(self.check_against(master)[0], 0)
+                self.licences.write_text(self.licences.read_text(encoding="utf-8").replace("BSD licence", "Do what you like"), encoding="utf-8")
+        self.assertEqual(self.check_against(master)[0], 0)
+        self.assertEqual(self.licences.read_bytes(), master[1])
+
     def test_only_needs_a_bundle_that_can_be_read(self):
         self.library()
         self.bundle.write_text("<<<<<<< HEAD\n", encoding="utf-8")

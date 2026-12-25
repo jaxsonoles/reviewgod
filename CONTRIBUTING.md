@@ -184,6 +184,10 @@ GitHub Actions runs the workflow, the tools and the tests as they are in the pul
 
 To add new cases, retire a case or bring in the newest licence texts, build everything with `python tools/build_cases.py`. It reads every case again, which takes several minutes the first time, and writes nothing when one of them no longer builds. Most often that is a clean case whose lines were changed upstream: correct it, or retire it by moving its annotation out of `content/annotations/`. Until then, `--only` still works for the other cases, also for new ones. Run `bun run check:schedule` afterwards: it fails when shifts change that players may already have.
 
+To take back a correction that was merged, revert it and then build its case again with `--only ID`. A revert alone also puts the old day of the build back, and the checks refuse a bundle that is older than the one on `master`.
+
+When a check stops because it asked GitHub for too much, read the pull request, and run the same check on your own computer with a higher limit. The comment next to `MOST_REQUESTS` in `tools/check_bundle.py` says how.
+
 A project that changes its licence file does not fail anyone's checks. The checks print a note about it when the tools change, and the next full build brings the new text in.
 
 ## Change the app
