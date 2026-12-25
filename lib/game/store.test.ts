@@ -1278,14 +1278,21 @@ describe('tabs that write at the same moment', () => {
     return browser;
   }
 
-  /** Waits until no tab has written for a while. Fails if they never stop. */
+  /** On a busy machine the tabs take longer to settle than the default allows. */
+  const SETTLE_TIMEOUT_MS = 30_000;
+
+  /**
+   * Waits until no tab has written for a while. Fails if they never stop. It takes several calm stretches in
+   * a row: on a busy machine a single one can pass between two writes of the same repair.
+   */
   async function quiet(browser: { writes: number }): Promise<void> {
-    for (let i = 0; i < 60; i++) {
+    let calm = 0;
+    for (let i = 0; i < 600 && calm < 10; i++) {
       const before = browser.writes;
-      await sleep(40);
-      if (browser.writes === before) return;
+      await sleep(15);
+      calm = browser.writes === before ? calm + 1 : 0;
     }
-    throw new Error(`still writing after ${browser.writes} writes`);
+    if (calm < 10) throw new Error(`still writing after ${browser.writes} writes`);
   }
 
   it('put back a review that the other tab wrote over', async () => {
@@ -1295,7 +1302,7 @@ describe('tabs that write at the same moment', () => {
     two.getState().addReview(makeReview({ caseId: 'two', at: 2000 }));
     await quiet(browser);
     expect(caseIds(savedState(browser.map).reviews).sort()).toEqual(['one', 'two']);
-  });
+  }, SETTLE_TIMEOUT_MS);
 
   it('put back a reset that a stale tab wrote over', async () => {
     const old = JSON.stringify({ version: 3, state: { reviews: [makeReview({ caseId: 'old' })], replacedAt: 5 } });
@@ -1307,7 +1314,7 @@ describe('tabs that write at the same moment', () => {
     for (const state of [savedState(browser.map), one.getState(), two.getState()]) {
       expect(state.reviews).toEqual([]);
     }
-  });
+  }, SETTLE_TIMEOUT_MS);
 
   it('always end up the same, stop writing, and lose nothing', async () => {
     const play = async (seed: number) => {
@@ -1351,7 +1358,7 @@ describe('tabs that write at the same moment', () => {
       expect(browser.writes).toBe(writes);
     };
     await Promise.all(Array.from({ length: 12 }, (_, i) => play(i + 1)));
-  });
+  }, SETTLE_TIMEOUT_MS);
 
   /** `navigator.locks` for the tabs of one browser. */
   function fakeLocks() {

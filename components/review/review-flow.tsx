@@ -205,7 +205,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           fresh={phase.fresh}
           moments={phase.moments}
           counted={counted}
-          comment={phase.fresh ? comment.trim() : undefined}
+          // A comment drafted on a line and then left behind by approving was never sent.
+          comment={phase.fresh && phase.review.decision.type === 'request-changes' ? comment.trim() : undefined}
           bottomInset={insets.bottom}
           actions={
             mode === 'tutorial' ? (
