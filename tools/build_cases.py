@@ -306,7 +306,9 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
 
 def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] | None = None) -> dict | None:
     """Every rule for an annotation, written once for build() and draft(). Add a rule here, with run.check(), and a way to
-    break it in tools/tests/test_build_agree.py. Only a draft can come back as None, or without its answer and outcome."""
+    break it in tools/tests/test_build_agree.py. A helper that can raise Bad, as find() and diff_file() do with need(), must be
+    called inside run.part(): called bare, it ends a draft at its first fault, with no list and no diff, and no test sees it.
+    Only a draft can come back as None, or without its answer and outcome."""
     def links() -> None:
         listed = a.get("links", [])
         if run.shaped(isinstance(listed, list), "links must be a list"):
@@ -587,7 +589,8 @@ def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = 
     built = {c["id"] for c in new}
     for c in old if not only else []:
         if c["id"] not in built and c.get("since", 1) <= season:
-            out.append(f"{c['id']} is in the bundle and would be taken out, which changes shifts players may already have. "
+            out.append(f"{c['id']} is in the bundle and would be taken out, which changes shifts players may already have "
+                       "(or, if it is the case of the tutorial, leaves the tutorial without its case). "
                        f"Retiring it does the same. Put content/annotations/{c['id']}.json back, or correct it if it was rejected. "
                        f'Only a case with "since": {season + 1} or later can be taken out now. If this one has to go, ask in an issue')
     return out
