@@ -128,15 +128,15 @@ export interface Day {
   plan: Planned[];
 }
 
-/** The first day from `from` on whose shift can be played with all of these verdicts in it. */
-export function dayWith(wanted: Verdict[], from: string = addDays(LAUNCH_DAY, 2)): Day {
-  for (let i = 0; i < 60; i++) {
-    const day = addDays(from, i);
+/** The first day, soon after launch, whose shift can be played with all of these verdicts in it. */
+export function dayWith(wanted: Verdict[], also: (plan: Planned[]) => boolean = () => true): Day {
+  for (let i = 2; i < 60; i++) {
+    const day = addDays(LAUNCH_DAY, i);
     const pack = dailyCases(day);
     const plan = assign(pack, wanted);
-    if (plan) return { day, pack, plan };
+    if (plan && also(plan)) return { day, pack, plan };
   }
-  throw new Error(`No shift within 60 days of ${from} allows ${wanted.join(', ')}`);
+  throw new Error(`No shift in the first 60 days allows ${wanted.join(', ')}`);
 }
 
 /** The day most tests are played on. */
