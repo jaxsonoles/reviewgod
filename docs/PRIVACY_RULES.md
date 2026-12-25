@@ -28,8 +28,9 @@ The game puts these things in the address of a page, and nothing else:
 | `?mode=` on a review | `shift`, `practice` or `oncall` |
 | `&pos=` on a shift review | its place in the shift, from 1 to 5 |
 | `&retry=1` on a review | the player asked to try the case again |
-| `&run=` on an on-call review | the number of the run: `run-` and the time it started, in milliseconds |
 | `/report?day=` | the day of the shift report |
+
+None of these is unique to a player, a visit or a run. Before [issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) was fixed, an on-call review also had `&run=` with the number of the run, which is the time it started. Such an address can still be in a history or a bookmark. The host gets the number once more each time a bookmark like that is opened. The game then takes it out of the address, so a reload no longer sends it.
 
 Addresses also stay in the browser's history. Anyone who gets a copied address can read what it holds.
 
@@ -64,6 +65,7 @@ The game adds no review, points or setting to them. "Copy details" on the error 
 | A copy of a save that was damaged, made before the game writes over it. It may hold reviews. | the same place: `got-through-game.corrupt-<time>` | "Reset progress" deletes them, and so does clearing the site or app data |
 | A test value, `1`, to find out whether saving works | local storage, in the browser version only: `got-through-game.check` | it is removed at once |
 | The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and a name made of the kind of play, the case, the on-call run, the day and whether it is a retry. On a phone, only in memory. | the review is done, or the tab or app is closed |
+| Which on-call run a case was last opened in, so that a page of an old run does not turn into one of a new run | the browser tab's session storage: `got-through-oncall:<case>`, with the number of the run. On a phone, only in memory. | the tab or app is closed |
 | The website's own files, for the offline copy | the browser's cache: `got-through-` and a version | a newer version replaces them, or the site data is cleared |
 
 The game sets no cookie and puts no name or contact detail in any of this.
@@ -72,7 +74,6 @@ The game sets no cookie and puts no name or contact detail in any of this.
 
 1. **Never ask who the player is.** No field for a name, age, birthday, email address, phone number, school, photo or location, not even an optional one.
 2. **Never recognise a player.** No tracking cookies, advertising IDs, device IDs, fingerprints or visitor IDs. The game adds nothing to a request that links one page load to another.
-   **Known exception, to be removed:** the number of an on-call run is in the address of its review pages. It stays the same for the whole run, so the host can see that page loads with the same number belong together. A new run gets a new number. [Issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) takes it out of the address. Do not add another one.
 3. **Never load anything from another company.** No ads, social media embeds, tracking pixels, or fonts, scripts, images or videos from another site.
 4. **Never send reports in the background.** No analytics, session recording or crash reporting service.
 5. **Never send free text anywhere on its own.** What a player types in the review comment box is at most shown back to them after the review. It is not saved or sent.
@@ -121,6 +122,8 @@ It cannot find:
 - requests made by the service worker and the other scripts in `tools/`
 - a new form field, a new value stored on the device, or something new in a page address, a report or a shared text
 
+`e2e/oncall-address.e2e.ts` plays an on-call run against a server that writes down every request, the service worker's included. It fails if an address holds anything but the game's own paths and the values in the table of addresses. It does not visit every screen.
+
 So the pull request template also asks whether a change adds a network request or stores anything new, and reviewers check the second list by hand.
 
 If the test stops a change that keeps to these rules, change the test and this page in the same pull request and explain why.
@@ -133,7 +136,7 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 
 > **Children**
 >
-> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab or the app.
+> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab or the app. So does a note of which on-call run you opened a case in, until you close the tab or the app.
 >
 > When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the address of the page, and what your browser says about itself, such as its kind and version, the system it runs on and your languages.
 >
@@ -141,4 +144,4 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 >
 > "Report a problem" opens a form on GitHub. When you press it, GitHub also receives the version of the game and whether you play in a browser or on a phone, with the version of the phone's system. After a crash, "Report on GitHub" adds the error and the screen it happened on. Nothing is published until you submit the form. What you submit is public, so do not include your name, your school or anything else about yourself.
 
-The page must also say what the web host logs and for how long, for visitors of every age. The host receives the page addresses in the table above, with the number of an on-call run as long as [issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) is open.
+The page must also say what the web host logs and for how long, for visitors of every age. The host receives the page addresses in the table above.
