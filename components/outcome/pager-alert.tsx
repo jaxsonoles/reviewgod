@@ -17,13 +17,15 @@ export function PagerAlert({ repo, days, onDismiss }: { repo: string; days: numb
     <Animated.View entering={NOTICE_IN} role="status" aria-live="polite">
       <View className="bg-popover border-border gap-1.5 rounded-xl border py-3 pl-3.5 pr-1.5">
         <View className="flex-row items-center gap-2">
-          <LogoMark size={18} />
-          <Text className="font-sans-medium min-w-0 shrink text-xs">Got Through on-call</Text>
-          <Text className="text-muted-foreground shrink-0 text-xs">· now</Text>
-          <View className="bg-bad-fill rounded px-1.5 py-0.5">
-            <Text className="font-mono-semibold text-[10px] text-white">SEV 2</Text>
+          {/* With large text these go on in a new line, and the button stays beside them. */}
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+            <LogoMark size={18} />
+            <Text className="font-sans-medium shrink text-xs">Got Through on-call</Text>
+            <Text className="text-muted-foreground text-xs">· now</Text>
+            <View className="bg-bad-fill rounded px-1.5 py-0.5">
+              <Text className="font-mono-semibold text-[10px] text-white">SEV 2</Text>
+            </View>
           </View>
-          <View className="flex-1" />
           <Button variant="ghost" size="icon" className="-my-3" onPress={onDismiss} accessibilityLabel="Dismiss the page">
             <Icon as={X} className="text-muted-foreground size-4" />
           </Button>

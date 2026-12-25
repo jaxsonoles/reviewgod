@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import licenses from '../content/licenses.json';
 import { rankFor } from '../lib/game/stats';
-import { button, caseWith, dayWith, expect, expectReviewing, madeReview, savedGame, seed, test, type StoredSave } from './helpers';
+import { button, caseWith, dayWith, expect, expectReviewing, growText, isFree, madeReview, savedGame, seed, test, type StoredSave } from './helpers';
 
 // Every dialog on low screens: 320×256 is a 1280×1024 window at 400% zoom (WCAG 1.4.10), 844×390 a phone on its side.
 
@@ -126,18 +126,6 @@ const scrollers = (dialog: Locator) =>
       .map((e) => e.getAttribute('aria-label') ?? 'no name')
   );
 
-/** Whether nothing lies over it, and it is where a finger can get at it. */
-const isFree = (part: Locator) =>
-  part.evaluate((el) => {
-    const { left, top, right, bottom } = el.getBoundingClientRect();
-    // Not in the very corner, which can be round.
-    const [x, y] = [Math.min(8, (right - left) / 4), Math.min(8, (bottom - top) / 4)];
-    return [[left + x, top + y], [right - x, bottom - y], [(left + right) / 2, (top + bottom) / 2]].every(([x, y]) => {
-      const hit = document.elementFromPoint(x, y);
-      return !!hit && (el.contains(hit) || hit.contains(el));
-    });
-  });
-
 for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, height: 390 }]) {
   for (const theme of ['light', 'dark'] as const) {
     test.describe(`on a screen of ${width}×${height}, ${theme}`, () => {
@@ -195,11 +183,7 @@ for (const { width, height, percent } of [{ width: 320, height: 480, percent: 20
 
     for (const kind of KINDS) {
       test(`${kind.what} can be read and answered`, async ({ page }) => {
-        await page.addInitScript((size) => {
-          const grow = () => document.documentElement?.style.setProperty('font-size', size);
-          grow();
-          document.addEventListener('DOMContentLoaded', grow);
-        }, `${percent}%`);
+        await growText(page, percent);
         const dialog = await opened(page, kind);
         const title = dialog.getByRole('heading', { name: kind.title, exact: true });
         expect(await title.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBe((16 * percent) / 100);
