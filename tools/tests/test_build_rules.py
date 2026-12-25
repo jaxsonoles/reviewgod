@@ -251,6 +251,30 @@ class BugCaseTests(BuildCase):
                 self.assertEqual(self.build(bug(**{field: "x" * limit}))[field], "x" * limit)
                 self.rejects(bug(**{field: "x" * (limit + 1)}), f"{field} is {limit + 1} chars, limit {limit}")
 
+    def test_the_curation_guide_names_every_key_the_builder_knows_and_no_other(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        fields = re.search(r"^## Fields\n(.+?)^## ", guide, re.M | re.S)[1]
+        # An entry starts with its field, or with two: "- `original` and `fix`: ...".
+        entries = {name: text for names, text in re.findall(r"^- ((?:`\w+`(?: and )?)+)(?: \([^)]*\))?: (.+)$", fields, re.M)
+                   for name in re.findall(r"`(\w+)`", names)}
+        self.assertEqual(sorted(entries), sorted(build_cases.ANNOTATION_KEYS))
+        for field, keys in (("answer", build_cases.LINE_KEYS), ("near", build_cases.LINE_KEYS),
+                            ("links", build_cases.LINK_KEYS), ("diagnosis", build_cases.DIAGNOSIS_KEYS)):
+            with self.subTest(field=field):
+                self.assertEqual(sorted(k for k in keys if f"`{k}`" not in entries[field]), [])
+
+    def test_the_fields_the_curation_guide_says_can_be_left_out_are_the_ones_that_can(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        said = {m[1] for m in re.finditer(r"^- `(\w+)`.*?(?:can be left out|Left out, it is)", guide, re.M)}
+        whole = bug(since=1, near=[], links=[], twoBranches=False)
+        self.assertEqual(set(whole), build_cases.ANNOTATION_KEYS)
+        optional = set()
+        for key in set(whole) - {"id"}:  # main() asks for that one
+            with contextlib.suppress(Bad, KeyError):
+                self.build({k: v for k, v in whole.items() if k != key})
+                optional.add(key)
+        self.assertEqual(said, optional)
+
     def test_the_categories_are_the_ones_in_the_curation_guide(self):
         guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
         listed = re.search(r"^- `category`: one of (.+)\.$", guide, re.M)[1].split(", ")
