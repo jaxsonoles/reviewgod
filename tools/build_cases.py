@@ -246,12 +246,15 @@ def split(cases: list[dict]) -> list[str]:
 
 
 def current_season() -> int:
-    """The season being played today, worked out as in lib/game/daily.ts."""
+    """The newest season any player is in right now, worked out as in lib/game/daily.ts."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
     launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
     length = re.search(r"SEASON_DAYS = (\d+)", source)
     need(launch and length, "LAUNCH_DAY or SEASON_DAYS not found in lib/game/daily.ts")
-    days = (dt.date.today() - dt.date.fromisoformat(launch[1])).days
+    # A day starts first at UTC+14. Players there are dealt a new season while the build machine
+    # may still be on the day before, so the season is taken from their date.
+    earliest = dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date()
+    days = (earliest - dt.date.fromisoformat(launch[1])).days
     return days // int(length[1]) + 1
 
 

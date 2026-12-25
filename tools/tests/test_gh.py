@@ -189,15 +189,16 @@ class NotFoundTests(GhCase):
             gh.api("repos/a/b")
         self.assertEqual(caught.exception.__cause__.code, 451)
 
-    # A bug: every code is cached as a 404. build_cases.licences stops when a NOTICE file is
-    # blocked (451), but on the next run takes the cached answer to mean there is no NOTICE.
-    @unittest.expectedFailure
+    # build_cases.licences stops when a NOTICE file is blocked (451). If the cache forgot the code,
+    # the next run would take the cached answer to mean there is no NOTICE.
     def test_the_cached_error_says_which_code_it_was(self):
-        self.replies = [error(451)]
-        for _ in range(2):
-            with self.assertRaises(gh.NotFound) as caught:
-                gh.api("repos/a/b")
-        self.assertEqual(getattr(caught.exception.__cause__, "code", None), 451)
+        for code in (404, 422, 451):
+            self.replies = [error(code)]
+            for _ in range(2):
+                with self.subTest(code=code), self.assertRaises(gh.NotFound) as caught:
+                    gh.api(f"repos/a/{code}")
+                self.assertEqual(getattr(caught.exception.__cause__, "code", None), code)
+        self.assertEqual(len(self.requests), 3)
 
 
 class RetryTests(GhCase):

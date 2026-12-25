@@ -99,7 +99,6 @@ describe('finding the file for a path', () => {
     const path = fc.array(fc.tuple(fc.constantFrom('/', '\\', '//'), piece), { maxLength: 6 }).map((p) => p.flat().join(''));
     fc.assert(
       fc.property(path, (p) => {
-        fc.pre(join(dist, p) !== dist); // the case in the todo below
         const file = resolveFile(dist, p);
         return file === null || file.startsWith(dist + sep);
       }),
@@ -107,8 +106,15 @@ describe('finding the file for a path', () => {
     );
   });
 
-  // Today resolveFile(dist, '/practice/..') is `dist` + '.html': a file next to the export.
-  it.todo('stays inside the export when the path comes back to its root, as in /practice%2f..');
+  it('stays inside the export when the path comes back to its root, as in /practice%2f..', async () => {
+    // `dist` + '.html' is a file next to the export, and it must not be served.
+    expect(resolveFile(dist, '/practice/..')).toBe(join(dist, 'index.html'));
+    expect(resolveFile(dist, '/')).toBe(join(dist, 'index.html'));
+    const port = await start();
+    for (const path of ['/practice%2f..', '/practice/..', '/..', '/.']) {
+      expect((await raw(port, path)).text).not.toContain('SECRET');
+    }
+  });
 });
 
 describe('answering a request', () => {

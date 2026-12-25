@@ -31,7 +31,9 @@ function isFile(path) {
 export function resolveFile(dist, pathname) {
   const base = normalize(join(dist, pathname));
   if (base !== dist && !base.startsWith(dist + sep)) return null;
-  return [base, base + '.html', join(base, 'index.html')].find(isFile) ?? null;
+  // The root itself has no '.html' twin: `dist` + '.html' is a file beside the export.
+  const candidates = base === dist ? [join(base, 'index.html')] : [base, base + '.html', join(base, 'index.html')];
+  return candidates.find(isFile) ?? null;
 }
 
 /**

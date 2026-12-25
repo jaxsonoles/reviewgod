@@ -21,9 +21,16 @@ class SeasonTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def season_on(self, day):
-        with mock.patch.object(build_cases, "dt", fakes.frozen(f"{day}T12:00:00")):
+    def season_on(self, day, utc_time="09:00:00"):
+        """The season at a UTC time. At 09:00 UTC every time zone east of UTC is on that same day."""
+        with mock.patch.object(build_cases, "dt", fakes.frozen(f"{day}T{utc_time}")):
             return build_cases.current_season()
+
+    def test_a_season_has_begun_once_it_has_begun_in_the_earliest_time_zone(self):
+        # 28 days after launch is 2027-01-13. It starts at 10:00 UTC the day before at UTC+14.
+        self.assertEqual(self.season_on("2027-01-12", "09:59:59"), 1)
+        self.assertEqual(self.season_on("2027-01-12", "10:00:00"), 2)
+        self.assertEqual(self.season_on("2026-12-15", "10:00:00"), 1)
 
     def test_a_season_starts_on_launch_day_and_every_28_days_after(self):
         for day, season in (("2026-12-15", 0), ("2026-12-16", 1), ("2027-01-12", 1), ("2027-01-13", 2), ("2027-02-10", 3)):
