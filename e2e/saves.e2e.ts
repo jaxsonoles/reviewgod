@@ -32,6 +32,8 @@ import {
   type Planned,
 } from './helpers';
 
+test.skip(({ isMobile }) => isMobile, 'Nothing here depends on the size of the screen');
+
 const { day, pack, plan } = dayWith(['caught', 'got-through', 'false-alarm']);
 
 /** Cases outside today's shift, each with a decision that ends the review at once. */
@@ -47,12 +49,15 @@ const notice = (page: Page) => page.getByRole('alert').filter({ visible: true, h
 // Two tabs (issue #2)
 // ---------------------------------------------------------------------------
 
+// Tabs are opened one after the other: Chromium can fail a tab that downloads the game while another tab is still
+// storing the same file. What the tests race on is the playing and the saving.
 test.describe('two tabs', () => {
   test('playing the same shift in two tabs at once keeps every review, in both', async ({ page, context }) => {
     test.slow();
     await seed(page, savedGame());
     const other = await openTab(context);
-    await Promise.all([openQueue(page), openQueue(other)]);
+    await openQueue(page);
+    await openQueue(other);
     await Promise.all([row(page, plan[0].item).click(), row(other, plan[1].item).click()]);
     await Promise.all([play(page, plan[0]), play(other, plan[1])]);
     await expectSaved(page, plan.slice(0, 2));
@@ -77,12 +82,10 @@ test.describe('two tabs', () => {
     const done: Planned[] = [];
     for (let round = 0; round < 3; round++) {
       const picks = extra.slice(round * tabs.length, (round + 1) * tabs.length);
-      await Promise.all(
-        tabs.map(async (tab, i) => {
-          await tab.goto(`/review/${picks[i].item.id}`);
-          await expectReviewing(tab, picks[i].item);
-        })
-      );
+      for (const [i, tab] of tabs.entries()) {
+        await tab.goto(`/review/${picks[i].item.id}`);
+        await expectReviewing(tab, picks[i].item);
+      }
       await Promise.all(tabs.map((tab) => button(tab, 'Approve').click()));
       done.push(...picks);
       await expectSaved(page, done);
@@ -110,7 +113,8 @@ test.describe('two tabs', () => {
     const second = { item, verdict: 'clean-approve', decision: { type: 'approve' } } as const;
     await seed(page, savedGame());
     const other = await openTab(context);
-    await Promise.all([openQueue(page), openQueue(other)]);
+    await openQueue(page);
+    await openQueue(other);
     await Promise.all([row(page, item).click(), row(other, item).click()]);
     await expectReviewing(other, item);
     await play(page, first);
@@ -125,7 +129,9 @@ test.describe('two tabs', () => {
   test('a setting changed in one tab and a review made in the other are both kept', async ({ page, context }) => {
     await seed(page, savedGame());
     const other = await openTab(context);
-    await Promise.all([page.goto('/you'), other.goto(`/review/${extra[0].item.id}`)]);
+    await page.goto('/you');
+    await expect(heading(page, 'Performance review', 1)).toBeVisible();
+    await other.goto(`/review/${extra[0].item.id}`);
     await expectReviewing(other, extra[0].item);
     await Promise.all([page.getByRole('radio', { name: 'Dark theme' }).click(), button(other, 'Approve').click()]);
     await expectSaved(page, [extra[0]]);
