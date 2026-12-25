@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { addDays } from '../lib/game/daily';
 import { contrast, NON_TEXT_MIN, paint, themeColours, THEMES, type Rgb, type Rgba } from '../components/test-contrast';
 import { button, dayWith, expect, madeReview, openQueue, packOf, savedGame, seed, test, text } from './helpers';
@@ -61,12 +61,29 @@ const boxes = (bar: Locator): Promise<Box[]> =>
 /** The shape of a bar, with every colour left out. */
 const shape = (of: Box[]) => of.map((b) => `${b.top}+${b.height}${b.edge ? ' outlined' : ''}${b.fill[3] > 0 ? ' filled' : ''}`).join(', ');
 
+/**
+ * Waits until the strip has measured its width and draws the days that fit in it: bars of at least 6px, 3px apart, for
+ * 14 to 90 days. Until then it draws 30, whatever the width.
+ */
+async function laidOutStrip(page: Page): Promise<Locator> {
+  const strip = page.getByRole('slider', { name: 'Daily uptime' });
+  await expect
+    .poll(() =>
+      strip.evaluate((el) => {
+        const fit = Math.floor((el.getBoundingClientRect().width + 3) / (6 + 3));
+        return el.childElementCount - Math.max(14, Math.min(90, fit));
+      })
+    )
+    .toBe(0);
+  return strip;
+}
+
 for (const theme of THEMES) {
   test(`every kind of day has a shape of its own that stands out, in the ${theme} theme`, async ({ page }) => {
     await seed(page, savedGame({ reviews: HISTORY, packs: PACKS, settings: { theme } }));
     await openQueue(page);
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
-    const strip = page.getByRole('slider', { name: 'Daily uptime' });
+    const strip = await laidOutStrip(page);
     const bars = strip.locator(':scope > *');
     const total = await bars.count();
     const shapes = new Set<string>();
@@ -109,6 +126,7 @@ for (const width of [320, 390, 1280]) {
     await page.setViewportSize(size);
     await seed(page, savedGame());
     await openQueue(page);
+    await laidOutStrip(page);
     const loaded = (await card(page).boundingBox())!.height;
     expect(Math.abs(loaded - waiting), `${waiting}px, then ${loaded}px`).toBeLessThanOrEqual(1);
   });

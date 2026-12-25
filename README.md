@@ -63,6 +63,12 @@ bunx playwright install chromium   # once
 bun run test:e2e         # plays the built game in a browser, desktop and phone
 ```
 
+To find browser tests that only pass on a fast machine, slow the browser's processor down. Every time limit grows with it, so what fails is a test that does not wait for what it needs:
+
+```sh
+CPU_SLOWDOWN=4 bun run test:e2e e2e/uptime-strip.e2e.ts --project=desktop --workers=1
+```
+
 Every pull request runs all of these on GitHub Actions (`.github/workflows/ci.yml`). Browser tests live in `e2e/` and are named `*.e2e.ts`. Unit tests sit next to the code they test and are named `*.test.ts`.
 
 `check:schedule` deals every day from `LAUNCH_DAY` to the end of the current season, before and after your change, and names the days that differ. A season counts as begun three days before it starts in the earliest time zone. It compares your files with the point where your branch left `origin/master`. To compare with another commit, name it: `bun run check:schedule <commit>`. While `LAUNCH_DAY` is more than three days away, no shift is protected.
