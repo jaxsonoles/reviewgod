@@ -1322,6 +1322,8 @@ Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in
             ("the neighbours do not agree", [a, x, b, x, c], [a, x, d, x, b, x, c], 2, {1, 2, 3, 4, 5}, []),
             ("its place is taken by the next one", [a, x, x, b, c], [a, x, b, c, d, x], 2, {1, 2, 3}, [x]),
             ("moved, with a copy where it was not", [a, x, b, c], [x, a, b, x, c], 2, {2, 3}, [x]),
+            ("a short added line that is there twice, moved alone between new lines",
+             [a, "return x", b, c, "return x", d], [a, b, "new 1", "return x", "new 2", c, "return x", d], 2, {1, 2}, ["return x"]),
         ):
             with self.subTest(name):
                 found, unknown = build_cases.follow([{"n": line, "t": "add"}], was, now)

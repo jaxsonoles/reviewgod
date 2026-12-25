@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import datetime as dt
 import json
+import os
 import random
 import re
 import sys
@@ -259,7 +260,13 @@ def bugs() -> int:
     searches: Counter = Counter()
 
     def write() -> None:
-        path.write_text(json.dumps(sorted([*allc, *earlier.values()], key=score, reverse=True), indent=1), encoding="utf-8")
+        # Next to the file first, and then moved into its place: a disk that fills up half way must not cost what was there.
+        new = path.with_name(path.name + ".new")
+        try:
+            new.write_text(json.dumps(sorted([*allc, *earlier.values()], key=score, reverse=True), indent=1), encoding="utf-8")
+            os.replace(new, path)
+        finally:
+            new.unlink(missing_ok=True)
 
     for repo in REPOS:
         new = mine_repo(repo, searches)

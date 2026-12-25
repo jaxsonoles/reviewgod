@@ -769,7 +769,10 @@ def follow(shown: list[dict], was: list[str], now: list[str]) -> tuple[set[int],
             while at[a] >= at[b]:
                 a, b = found(a - 1, -1), found(b + 1, 1)
         here |= set(range(at[a], at[b] + 1))
-        between = at[a] < at[b] and (len(text) <= SHORT_LINE or now[at[a]:at[b] - 1].count(text) >= was[a:b - 1].count(text))
+        # A short line around the change, such as "else:", is taken to be between its neighbours still. An added line is not:
+        # it is what the case is about.
+        short = l["t"] == "ctx" and len(text) <= SHORT_LINE
+        between = at[a] < at[b] and (short or now[at[a]:at[b] - 1].count(text) >= was[a:b - 1].count(text))
         if text and not gone and not between:
             lost.append(text)
     return here, lost

@@ -324,6 +324,26 @@ class StopTests(unittest.TestCase):
                 self.assertEqual(self.run_bugs(answers, ["a", "b"], ["b", "c"]),
                                  (code, said, total, file))
 
+    def test_a_disk_that_fills_up_while_the_file_is_written_costs_nothing_found_earlier(self):
+        write, real, left = Path.write_text, mine.bugs, []
+
+        def full(path, text, **more):
+            if path.name != "bugs.json.new":
+                return write(path, text, **more)
+            write(path, text[:20], **more)
+            raise OSError(28, "No space left on device")
+
+        def watched():
+            try:
+                return real()
+            finally:
+                left.append({p.name: sorted(c["original"]["sha"] for c in json.loads(p.read_text(encoding="utf-8"))) for p in mine.OUT.iterdir()})
+
+        n, none = 2 * len(mine.PHRASES), {"items": []}
+        with mock.patch.object(Path, "write_text", full), mock.patch.object(mine, "bugs", watched), self.assertRaisesRegex(OSError, "No space left"):
+            self.run_bugs([none] * n, ["a", "b"], ["b", "c"])
+        self.assertEqual(left, [{"bugs.json": ["a", "b"]}])
+
     def test_a_file_that_the_miner_did_not_write_is_left_alone(self):
         for text in ("found earlier", "{}x", "[1]", '[{"original": {"sha": "a"}, "fix": {"sha": "b"}}]'):
             with self.subTest(text):
