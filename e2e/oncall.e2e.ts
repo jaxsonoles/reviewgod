@@ -14,6 +14,7 @@ import {
   expectSaved,
   goTo,
   heading,
+  HOME_ZONE,
   LABEL,
   madeReview,
   openQueue,
@@ -28,6 +29,7 @@ import {
   text,
   TODAY,
   type Played,
+  zonedTime,
 } from './helpers';
 
 /** The order of the run in progress, as cases. */
@@ -290,6 +292,92 @@ test('a fast double tap on Take the pager opens one on-call page and Back return
   await page.goBack();
   await expect(heading(page, 'Today’s shift')).toBeVisible();
   await expect(text(page, 'From the library')).toBeHidden();
+});
+
+test('a second tap that is handled late, long after the first, still opens one on-call page', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  // A busy phone handles the second tap late, while the first page is still opening.
+  await button(page, 'Take the pager').evaluate((el) => {
+    const { now } = Date;
+    (el as HTMLElement).click();
+    Date.now = () => now() + 60_000;
+    (el as HTMLElement).click();
+    Date.now = now;
+  });
+  await expect(text(page, 'Page 1', true)).toBeVisible();
+  const opened = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('got-through-oncall:')));
+  expect(opened).toHaveLength(1);
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+});
+
+test.describe('a tap right after coming back is not taken for a double tap', () => {
+  /** Stops the time of day, so that however slow this machine is, no time passes between the taps. */
+  const stopTime = (page: Page) => page.clock.setFixedTime(zonedTime(TODAY, '10:30:00', HOME_ZONE));
+
+  const runId = async (page: Page) => (await readSave(page)).state.onCall.run?.id;
+
+  /** A run with one page handled, and two more whose right answer is to approve. */
+  async function seedRun(page: Page): Promise<GameCase[]> {
+    const done = caseWith(['got-through']);
+    // A run skips the cases of today's shift.
+    const today = new Set(dailyCases(TODAY).map((c) => c.id));
+    const cleans = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID && c.kind === 'clean' && !today.has(c.id)).slice(0, 2);
+    await seed(
+      page,
+      savedGame({
+        reviews: [madeReview(done, 'got-through', { day: TODAY, mode: 'oncall', run: 'run-1' })],
+        onCall: { run: { id: 'run-1', startedAt: 1, order: [done, ...cleans].map((c) => c.id) }, best: null },
+      })
+    );
+    return cleans;
+  }
+
+  for (const tab of ['Queue', 'Practice'] as const) {
+    test(`Take the pager on ${tab}, Back, and Take the pager again`, async ({ page }) => {
+      await seed(page, savedGame());
+      await openQueue(page);
+      if (tab === 'Practice') await goTo(page, 'Practice');
+      await stopTime(page);
+      await button(page, 'Take the pager').click();
+      await expect(text(page, 'Page 1', true)).toBeVisible();
+      const first = await runId(page);
+      await page.goBack();
+      await expect(text(page, 'Page 1', true)).toBeHidden();
+
+      await button(page, 'Take the pager').click();
+      await expect(text(page, 'Page 1', true)).toBeVisible();
+      await expect.poll(() => runId(page)).not.toBe(first);
+    });
+  }
+
+  test('Continue the run, Back, and Start over', async ({ page }) => {
+    await seedRun(page);
+    await page.goto('/oncall');
+    await stopTime(page);
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 2', true)).toBeVisible();
+    await page.goBack();
+    await button(page, 'Start over').click();
+    await button(page, 'Start a new run').click();
+    await expect(text(page, 'Page 1', true)).toBeVisible();
+    await expect(budget(page, 3)).toBeVisible();
+    await expect.poll(() => runId(page)).not.toBe('run-1');
+  });
+
+  test('Continue the run, Approve, Take a break, and Continue the run', async ({ page }) => {
+    const [second, third] = await seedRun(page);
+    await page.goto('/oncall');
+    await stopTime(page);
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 2', true)).toBeVisible();
+    await play(page, answer(second, true));
+    await button(page, 'Take a break').click();
+    await button(page, 'Continue the run').click();
+    await expect(text(page, 'Page 3', true)).toBeVisible();
+    await expectReviewing(page, third);
+  });
 });
 
 test('starting on call puts today’s unplayed shift cases last, and continuing an older run skips them', async ({ page }) => {

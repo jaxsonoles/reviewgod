@@ -4,7 +4,7 @@ import { plural } from '@/components/game/dates';
 import { firstReviewMap, reviewHref } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { ErrorBudget } from '@/components/oncall/error-budget';
-import { continueRun, startRun } from '@/components/oncall/start-run';
+import { continueRun, startRun, useReadyToOpen } from '@/components/oncall/start-run';
 import { PrRow } from '@/components/queue/pr-row';
 import { ShareButton } from '@/components/report/share-button';
 import { SectionTitle } from '@/components/shell/page';
@@ -44,6 +44,7 @@ const RULES = [
 export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function OnCallScreen() {
+  useReadyToOpen();
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);

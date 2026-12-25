@@ -6,12 +6,15 @@ import { LAUNCH_DAY } from '@/lib/game/daily';
 import { ERROR_BUDGET, onCallState, unplayedShiftIds } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 import { createSafePersistStorage, useGame } from '@/lib/game/store';
-import { mockExpoRouter, mockReactNative, resetRouterCalls, routerCalls } from '../test-mocks';
+import { failNextPush, mockExpoRouter, mockReactNative, resetRouterCalls, routerCalls } from '../test-mocks';
 
 mockReactNative();
 mockExpoRouter();
-const { continueRun, startRun } = await import('./start-run');
+const { continueRun, startRun, useReadyToOpen } = await import('./start-run');
 const { openedRun } = await import('./run-page');
+
+/** The player is back on a screen with a button for on call. */
+const comeBack = () => useReadyToOpen();
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -39,14 +42,12 @@ describe('startRun and continueRun', () => {
     removeItem: (name) => void saved.delete(name),
   };
 
-  let now = new Date(2026, 11, 16, 12, 0, 0).getTime();
-  const advance = (ms: number) => {
-    now += ms;
-    setSystemTime(new Date(now));
-  };
+  const NOON = new Date(2026, 11, 16, 12, 0, 0).getTime();
 
   beforeEach(() => {
-    advance(10_000);
+    // The clock stands still: nothing here may depend on time passing.
+    setSystemTime(new Date(NOON));
+    comeBack();
     saved.clear();
     resetRouterCalls();
     useGame.persist.setOptions({ storage: createSafePersistStorage(storage) });
@@ -96,7 +97,7 @@ describe('startRun and continueRun', () => {
     useGame.getState().addReview(makeOnCallReview(firstRun.order[0], firstRun.id, 'caught', 150));
     useGame.getState().addReview(makeOnCallReview(firstRun.order[1], firstRun.id, 'clean-approve', 100));
     resetRouterCalls();
-    advance(1000);
+    comeBack();
 
     startRun();
 
@@ -134,7 +135,7 @@ describe('startRun and continueRun', () => {
     const run = useGame.getState().onCall.run!;
     useGame.getState().addReview(makeOnCallReview(run.order[0], run.id, 'caught', 100));
     resetRouterCalls();
-    advance(1000);
+    comeBack();
 
     continueRun();
 
@@ -164,7 +165,7 @@ describe('startRun and continueRun', () => {
       useGame.getState().addReview(makeOnCallReview(run.order[i], run.id, 'got-through', 0));
     }
     resetRouterCalls();
-    advance(1000);
+    comeBack();
 
     continueRun();
     expect(routerCalls).toEqual([]);
@@ -232,7 +233,7 @@ describe('startRun and continueRun', () => {
     }
     expect(unplayedShiftIds(today, useGame.getState().reviews, useGame.getState().shift, useGame.getState().packs).size).toBe(0);
     resetRouterCalls();
-    advance(1000);
+    comeBack();
 
     continueRun();
     expect(routerCalls).toEqual([
@@ -246,43 +247,55 @@ describe('startRun and continueRun', () => {
     ]);
   });
 
-  it('ignores a second startRun or continueRun call while the first run is still opening', () => {
-    const start = Date.now();
+  it('ignores every further call while the first page is still opening, however late it is handled', () => {
     startRun();
     const firstRun = useGame.getState().onCall.run!;
     expect(routerCalls).toHaveLength(1);
 
-    // Same millisecond and within the cooldown window: ignored.
-    startRun();
-    setSystemTime(new Date(start + 500));
-    startRun();
-    setSystemTime(new Date(start + 799));
-    continueRun();
-
+    // At once, long after, and with the clock set back.
+    for (const later of [0, 799, 800, 60_000, -5000]) {
+      setSystemTime(new Date(NOON + later));
+      startRun();
+      continueRun();
+    }
     expect(useGame.getState().onCall.run).toEqual(firstRun);
     expect(routerCalls).toHaveLength(1);
-
-    // Once the cooldown passes, starting a new run works again.
-    setSystemTime(new Date(start + 800));
-    startRun();
-    expect(useGame.getState().onCall.run!.id).not.toBe(firstRun.id);
-    expect(routerCalls).toHaveLength(2);
   });
 
-  it('ignores a second continueRun call while the page is still opening, and unlocks if the clock goes back', () => {
-    const start = Date.now();
-    const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 5).map((c) => c.id);
-    useGame.setState({
-      onCall: { run: { id: 'run-open', startedAt: 1000, order: pool }, best: null },
-    });
+  it('starts and continues again as soon as the player is back, even in the same moment', () => {
+    startRun();
+    const firstRun = useGame.getState().onCall.run!;
 
+    comeBack();
     continueRun();
+    expect(useGame.getState().onCall.run).toEqual(firstRun);
+    expect(routerCalls).toHaveLength(2);
+
+    comeBack();
+    startRun();
+    expect(useGame.getState().onCall.run!.id).not.toBe(firstRun.id);
+    expect(routerCalls).toHaveLength(3);
+
+    // Coming back allows one page, not two.
+    startRun();
+    continueRun();
+    expect(routerCalls).toHaveLength(3);
+  });
+
+  it('can be tried again when the page could not be opened', () => {
+    failNextPush(new Error('no navigator'));
+    expect(() => startRun()).toThrow('no navigator');
+    expect(routerCalls).toEqual([]);
+
     continueRun();
     expect(routerCalls).toHaveLength(1);
+  });
 
-    // Backward clock jump does not keep the button locked.
-    setSystemTime(new Date(start - 5000));
+  it('is not held up by a call that had no page to open', () => {
     continueRun();
-    expect(routerCalls).toHaveLength(2);
+    expect(routerCalls).toEqual([]);
+
+    startRun();
+    expect(routerCalls).toHaveLength(1);
   });
 });

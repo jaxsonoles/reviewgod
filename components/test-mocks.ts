@@ -67,14 +67,27 @@ export interface RouterCall {
 
 export const routerCalls: RouterCall[] = [];
 
+/** Makes the next `router.push` throw instead of being recorded. */
+let pushError: Error | null = null;
+
+export function failNextPush(error: Error): void {
+  pushError = error;
+}
+
 export function resetRouterCalls(): void {
   routerCalls.length = 0;
+  pushError = null;
 }
 
 export function mockExpoRouter(): void {
   mock.module('expo-router', () => ({
     router: {
       push: (target: unknown) => {
+        if (pushError) {
+          const error = pushError;
+          pushError = null;
+          throw error;
+        }
         routerCalls.push({ method: 'push', target });
       },
       replace: (target: unknown) => {
@@ -84,5 +97,7 @@ export function mockExpoRouter(): void {
         routerCalls.push({ method: 'dismissTo', target });
       },
     },
+    // Outside React: calling the hook stands for its screen getting the focus.
+    useFocusEffect: (effect: () => void) => effect(),
   }));
 }
