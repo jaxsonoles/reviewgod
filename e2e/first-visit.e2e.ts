@@ -150,3 +150,12 @@ test('replaying the tutorial from the You page leaves the save as it was', async
   await expect(heading(page, 'Performance review', 1)).toBeVisible();
   expect(await rawSave(page)).toBe(before);
 });
+
+// Product bug: with reduced motion on, the text of the introduction stays at "visibility: hidden" when the page is
+// loaded directly or reloaded. Only Skip and Next are left on the screen.
+test.fixme('the introduction can be read after a reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+  await page.reload();
+  await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+});

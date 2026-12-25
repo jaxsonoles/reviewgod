@@ -307,3 +307,17 @@ test('a clipboard that throws is not called copied', async ({ page }) => {
 test.fixme('a clipboard that says no is not called copied', async ({ page }) => {
   await shareRefused(page, 'says no');
 });
+
+test.describe('with animations on', () => {
+  test.use({ contextOptions: { reducedMotion: 'no-preference' } });
+
+  test('the introduction, a hint and the verdict all arrive', async ({ page }) => {
+    const item = caseWith(['caught'], (c) => c.diagnosis !== null);
+    await page.goto('/');
+    await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+    await page.reload();
+    await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+    await page.goto(`/review/${item.id}`);
+    await play(page, { item, verdict: 'caught', decision: decisionFor(item, 'caught')! }, { hint: true });
+  });
+});
