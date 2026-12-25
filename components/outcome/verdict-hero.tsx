@@ -1,3 +1,4 @@
+import { Spoken } from '@/components/common/spoken';
 import { TONE_BG, TONE_TEXT, VERDICT } from '@/components/game/verdict-meta';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { FOCUS_TARGET, type useMoveFocus } from '@/components/hooks/use-move-focus';
@@ -60,6 +61,8 @@ export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh, t
   const reduced = useReducedMotion();
   const landing = useLanding(meta.tone, fresh && !reduced);
   const shown = useCountUp(points, { play: fresh, duration: 650, delay: 250 });
+  // The number still counts up when a screen reader gets to it.
+  const counting = counted && points > 0;
   const label = !counted ? uncountedLabel : points === 0 ? 'No points this time' : `+${shown} points`;
 
   return (
@@ -77,9 +80,8 @@ export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh, t
           {meta.title}
         </Text>
         <Text className="text-muted-foreground text-base leading-6">{meta.line}</Text>
-        <Text
-          className={cn('font-mono-semibold pt-1 text-sm', TONE_TEXT[meta.tone])}
-          accessibilityLabel={counted && points > 0 ? `${points} points` : label}>
+        {counting ? <Spoken>{`${points} points`}</Spoken> : null}
+        <Text className={cn('font-mono-semibold pt-1 text-sm', TONE_TEXT[meta.tone])} aria-hidden={counting}>
           {label}
         </Text>
       </Animated.View>

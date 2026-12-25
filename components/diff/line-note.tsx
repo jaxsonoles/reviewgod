@@ -11,6 +11,8 @@ export interface LineNote {
   tone: 'fault' | 'near' | 'yours';
   /** empty: pin the line open without drawing a marker */
   label: string;
+  /** what a screen reader says with the line itself, as the marker only comes after it or after the lines below it */
+  spoken?: string;
 }
 
 const STYLE = {

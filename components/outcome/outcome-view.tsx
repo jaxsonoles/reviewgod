@@ -56,7 +56,7 @@ const YOURS_LABEL: Record<Review['verdict'], string> = {
   'false-alarm': 'You blocked here',
 };
 
-/** One label per run of adjacent fault lines, under the last one; the rest stay pinned but unlabelled. */
+/** One label per run of adjacent fault lines, under the last one; the rest stay pinned but unlabelled. Each says it. */
 function faultNotes(answer: GameCase['answer']): LineNote[] {
   const sorted = [...answer].sort((a, b) => a.path.localeCompare(b.path) || a.side.localeCompare(b.side) || a.line - b.line);
   return sorted.map((ref, i) => {
@@ -64,7 +64,12 @@ function faultNotes(answer: GameCase['answer']): LineNote[] {
     const prev = sorted[i - 1];
     const continues = !!next && next.path === ref.path && next.side === ref.side && next.line === ref.line + 1;
     const inRun = continues || (!!prev && prev.path === ref.path && prev.side === ref.side && prev.line === ref.line - 1);
-    return { ref, tone: 'fault', label: continues ? '' : inRun ? 'The lines that broke' : 'The line that broke' };
+    return {
+      ref,
+      tone: 'fault',
+      label: continues ? '' : inRun ? 'The lines that broke' : 'The line that broke',
+      spoken: inRun ? 'one of the lines that broke' : 'the line that broke',
+    };
   });
 }
 

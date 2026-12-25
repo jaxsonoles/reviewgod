@@ -1,3 +1,4 @@
+import { Spoken } from '@/components/common/spoken';
 import { formatDuration, plural } from '@/components/game/dates';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { Text } from '@/components/ui/text';
@@ -21,16 +22,18 @@ export function TimeVsHistory({ seconds, days, play }: { seconds: number; days: 
   return (
     <Animated.View
       entering={FadeIn.delay(250).duration(300).reduceMotion(ReduceMotion.System)}
-      className="border-good/30 bg-good-subtle gap-1 rounded-xl border px-4 py-3.5"
-      accessible
-      accessibilityLabel={`You spotted in ${time} what went unfixed for ${plural(days, 'day')}.`}>
-      <Text className="text-foreground text-lg leading-7">
-        You spotted in <Text className="font-mono-semibold text-good text-lg">{time}</Text>
-      </Text>
-      <View className="flex-row flex-wrap items-baseline">
-        <Text className="text-foreground text-lg leading-7">what went unfixed for </Text>
-        <Text className="font-mono-semibold text-good text-[28px] leading-9">{shown}</Text>
-        <Text className="text-foreground text-lg leading-7"> {days === 1 ? 'day' : 'days'}.</Text>
+      className="border-good/30 bg-good-subtle rounded-xl border px-4 py-3.5">
+      {/* One sentence, with the number it counts up to. */}
+      <Spoken>{`You spotted in ${time} what went unfixed for ${plural(days, 'day')}.`}</Spoken>
+      <View className="gap-1" aria-hidden>
+        <Text className="text-foreground text-lg leading-7">
+          You spotted in <Text className="font-mono-semibold text-good text-lg">{time}</Text>
+        </Text>
+        <View className="flex-row flex-wrap items-baseline">
+          <Text className="text-foreground text-lg leading-7">what went unfixed for </Text>
+          <Text className="font-mono-semibold text-good text-[28px] leading-9">{shown}</Text>
+          <Text className="text-foreground text-lg leading-7"> {days === 1 ? 'day' : 'days'}.</Text>
+        </View>
       </View>
     </Animated.View>
   );

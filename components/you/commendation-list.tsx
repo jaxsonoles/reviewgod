@@ -12,13 +12,14 @@ function earnedOn(at: number): string {
 /** Earned ones with their date; the rest say how to earn them. */
 export function CommendationList({ items }: { items: Commendation[] }) {
   return (
-    <View className="border-border overflow-hidden rounded-lg border">
+    <View role="list" className="border-border overflow-hidden rounded-lg border">
       {items.map((c, i) => {
         const when = c.earnedAt === null ? null : earnedOn(c.earnedAt);
         const earned = when !== null;
         return (
           <View
             key={c.id}
+            role="listitem"
             className={cn('flex-row items-start gap-3 px-4 py-3', i > 0 && 'border-border border-t')}
             accessible
             accessibilityLabel={`${c.title}. ${when ? `Earned ${when}.` : 'Not earned yet.'} ${c.description}`}>
