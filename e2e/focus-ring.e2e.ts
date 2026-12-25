@@ -310,6 +310,29 @@ for (const theme of THEMES) {
       expect(await checkRings(page)).toContainEqual(expect.stringMatching(/^Commendation earned: /));
     });
 
+    test('the focus shows on the main part after a skip, and on the title of a screen the keyboard opened', async ({ page }) => {
+      await seed(page, save());
+      await openQueue(page);
+      await expectTheme(page);
+      const shown = async () => {
+        const stop = await look(page);
+        return stop === null || stop === 'again' ? 'nothing new has the focus' : problem(stop);
+      };
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      expect(await shown()).toBeNull();
+      await page.getByRole('navigation').getByRole('link', { name: 'You', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await expect(heading(page, 'Performance review', 1)).toBeFocused();
+      expect(await shown()).toBeNull();
+      await page.getByRole('link', { name: /^How cases are made/ }).focus();
+      await page.keyboard.press('Enter');
+      await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+      expect(await shown()).toBeNull();
+    });
+
     test('j and k show the line they are on', async ({ page }) => {
       await seed(page, save());
       await page.goto(`/review/${item.id}`);

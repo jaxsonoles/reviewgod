@@ -1,5 +1,22 @@
 import type { Page } from '@playwright/test';
-import { button, dayWith, decide, expect, goTo, heading, madeReview, openQueue, packOf, plainTitle, savedGame, seed, test } from './helpers';
+import {
+  button,
+  caseWith,
+  dayWith,
+  decide,
+  decisionFor,
+  expect,
+  goTo,
+  heading,
+  madeReview,
+  openQueue,
+  packOf,
+  plainTitle,
+  play,
+  savedGame,
+  seed,
+  test,
+} from './helpers';
 
 const { day, plan } = dayWith(['caught'], ([first]) => first.verdict === 'caught' && first.item.diagnosis !== null);
 test.use({ day });
@@ -12,6 +29,8 @@ const TABS = [
   ['Post-mortems', 'Post-mortems'],
   ['You', 'Performance review'],
 ] as const;
+
+const onNothing = (page: Page): Promise<boolean> => page.evaluate(() => document.activeElement === document.body);
 
 /** One main part, one h1 inside it, headings that skip no level, and landmarks that are not inside each other. */
 async function expectSound(page: Page, where: string): Promise<void> {
@@ -139,7 +158,7 @@ test('the first Tab offers to skip the navigation', async ({ page, isMobile }) =
 test('the focus goes to the title of a screen that opens, but not of a page that loads', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  expect(await onNothing(page)).toBe(true);
   for (const [name, title] of [...TABS.slice(1), TABS[0]]) {
     await goTo(page, name);
     await expect(heading(page, title, 1)).toBeFocused();
@@ -147,6 +166,83 @@ test('the focus goes to the title of a screen that opens, but not of a page that
   await goTo(page, 'You');
   await page.getByRole('link', { name: /^How cases are made/ }).click();
   await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+});
+
+test('the focus goes to the title of a screen that comes back', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  // By the button at the top and by the button of the browser, for each kind of screen that can lie over another.
+  await goTo(page, 'You');
+  for (const back of [() => page.getByRole('button', { name: /^Back to / }).click(), () => page.goBack()]) {
+    await page.getByRole('link', { name: /^How cases are made/ }).click();
+    await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+    await back();
+    await expect(heading(page, 'Performance review', 1)).toBeFocused();
+  }
+  await goTo(page, 'Practice');
+  for (const back of [() => page.getByRole('button', { name: /^Back to / }).click(), () => page.goBack()]) {
+    await page.getByRole('link', { name: new RegExp(`^${item.repo}: `) }).first().click();
+    await expect(button(page, 'Approve')).toBeVisible();
+    await back();
+    await expect(heading(page, 'Practice', 1)).toBeFocused();
+  }
+});
+
+test('the focus goes to the title of the first page as well, once the player has left it and come back', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto('/oncall');
+  await expect(heading(page, 'On call', 1)).toBeVisible();
+  expect(await onNothing(page)).toBe(true);
+  await button(page, 'Take the pager').click();
+  await expect(button(page, 'Approve')).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, 'On call', 1)).toBeFocused();
+});
+
+test('the focus goes to the verdict of a review that comes back from under the You page', async ({ page }) => {
+  const old = caseWith(['caught'], (c) => c.outcome.type !== 'held' && c.outcome.daysLive > 366);
+  await seed(page, savedGame());
+  await page.goto(`/review/${old.id}`);
+  await play(page, { item: old, verdict: 'caught', decision: decisionFor(old, 'caught')! });
+  await page.getByRole('link', { name: /^Commendation earned: / }).click();
+  await expect(heading(page, 'Performance review', 1)).toBeFocused();
+  await page.goBack();
+  await expect(heading(page, 'Caught it', 1)).toBeFocused();
+});
+
+test('a dialog gives the focus back to what opened it, not to the title', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  // Opened, and then come back to: both ways in which the title of this screen takes the focus.
+  await goTo(page, 'You');
+  await page.getByRole('link', { name: /^How cases are made/ }).click();
+  await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+  await page.goBack();
+  await expect(heading(page, 'Performance review', 1)).toBeFocused();
+  await button(page, 'Reset').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  await expect(button(page, 'Reset')).toBeFocused();
+  // Longer than a title keeps trying to take the focus.
+  await page.waitForTimeout(1200);
+  await expect(button(page, 'Reset')).toBeFocused();
+});
+
+test('a page that is loaded again leaves the first Tab to the skip link', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Phones have no keyboard to play with');
+  await seed(page, savedGame());
+  await openQueue(page);
+  await goTo(page, 'Practice');
+  await expect(heading(page, 'Practice', 1)).toBeFocused();
+  await page.reload();
+  await expect(button(page, 'Next unreviewed case')).toBeVisible();
+  // Longer than a title keeps trying to take the focus.
+  await page.waitForTimeout(1200);
+  expect(await onNothing(page)).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
 });
 
 test('a new player who skips the introduction lands on the title of the queue', async ({ page }) => {

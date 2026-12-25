@@ -68,9 +68,11 @@ test('a hint that is already there does not take the focus', async ({ page }) =>
   await first.click();
   await button(page, 'Ask a teammate').click();
   await expect(text(page, item.hint)).toBeVisible();
-  // Not with a click on the row, which would keep the focus, and a hint never takes it from something else.
   await page.goBack();
   await expect(first).toBeVisible();
+  await expect(heading(page, 'Queue', 1)).toBeFocused();
+  // A hint never takes the focus from something else, so nothing may have it for what comes now.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   // The title gets the focus last in any case. A screen reader would still start on the hint, so every stop counts.
   await page.evaluate(() => {
