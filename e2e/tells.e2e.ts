@@ -1,0 +1,86 @@
+import type { GameCase } from '@/lib/game/types';
+import { CASES, CATEGORY_LABELS, TUTORIAL_CASE_ID } from '../lib/game/cases';
+import { button, dayWith, expect, expectReviewing, goTo, openQueue, plainTitle, row, savedGame, seed, test } from './helpers';
+
+// Honesty rule: nothing before the verdict may tell a bug from a clean change.
+
+const cases = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID);
+const pick = (of: string, test: (c: GameCase) => boolean) => ({ of, item: cases.find(test) });
+
+/** The kinds of change that used to stand out, next to an ordinary clean one. */
+const SAMPLE = [
+  pick('a clean change', (c) => c.kind === 'clean'),
+  pick('an ordinary bug', (c) => c.kind === 'bug' && c.pr !== null && ['main', 'master'].includes(c.pr.base)),
+  pick('a bug pushed without a pull request', (c) => c.kind === 'bug' && c.pr === null),
+  pick('a bug merged into another branch', (c) => c.kind === 'bug' && c.pr !== null && !['main', 'master'].includes(c.pr.base)),
+].filter((s): s is { of: string; item: GameCase } => s.item !== undefined);
+
+const LEVEL = { 1: 'Easy', 2: 'Medium', 3: 'Hard' } as const;
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+const size = (c: GameCase) => ({ add: c.files.reduce((n, f) => n + f.add, 0), del: c.files.reduce((n, f) => n + f.del, 0) });
+const squash = (s: string) => s.replace(/[\s\u00a0]+/g, ' ').trim();
+
+for (const { of, item } of SAMPLE) {
+  test(`the header of ${of} holds only the project, title, size and difficulty`, async ({ page }) => {
+    await seed(page, savedGame());
+    await page.goto(`/review/${item.id}`);
+    await expectReviewing(page, item);
+    const { add, del } = size(item);
+    // Everything the screen says from the top to the first button of the review.
+    const screen = squash(await page.locator('body').innerText());
+    const head = screen.slice(screen.indexOf(item.repo), screen.indexOf('Ask a teammate'));
+    const hidden = item.hiddenFiles ? ` ${item.hiddenFiles} test or doc ${item.hiddenFiles === 1 ? 'file' : 'files'} in this change not shown` : '';
+    expect(head).toBe(
+      squash(
+        `${item.repo} ${plainTitle(item.title)} Open +${add} -${del} ${count(item.files.length, 'file')} ${LEVEL[item.difficulty]}${hidden} Description ${item.prompt}`
+      ) + ' '
+    );
+
+    // Not in anything a screen reader or the browser's own tooltips can say, either.
+    const spoken = await page.evaluate(() =>
+      [...document.querySelectorAll('[aria-label], [title], [alt], [aria-description]')]
+        .flatMap((el) => ['aria-label', 'title', 'alt', 'aria-description'].map((a) => el.getAttribute(a) ?? ''))
+        .join('\n')
+    );
+    const secrets = [item.id, item.original.sha.slice(0, 7), item.category && CATEGORY_LABELS[item.category], item.pr && `#${item.pr.number}`];
+    for (const secret of secrets) if (secret) expect(`${screen}\n${spoken}`).not.toContain(secret);
+    await expect(page).toHaveTitle('Got Through');
+    await expect(button(page, 'Approve')).toBeEnabled();
+  });
+}
+
+test('every unreviewed row of the library is announced in the same words, bug or not', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  const pack = dayWith(['caught', 'got-through', 'false-alarm']).pack;
+  await goTo(page, 'Practice');
+  const said = await page.getByRole('link', { name: /Not reviewed yet\.$/ }).evaluateAll((all) =>
+    all.map((el) => ({ name: el.getAttribute('aria-label') ?? '', shown: (el as HTMLElement).innerText }))
+  );
+  expect(said).toHaveLength(CASES.length);
+  for (const [i, item] of CASES.entries()) {
+    const { add, del } = size(item);
+    const title = plainTitle(item.title);
+    expect(said[i].name).toBe(
+      `${item.repo}: ${title.replace(/[.\s]+$/, '')}. ${count(add, 'addition')}, ${count(del, 'deletion')}, ${LEVEL[item.difficulty]}. Not reviewed yet.`
+    );
+    const tag = pack.includes(item) ? ' In today’s shift' : '';
+    expect(squash(said[i].shown)).toBe(squash(`${item.repo} ${title} +${add} -${del} ${count(item.files.length, 'file')} ${LEVEL[item.difficulty]}${tag}`));
+  }
+});
+
+test('the pages the server sends for a review are the same for every case', async ({ request }) => {
+  const pages = await Promise.all(
+    cases.map(async ({ id }) => (await (await request.get(`/review/${id}`)).text()).replaceAll(id, 'the-case'))
+  );
+  expect(new Set(pages).size).toBe(1);
+});
+
+test('the number of a change is shown once it has been reviewed', async ({ page }) => {
+  const item = SAMPLE[1].item;
+  await seed(page, savedGame());
+  await page.goto(`/review/${item.id}`);
+  await button(page, 'Approve').click();
+  await button(page, 'Practice').click();
+  await expect(row(page, item)).toHaveAccessibleName(new RegExp(`#${item.pr!.number}: .* Reviewed: Got through\\.$`));
+});

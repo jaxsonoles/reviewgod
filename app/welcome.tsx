@@ -61,6 +61,13 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 
 export default function WelcomeScreen() {
   const [step, setStep] = React.useState(0);
+  // The first screen is in the page as it loads and must not wait for an animation: with reduced motion on,
+  // the fade never ran and the text stayed hidden. Only a change of step fades in.
+  const [moved, setMoved] = React.useState(false);
+  const go = (to: number) => {
+    setMoved(true);
+    setStep(to);
+  };
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
   const beat = BEATS[step];
@@ -87,7 +94,10 @@ export default function WelcomeScreen() {
             </Button>
           </View>
 
-          <Animated.View key={step} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} className="gap-6">
+          <Animated.View
+            key={step}
+            entering={moved ? FadeIn.duration(220).reduceMotion(ReduceMotion.System) : undefined}
+            className="gap-6">
             <View className="bg-accent size-12 items-center justify-center rounded-xl">
               <Icon as={beat.icon} className="text-accent-foreground size-6" />
             </View>
@@ -117,11 +127,11 @@ export default function WelcomeScreen() {
             </View>
             <View className="flex-row gap-3">
               {step > 0 ? (
-                <Button variant="outline" size="lg" className="flex-1" onPress={() => setStep(step - 1)}>
+                <Button variant="outline" size="lg" className="flex-1" onPress={() => go(step - 1)}>
                   <Text>Back</Text>
                 </Button>
               ) : null}
-              <Button size="lg" className="flex-[2]" onPress={last ? startTutorial : () => setStep(step + 1)}>
+              <Button size="lg" className="flex-[2]" onPress={last ? startTutorial : () => go(step + 1)}>
                 <Text>{last ? 'Start' : 'Next'}</Text>
                 <Icon as={ArrowRight} className="text-primary-foreground size-4" />
               </Button>
