@@ -8,7 +8,7 @@ We pledge to act and interact in ways that contribute to an open, welcoming, div
 
 ## Young contributors
 
-This is a game for students, so some people here are under 18. Assume that anyone you talk to may be.
+This is a game for students, so some people here may be under 18. Assume that anyone you talk to could be.
 
 * Do not ask anyone for their age, full name, school, location, photo or private contact details.
 * Keep project talk in public issues and pull requests. Do not move a conversation with a contributor to private messages.
