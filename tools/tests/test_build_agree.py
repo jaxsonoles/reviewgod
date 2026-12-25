@@ -100,6 +100,8 @@ BROKEN = {
     "an answer that is not in the diff": (bug(answer=[{**LINE, "line": 99}]),),
     "an answer without a path": (bug(answer=[{k: v for k, v in LINE.items() if k != "path"}]),),
     "an answer on line true": (bug(answer=[{**LINE, "line": True}]),),
+    "an answer on another side": (bug(answer=[{**LINE, "side": "Old"}]),),
+    "a near line on another side": (bug(near=[{**bug()["near"][0], "side": "both"}]),),
     "an unknown key in answer": (bug(answer=[{**LINE, "sides": "old"}]),),
     "the same answer line twice": (bug(answer=[LINE, LINE]),),
     "near is null": (bug(near=None),),

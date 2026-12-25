@@ -587,6 +587,14 @@ class BugCaseTests(BuildCase):
                          rf"^{re.escape(PATH)}:2 \(old\) is both an answer and a near line$")
             self.assertEqual(self.hub.asked, [])
 
+    def test_a_side_is_new_or_old_and_nothing_is_asked_for_before_that_is_known(self):
+        for field in ("answer", "near"):
+            for side in ("Old", "NEW", "both", "", " new"):
+                with self.subTest(field=field, side=side):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: [{**bug()[field][0], "side": side}]}), "^side must be new or old")
+                    self.assertEqual(self.hub.asked, [])
+
     def test_a_line_is_not_listed_twice_in_answer_or_near(self):
         for field, line in (("answer", bug()["answer"][0]), ("near", bug()["near"][0])):
             for code in (line["code"], f"  {line['code']}"):

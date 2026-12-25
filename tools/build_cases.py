@@ -496,7 +496,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
         for x in a.get(key, []) if counted.get(key) else []:
-            if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}"):
+            if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}") \
+                    and run.check(x["side"] in ("new", "old"), f"side must be new or old: {x}"):
                 ref_key = (x["path"], x["side"], x["line"])
                 if run.check(ref_key not in seen, f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"):
                     seen.add(ref_key)
