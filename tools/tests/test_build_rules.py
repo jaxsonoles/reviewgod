@@ -2,8 +2,10 @@
 import contextlib
 import io
 import re
+import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest import mock
 
 import fakes
@@ -12,6 +14,7 @@ import gh
 from build_cases import Bad
 from fakes import FIX, FIX_PARENT, HEAD, ORIGINAL, PARENT, PATH, REPO, bug, clean
 
+_REAL_API = gh.api
 SHORTER = "def total(items):\n    return sum(items or ())\n"
 OTHER = "src/click/utils.py"
 
@@ -483,20 +486,29 @@ class MergedTests(BuildCase):
         self.hub.compare(ORIGINAL, "stable%2F8.1.x", "diverged")
         self.rejects(bug(twoBranches=True, happened=told), "never merged into the main branch or stable/8.1.x of")
 
-    def test_the_answer_for_a_commit_that_was_not_merged_yet_is_not_taken_from_the_cache(self):
-        self.hub.compare(ORIGINAL, "HEAD", "diverged")
-        asked = []
+    def test_a_commit_that_was_not_merged_is_asked_for_once_in_a_run_and_again_in_the_next(self):
+        """With the real gh.api and its cache."""
+        asked, answers = [], []
 
-        def api(path, use_cache=True, **params):
-            if "/compare/" in path:
-                asked.append(use_cache)
-                self.assertEqual(params["page"], 2)  # the first page has every file of the difference
-                return {"status": "diverged" if use_cache else "ahead"}
-            return self.hub.api(path, use_cache, **params)
+        def urlopen(req, timeout=None):
+            asked.append(req.full_url)
+            answer = answers.pop(0)
+            if answer is None:
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+            return io.BytesIO(b'{"status": "%s"}' % answer)
 
-        with mock.patch.object(gh, "api", api):
-            self.build(clean())
-        self.assertEqual(asked, [True, False])
+        def merged():
+            return build_cases.not_merged(REPO, self.commit(ORIGINAL), None, False) is None
+
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(gh, "CACHE", Path(cache)), mock.patch.object(gh, "api", _REAL_API), \
+                mock.patch.object(gh, "_token", "t"), mock.patch.object(gh, "_requests", 0), \
+                mock.patch("urllib.request.urlopen", urlopen), mock.patch.dict("os.environ", {"CASES_MAX_REQUESTS": "9"}):
+            for answer, expected in ((b"diverged", False), (None, False), (b"diverged", False), (b"ahead", True)):
+                answers.append(answer)
+                self.assertEqual((merged(), answers), (expected, []))
+            self.assertTrue(merged())  # a commit that was merged stays merged
+        self.assertEqual(len(asked), 4)
+        self.assertIn("page=2", asked[0])  # the first page has every file of the difference
 
 
 class CleanCaseTests(BuildCase):

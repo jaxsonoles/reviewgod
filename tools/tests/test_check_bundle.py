@@ -58,9 +58,9 @@ class Hub(fakes.FakeGitHub):
         self.files.update({(sha, p): t for p, t in files.items() if t is not None})
         return sha
 
-    def api(self, path, /, use_cache=True, **params):
+    def api(self, path, /, use_cache=True, trust=None, **params):
         if path != f"repos/{fakes.REPO}/commits":
-            return super().api(path, use_cache, **params)
+            return super().api(path, use_cache, trust, **params)
         self.asked.append(path)
         if "path" in params:
             assert not use_cache, "a cached list can be days old"

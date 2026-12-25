@@ -199,17 +199,19 @@ def not_merged(repo: str, c: dict, pr: dict | None, two_branches: bool) -> str |
     if pr and pr["on_main"]:
         return None
     branches = ["HEAD"] + ([pr["base"]] if pr and two_branches else [])
-    # A commit that is in a branch stays there, so that answer can come from the cache. One that is not may be merged later.
-    for use_cache in (True, False):
-        for name in branches:
-            try:
-                # The first page also has the diff of up to 300 files, which can be megabytes. The status is on every page.
-                found = gh.api(f"repos/{repo}/compare/{c['sha']}...{urllib.parse.quote(name, safe='')}", use_cache=use_cache,
-                               per_page=1, page=2)
-            except gh.NotFound:  # the branch was deleted, or the two have no commit in common
-                continue
-            if found.get("status") in ("ahead", "identical"):
-                return None
+
+    def has_it(found: dict) -> bool:
+        return found.get("status") in ("ahead", "identical")
+
+    for name in branches:
+        try:
+            # A commit that is in a branch stays there, so that answer can come from the cache. One that is not may be merged
+            # later. The first page also has the diff of up to 300 files, which can be megabytes. The status is on every page.
+            found = gh.api(f"repos/{repo}/compare/{c['sha']}...{urllib.parse.quote(name, safe='')}", trust=has_it, per_page=1, page=2)
+        except gh.NotFound:  # the branch was deleted, or the two have no commit in common
+            continue
+        if has_it(found):
+            return None
     return (f"{c['sha']} was never merged into {' or '.join(['the main branch', *branches[1:]])} of {repo}. GitHub also shows "
             "commits of forks and of pull requests that were not merged. Use the commit that is in the history of the branch")
 
