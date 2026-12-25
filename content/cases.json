@@ -26,7 +26,7 @@
      "del": 2,
      "hunks": [
       {
-       "scope": "class AirflowSecurityManager(SecurityManager, LoggingMixin):",
+       "scope": "def has_all_dags_access(self):",
        "lines": [
         {
          "t": "ctx",
@@ -274,7 +274,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class AirflowSecurityManager(SecurityManager, LoggingMixin):",
+        "scope": "def has_all_dags_access(self):",
         "lines": [
          {
           "t": "ctx",
@@ -476,7 +476,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class PostgresHook(DbApiHook):",
+       "scope": "def get_conn(self):",
        "lines": [
         {
          "t": "ctx",
@@ -895,7 +895,7 @@
         ]
        },
        {
-        "scope": "class PostgresHook(DbApiHook):",
+        "scope": "def get_conn(self):",
         "lines": [
          {
           "t": "ctx",
@@ -1199,7 +1199,7 @@
      "del": 2,
      "hunks": [
       {
-       "scope": "class ScheduleEntry:",
+       "scope": "def __eq__(self, other):",
        "lines": [
         {
          "t": "ctx",
@@ -1456,7 +1456,7 @@
        ]
       },
       {
-       "scope": "class Scheduler:",
+       "scope": "def should_sync(self):",
        "lines": [
         {
          "t": "ctx",
@@ -1690,7 +1690,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class ScheduleEntry:",
+        "scope": "def __ne__(self, other):",
         "lines": [
          {
           "t": "ctx",
@@ -2423,7 +2423,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class Task:",
+       "scope": "def apply(self, args=None, kwargs=None,",
        "lines": [
         {
          "t": "ctx",
@@ -2578,7 +2578,7 @@
        ]
       },
       {
-       "scope": "class Task:",
+       "scope": "def apply(self, args=None, kwargs=None,",
        "lines": [
         {
          "t": "ctx",
@@ -2746,7 +2746,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class GroupResult(ResultSet):",
+       "scope": "def restore(cls, id, backend=None, app=None):",
        "lines": [
         {
          "t": "ctx",
@@ -2931,7 +2931,7 @@
        ]
       },
       {
-       "scope": "class EagerResult(AsyncResult):",
+       "scope": "def get(self, timeout=None, propagate=True,",
        "lines": [
         {
          "t": "ctx",
@@ -3156,7 +3156,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class Task:",
+        "scope": "def apply(self, args=None, kwargs=None,",
         "lines": [
          {
           "t": "ctx",
@@ -3311,7 +3311,7 @@
         ]
        },
        {
-        "scope": "class Task:",
+        "scope": "def apply(self, args=None, kwargs=None,",
         "lines": [
          {
           "t": "ctx",
@@ -3479,7 +3479,7 @@
       "del": 3,
       "hunks": [
        {
-        "scope": "class GroupResult(ResultSet):",
+        "scope": "def restore(cls, id, backend=None, app=None):",
         "lines": [
          {
           "t": "ctx",
@@ -3664,7 +3664,7 @@
         ]
        },
        {
-        "scope": "class EagerResult(AsyncResult):",
+        "scope": "def get(self, timeout=None, propagate=True,",
         "lines": [
          {
           "t": "ctx",
@@ -3848,7 +3848,7 @@
      "del": 6,
      "hunks": [
       {
-       "scope": "def prompt(",
+       "scope": "def prompt_func(text):",
        "lines": [
         {
          "t": "ctx",
@@ -4755,7 +4755,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class MimeTypes:",
+       "scope": "def guess_type(self, url, strict=True):",
        "lines": [
         {
          "t": "ctx",
@@ -4987,7 +4987,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class MimeTypes:",
+        "scope": "def guess_type(self, url, strict=True):",
         "lines": [
          {
           "t": "ctx",
@@ -5904,7 +5904,7 @@
      "del": 8,
      "hunks": [
       {
-       "scope": "class Frame:",
+       "scope": "def __str__(self):",
        "lines": [
         {
          "t": "ctx",
@@ -6149,7 +6149,7 @@
        ]
       },
       {
-       "scope": "class Traceback(Sequence):",
+       "scope": "def __eq__(self, other):",
        "lines": [
         {
          "t": "ctx",
@@ -6340,7 +6340,7 @@
        ]
       },
       {
-       "scope": "class Trace:",
+       "scope": "def __init__(self, trace):",
        "lines": [
         {
          "t": "ctx",
@@ -6501,7 +6501,7 @@
        ]
       },
       {
-       "scope": "class Filter(BaseFilter):",
+       "scope": "def _match_frame(self, filename, lineno):",
        "lines": [
         {
          "t": "ctx",
@@ -6788,7 +6788,7 @@
        ]
       },
       {
-       "scope": "class Snapshot:",
+       "scope": "def filter_traces(self, filters):",
        "lines": [
         {
          "t": "ctx",
@@ -7141,7 +7141,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class Traceback(Sequence):",
+        "scope": "def __eq__(self, other):",
         "lines": [
          {
           "t": "ctx",
@@ -7331,7 +7331,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class TestCase(object):",
+       "scope": "def _callCleanup(self, function, /, *args, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -7571,7 +7571,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class TestResult(object):",
+       "scope": "def _restoreStdout(self):",
        "lines": [
         {
          "t": "ctx",
@@ -7855,7 +7855,7 @@
       "del": 3,
       "hunks": [
        {
-        "scope": "class TestCase(object):",
+        "scope": "def _callCleanup(self, function, /, *args, **kwargs):",
         "lines": [
          {
           "t": "ctx",
@@ -8095,7 +8095,7 @@
       "del": 6,
       "hunks": [
        {
-        "scope": "class TestResult(object):",
+        "scope": "def _restoreStdout(self):",
         "lines": [
          {
           "t": "ctx",
@@ -8333,7 +8333,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class HTTPPasswordMgr:",
+       "scope": "def reduce_uri(self, uri, default_port=True):",
        "lines": [
         {
          "t": "ctx",
@@ -9687,7 +9687,7 @@
      "del": 14,
      "hunks": [
       {
-       "scope": "W014 = Warning(",
+       "scope": "def add_httponly_message(message):",
        "lines": [
         {
          "t": "ctx",
@@ -10090,7 +10090,7 @@
      "del": 5,
      "hunks": [
       {
-       "scope": "class Field(RegisterLookupMixin):",
+       "scope": "def __init__(",
        "lines": [
         {
          "t": "ctx",
@@ -10275,7 +10275,7 @@
        ]
       },
       {
-       "scope": "class Field(RegisterLookupMixin):",
+       "scope": "def get_pk_value_on_save(self, instance):",
        "lines": [
         {
          "t": "ctx",
@@ -10522,7 +10522,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class ModelAdminChecks(BaseModelAdminChecks):",
+       "scope": "def _check_list_display_item(self, obj, item, label):",
        "lines": [
         {
          "t": "ctx",
@@ -10763,7 +10763,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class ManyToManyField(RelatedField):",
+       "scope": "def _get_field_name(model):",
        "lines": [
         {
          "t": "ctx",
@@ -11682,7 +11682,7 @@
        ]
       },
       {
-       "scope": "class Options:",
+       "scope": "def total_unique_constraints(self):",
        "lines": [
         {
          "t": "ctx",
@@ -11973,7 +11973,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class Options:",
+        "scope": "def total_unique_constraints(self):",
         "lines": [
          {
           "t": "ctx",
@@ -12205,7 +12205,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class Query(BaseExpression):",
+       "scope": "def get_aggregation(self, using, aggregate_exprs):",
        "lines": [
         {
          "t": "ctx",
@@ -12372,7 +12372,7 @@
        ]
       },
       {
-       "scope": "class Query(BaseExpression):",
+       "scope": "def add_ordering(self, *ordering):",
        "lines": [
         {
          "t": "ctx",
@@ -12753,7 +12753,7 @@
       "del": 8,
       "hunks": [
        {
-        "scope": "class Query(BaseExpression):",
+        "scope": "def orderby_issubset_groupby(self):",
         "lines": [
          {
           "t": "ctx",
@@ -13033,7 +13033,7 @@
      "del": 14,
      "hunks": [
       {
-       "scope": "password_validators_help_text_html = lazy(_password_validators_help_text_html, s",
+       "scope": "def _password_validators_help_text_html(password_validators=None):",
        "lines": [
         {
          "t": "ctx",
@@ -13308,7 +13308,7 @@
        ]
       },
       {
-       "scope": "class UserAttributeSimilarityValidator:",
+       "scope": "def validate(self, password, user=None):",
        "lines": [
         {
          "t": "ctx",
@@ -13511,7 +13511,7 @@
        ]
       },
       {
-       "scope": "class CommonPasswordValidator:",
+       "scope": "def __init__(self, password_list_path=DEFAULT_PASSWORD_LIST_PATH):",
        "lines": [
         {
          "t": "ctx",
@@ -13849,7 +13849,7 @@
       "del": 7,
       "hunks": [
        {
-        "scope": "password_validators_help_text_html = lazy(_password_validators_help_text_html, s",
+        "scope": "def _password_validators_help_text_html(password_validators=None):",
         "lines": [
          {
           "t": "ctx",
@@ -14153,7 +14153,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):",
+       "scope": "def _create_like_index_sql(self, model, field):",
        "lines": [
         {
          "t": "ctx",
@@ -14396,7 +14396,7 @@
       "del": 3,
       "hunks": [
        {
-        "scope": "class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):",
+        "scope": "def _create_like_index_sql(self, model, field):",
         "lines": [
          {
           "t": "ctx",
@@ -14587,7 +14587,7 @@
         ]
        },
        {
-        "scope": "class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):",
+        "scope": "def _create_index_sql(",
         "lines": [
          {
           "t": "ctx",
@@ -14771,7 +14771,7 @@
      "del": 6,
      "hunks": [
       {
-       "scope": "class WhereNode(tree.Node):",
+       "scope": "def relabel_aliases(self, change_map):",
        "lines": [
         {
          "t": "ctx",
@@ -15040,7 +15040,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class WhereNode(tree.Node):",
+        "scope": "def relabel_aliases(self, change_map):",
         "lines": [
          {
           "t": "ctx",
@@ -15254,7 +15254,7 @@
      "del": 8,
      "hunks": [
       {
-       "scope": "from django.db import NotSupportedError",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -15409,7 +15409,7 @@
        ]
       },
       {
-       "scope": "class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):",
+       "scope": "def delete_model(self, model, handle_autom2m=True):",
        "lines": [
         {
          "t": "ctx",
@@ -15730,7 +15730,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):",
+        "scope": "def delete_model(self, model, handle_autom2m=True):",
         "lines": [
          {
           "t": "ctx",
@@ -16105,7 +16105,7 @@
        ]
       },
       {
-       "scope": "class DatabaseWrapper(BaseDatabaseWrapper):",
+       "scope": "def get_connection_params(self):",
        "lines": [
         {
          "t": "ctx",
@@ -16354,7 +16354,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class DatabaseWrapper(BaseDatabaseWrapper):",
+        "scope": "def get_connection_params(self):",
         "lines": [
          {
           "t": "ctx",
@@ -16574,7 +16574,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class ReadOnlyPasswordHashField(forms.Field):",
+       "scope": "def __init__(self, *args, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -16735,7 +16735,7 @@
        ]
       },
       {
-       "scope": "class UserCreationForm(forms.ModelForm):",
+       "scope": "def _post_clean(self):",
        "lines": [
         {
          "t": "ctx",
@@ -17035,7 +17035,7 @@
       "del": 7,
       "hunks": [
        {
-        "scope": "class BaseUserCreationForm(forms.ModelForm):",
+        "scope": "def _post_clean(self):",
         "lines": [
          {
           "t": "ctx",
@@ -17448,7 +17448,7 @@
        ]
       },
       {
-       "scope": "re_camel_case = _lazy_re_compile(r\"(((?<=[a-z])[A-Z])|([A-Z](?![A-Z]|$)))\")",
+       "scope": "def capfirst(x):",
        "lines": [
         {
          "t": "ctx",
@@ -18089,7 +18089,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "from __future__ import unicode_literals",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -18244,7 +18244,7 @@
        ]
       },
       {
-       "scope": "class ModelField(WritableField):",
+       "scope": "def attributes(self):",
        "lines": [
         {
          "t": "ctx",
@@ -18877,7 +18877,7 @@
        ]
       },
       {
-       "scope": "class CursorPagination(BasePagination):",
+       "scope": "def paginate_queryset(self, queryset, request, view=None):",
        "lines": [
         {
          "t": "ctx",
@@ -19140,7 +19140,7 @@
        ]
       },
       {
-       "scope": "class CursorPagination(BasePagination):",
+       "scope": "def get_next_link(self):",
        "lines": [
         {
          "t": "ctx",
@@ -19301,7 +19301,7 @@
        ]
       },
       {
-       "scope": "class CursorPagination(BasePagination):",
+       "scope": "def get_previous_link(self):",
        "lines": [
         {
          "t": "ctx",
@@ -19462,7 +19462,7 @@
        ]
       },
       {
-       "scope": "class CursorPagination(BasePagination):",
+       "scope": "def encode_cursor(self, cursor):",
        "lines": [
         {
          "t": "ctx",
@@ -19848,7 +19848,7 @@
         ]
        },
        {
-        "scope": "class CursorPagination(BasePagination):",
+        "scope": "def paginate_queryset(self, queryset, request, view=None):",
         "lines": [
          {
           "t": "ctx",
@@ -20111,7 +20111,7 @@
         ]
        },
        {
-        "scope": "class CursorPagination(BasePagination):",
+        "scope": "def get_next_link(self):",
         "lines": [
          {
           "t": "ctx",
@@ -20272,7 +20272,7 @@
         ]
        },
        {
-        "scope": "class CursorPagination(BasePagination):",
+        "scope": "def get_previous_link(self):",
         "lines": [
          {
           "t": "ctx",
@@ -20433,7 +20433,7 @@
         ]
        },
        {
-        "scope": "class CursorPagination(BasePagination):",
+        "scope": "def encode_cursor(self, cursor):",
         "lines": [
          {
           "t": "ctx",
@@ -20623,7 +20623,7 @@
      "del": 2,
      "hunks": [
       {
-       "scope": "import inspect",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -20778,7 +20778,7 @@
        ]
       },
       {
-       "scope": "class Field(object):",
+       "scope": "def fail(self, key, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -21080,7 +21080,7 @@
       "del": 3,
       "hunks": [
        {
-        "scope": "from django.core.validators import (",
+        "scope": "",
         "lines": [
          {
           "t": "ctx",
@@ -21235,7 +21235,7 @@
         ]
        },
        {
-        "scope": "class Field(object):",
+        "scope": "def fail(self, key, **kwargs):",
         "lines": [
          {
           "t": "ctx",
@@ -21598,7 +21598,7 @@
        ]
       },
       {
-       "scope": "class SimpleRateThrottle(BaseThrottle):",
+       "scope": "def allow_request(self, request, view):",
        "lines": [
         {
          "t": "ctx",
@@ -21922,7 +21922,7 @@
         ]
        },
        {
-        "scope": "class SimpleRateThrottle(BaseThrottle):",
+        "scope": "def allow_request(self, request, view):",
         "lines": [
          {
           "t": "ctx",
@@ -22112,7 +22112,7 @@
      "del": 2,
      "hunks": [
       {
-       "scope": "from django.utils.encoding import force_str",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -22496,7 +22496,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class _PackageBoundObject(object):",
+       "scope": "def __init__(self, import_name, template_folder=None, root_path=None):",
        "lines": [
         {
          "t": "ctx",
@@ -22808,7 +22808,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class _PackageBoundObject:",
+        "scope": "def __init__(self, import_name, template_folder=None, root_path=None):",
         "lines": [
          {
           "t": "ctx",
@@ -22998,7 +22998,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class ZWaveClimate(ZWaveBaseEntity, ClimateEntity):",
+       "scope": "def _set_modes_and_presets(self) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -23265,7 +23265,7 @@
       "del": 5,
       "hunks": [
        {
-        "scope": "class ZWaveClimate(ZWaveBaseEntity, ClimateEntity):",
+        "scope": "def _set_modes_and_presets(self) -> None:",
         "lines": [
          {
           "t": "ctx",
@@ -23491,7 +23491,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class ASGITransport(AsyncBaseTransport):",
+       "scope": "async def send(message: typing.Dict[str, typing.Any]) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -23720,7 +23720,7 @@
      "del": 12,
      "hunks": [
       {
-       "scope": "class URLPattern:",
+       "scope": "def __init__(self, pattern: str) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -24063,7 +24063,7 @@
      "del": 12,
      "hunks": [
       {
-       "scope": "class Channel(AbstractChannel, base.StdChannel):",
+       "scope": "def __init__(self, connection, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -24266,7 +24266,7 @@
        ]
       },
       {
-       "scope": "class Channel(AbstractChannel, base.StdChannel):",
+       "scope": "def _get_message_priority(self, message, reverse=False):",
        "lines": [
         {
          "t": "ctx",
@@ -24836,7 +24836,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class Channel(base.StdChannel):",
+       "scope": "def _delete(self, queue, *args, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -25241,7 +25241,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class Channel(base.StdChannel):",
+        "scope": "def _delete(self, queue, *args, **kwargs):",
         "lines": [
          {
           "t": "ctx",
@@ -25605,7 +25605,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "from vine import promise",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -25760,7 +25760,7 @@
        ]
       },
       {
-       "scope": "class QoS(virtual.QoS):",
+       "scope": "def _remove_from_indices(self, delivery_tag, pipe=None):",
        "lines": [
         {
          "t": "ctx",
@@ -26007,7 +26007,7 @@
       "del": 4,
       "hunks": [
        {
-        "scope": "from time import time",
+        "scope": "",
         "lines": [
          {
           "t": "ctx",
@@ -26162,7 +26162,7 @@
         ]
        },
        {
-        "scope": "class QoS(virtual.QoS):",
+        "scope": "def _remove_from_indices(self, delivery_tag, pipe=None):",
         "lines": [
          {
           "t": "ctx",
@@ -26513,7 +26513,7 @@
        ]
       },
       {
-       "scope": "class Channel(virtual.Channel):",
+       "scope": "def _connparams(self, asynchronous=False):",
        "lines": [
         {
          "t": "ctx",
@@ -26674,7 +26674,7 @@
        ]
       },
       {
-       "scope": "class Transport(virtual.Transport):",
+       "scope": "def on_poll_start():",
        "lines": [
         {
          "t": "ctx",
@@ -27112,7 +27112,7 @@
      "del": 13,
      "hunks": [
       {
-       "scope": "class BuildManager:",
+       "scope": "def __init__(",
        "lines": [
         {
          "t": "ctx",
@@ -27715,7 +27715,7 @@
       "del": 0,
       "hunks": [
        {
-        "scope": "class BuildManager:",
+        "scope": "def __init__(",
         "lines": [
          {
           "t": "ctx",
@@ -27899,7 +27899,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class State:",
+       "scope": "def __init__(self,",
        "lines": [
         {
          "t": "ctx",
@@ -28457,7 +28457,7 @@
       "del": 10,
       "hunks": [
        {
-        "scope": "class State:",
+        "scope": "def __init__(self,",
         "lines": [
          {
           "t": "ctx",
@@ -29143,7 +29143,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "NaN 12.3   33.0",
+       "scope": "def corrwith(self, other, axis: Axis = 0, drop=False, method=\"pearson\") -> Serie",
        "lines": [
         {
          "t": "ctx",
@@ -29562,7 +29562,7 @@
       "del": 33,
       "hunks": [
        {
-        "scope": "Parrot 2  Parrot       24.0",
+        "scope": "def corrwith(",
         "lines": [
          {
           "t": "ctx",
@@ -29950,7 +29950,7 @@
      "del": 8,
      "hunks": [
       {
-       "scope": "from pandas.core.dtypes.common import (",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -30551,7 +30551,7 @@
       "del": 13,
       "hunks": [
        {
-        "scope": "from pandas.core.dtypes.common import (",
+        "scope": "",
         "lines": [
          {
           "t": "ctx",
@@ -31106,7 +31106,7 @@
      "del": 6,
      "hunks": [
       {
-       "scope": "class NDFrame(PandasObject, indexing.IndexingMixin):",
+       "scope": "def resample(",
        "lines": [
         {
          "t": "ctx",
@@ -32001,7 +32001,7 @@
       "del": 6,
       "hunks": [
        {
-        "scope": "class NDFrame(PandasObject, indexing.IndexingMixin):",
+        "scope": "def resample(",
         "lines": [
          {
           "t": "ctx",
@@ -32174,7 +32174,7 @@
         ]
        },
        {
-        "scope": "class NDFrame(PandasObject, indexing.IndexingMixin):",
+        "scope": "def resample(",
         "lines": [
          {
           "t": "ctx",
@@ -33018,7 +33018,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class SQLTable(PandasObject):",
+       "scope": "def create(self):",
        "lines": [
         {
          "t": "ctx",
@@ -33317,7 +33317,7 @@
        ]
       },
       {
-       "scope": "class SQLTable(PandasObject):",
+       "scope": "def insert_data(self):",
        "lines": [
         {
          "t": "ctx",
@@ -33565,7 +33565,7 @@
       "del": 25,
       "hunks": [
        {
-        "scope": "class SQLTable(PandasObject):",
+        "scope": "def create(self):",
         "lines": [
          {
           "t": "ctx",
@@ -33864,7 +33864,7 @@
         ]
        },
        {
-        "scope": "class SQLTable(PandasObject):",
+        "scope": "def insert_data(self):",
         "lines": [
          {
           "t": "ctx",
@@ -34066,7 +34066,7 @@
      "del": 2,
      "hunks": [
       {
-       "scope": "class BuildEnvironment:",
+       "scope": "def _install_requirements(",
        "lines": [
         {
          "t": "ctx",
@@ -34227,7 +34227,7 @@
        ]
       },
       {
-       "scope": "class BuildEnvironment:",
+       "scope": "def _install_requirements(",
        "lines": [
         {
          "t": "ctx",
@@ -34473,7 +34473,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class PackageFinder:",
+       "scope": "def search_scope(self, search_scope: SearchScope) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -35087,7 +35087,7 @@
         ]
        },
        {
-        "scope": "class BuildEnvironment:",
+        "scope": "def _install_requirements(",
         "lines": [
          {
           "t": "ctx",
@@ -35248,7 +35248,7 @@
         ]
        },
        {
-        "scope": "class BuildEnvironment:",
+        "scope": "def _install_requirements(",
         "lines": [
          {
           "t": "ctx",
@@ -35438,7 +35438,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "from typing import (",
+       "scope": "",
        "lines": [
         {
          "t": "ctx",
@@ -35748,7 +35748,7 @@
        ]
       },
       {
-       "scope": "class AnyUrl(str):",
+       "scope": "def build(",
        "lines": [
         {
          "t": "ctx",
@@ -35999,7 +35999,7 @@
        ]
       },
       {
-       "scope": "class AnyUrl(str):",
+       "scope": "def validate_host(cls, parts: 'Parts') -> Tuple[str, Optional[str], str, bool]:",
        "lines": [
         {
          "t": "ctx",
@@ -36172,7 +36172,7 @@
        ]
       },
       {
-       "scope": "class KafkaDsn(AnyUrl):",
+       "scope": "def get_default_parts(parts: 'Parts') -> 'Parts':",
        "lines": [
         {
          "t": "ctx",
@@ -36471,7 +36471,7 @@
       "del": 13,
       "hunks": [
        {
-        "scope": "from typing import (",
+        "scope": "",
         "lines": [
          {
           "t": "ctx",
@@ -36781,7 +36781,7 @@
         ]
        },
        {
-        "scope": "class AnyUrl(str):",
+        "scope": "def build(",
         "lines": [
          {
           "t": "ctx",
@@ -37032,7 +37032,7 @@
         ]
        },
        {
-        "scope": "class AnyUrl(str):",
+        "scope": "def validate_host(cls, parts: 'Parts') -> Tuple[str, Optional[str], str, bool]:",
         "lines": [
          {
           "t": "ctx",
@@ -37205,7 +37205,7 @@
         ]
        },
        {
-        "scope": "class KafkaDsn(AnyUrl):",
+        "scope": "def get_default_parts(parts: 'Parts') -> 'Parts':",
         "lines": [
          {
           "t": "ctx",
@@ -37449,7 +37449,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class Cache:",
+       "scope": "def set(self, key: str, value: object) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -37768,7 +37768,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class LogCaptureHandler(logging.StreamHandler):",
+       "scope": "def handleError(self, record: logging.LogRecord) -> None:",
        "lines": [
         {
          "t": "ctx",
@@ -37983,7 +37983,7 @@
        ]
       },
       {
-       "scope": "class LogCaptureFixture:",
+       "scope": "def set_level(self, level: Union[int, str], logger: Optional[str] = None) -> Non",
        "lines": [
         {
          "t": "ctx",
@@ -38357,7 +38357,7 @@
       "del": 0,
       "hunks": [
        {
-        "scope": "class LogCaptureHandler(logging.StreamHandler):",
+        "scope": "def handleError(self, record: logging.LogRecord) -> None:",
         "lines": [
          {
           "t": "ctx",
@@ -38572,7 +38572,7 @@
         ]
        },
        {
-        "scope": "class LogCaptureFixture:",
+        "scope": "def set_level(self, level: Union[int, str], logger: Optional[str] = None) -> Non",
         "lines": [
          {
           "t": "ctx",
@@ -39174,7 +39174,7 @@
        ]
       },
       {
-       "scope": "class Config:",
+       "scope": "def get_terminal_writer(self) -> TerminalWriter:",
        "lines": [
         {
          "t": "ctx",
@@ -40069,7 +40069,7 @@
      "del": 8,
      "hunks": [
       {
-       "scope": "class MarkGenerator:",
+       "scope": "def __getattr__(self, name: str) -> MarkDecorator:",
        "lines": [
         {
          "t": "ctx",
@@ -40576,7 +40576,7 @@
       "del": 4,
       "hunks": [
        {
-        "scope": "class NodeKeywords(MutableMapping[str, Any]):",
+        "scope": "def __contains__(self, key: object) -> bool:",
         "lines": [
          {
           "t": "ctx",
@@ -40790,7 +40790,7 @@
      "del": 12,
      "hunks": [
       {
-       "scope": "class TestCaseFunction(Function):",
+       "scope": "def _traceback_filter(",
        "lines": [
         {
          "t": "ctx",
@@ -41086,7 +41086,7 @@
       "del": 0,
       "hunks": [
        {
-        "scope": "class TestCaseFunction(Function):",
+        "scope": "def addSubTest(",
         "lines": [
          {
           "t": "ctx",
@@ -41312,7 +41312,7 @@
      "del": 10,
      "hunks": [
       {
-       "scope": "class Traceback(List[TracebackEntry]):",
+       "scope": "def filter(",
        "lines": [
         {
          "t": "ctx",
@@ -41515,7 +41515,7 @@
        ]
       },
       {
-       "scope": "class ExceptionInfo(Generic[E]):",
+       "scope": "def exconly(self, tryshort: bool = False) -> str:",
        "lines": [
         {
          "t": "ctx",
@@ -41724,7 +41724,7 @@
        ]
       },
       {
-       "scope": "class FormattedExcinfo:",
+       "scope": "def repr_excinfo(",
        "lines": [
         {
          "t": "ctx",
@@ -41999,7 +41999,7 @@
        ]
       },
       {
-       "scope": "class ExceptionChainRepr(ExceptionRepr):",
+       "scope": "def __init__(",
        "lines": [
         {
          "t": "ctx",
@@ -42167,7 +42167,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class TestReport(BaseReport):",
+       "scope": "def from_item_and_call(cls, item: Item, call: \"CallInfo[None]\") -> \"TestReport\":",
        "lines": [
         {
          "t": "ctx",
@@ -42420,7 +42420,7 @@
       "del": 17,
       "hunks": [
        {
-        "scope": "class Traceback(List[TracebackEntry]):",
+        "scope": "def filter(",
         "lines": [
          {
           "t": "ctx",
@@ -42623,7 +42623,7 @@
         ]
        },
        {
-        "scope": "class ExceptionInfo(Generic[E]):",
+        "scope": "def exconly(self, tryshort: bool = False) -> str:",
         "lines": [
          {
           "t": "ctx",
@@ -42832,7 +42832,7 @@
         ]
        },
        {
-        "scope": "class FormattedExcinfo:",
+        "scope": "def repr_excinfo(",
         "lines": [
          {
           "t": "ctx",
@@ -43107,7 +43107,7 @@
         ]
        },
        {
-        "scope": "class ExceptionChainRepr(ExceptionRepr):",
+        "scope": "def __init__(",
         "lines": [
          {
           "t": "ctx",
@@ -43275,7 +43275,7 @@
       "del": 4,
       "hunks": [
        {
-        "scope": "class TestReport(BaseReport):",
+        "scope": "def from_item_and_call(cls, item: Item, call: \"CallInfo[None]\") -> \"TestReport\":",
         "lines": [
          {
           "t": "ctx",
@@ -43477,7 +43477,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class Session(nodes.Collector):",
+       "scope": "def collect(self) -> Iterator[Union[nodes.Item, nodes.Collector]]:",
        "lines": [
         {
          "t": "ctx",
@@ -43715,7 +43715,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class Session(nodes.Collector):",
+        "scope": "def collect(self) -> Iterator[Union[nodes.Item, nodes.Collector]]:",
         "lines": [
          {
           "t": "ctx",
@@ -43947,7 +43947,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class HTTPAdapter(BaseAdapter):",
+       "scope": "def send(self, request, stream=False, timeout=None, verify=True, cert=None, prox",
        "lines": [
         {
          "t": "ctx",
@@ -44227,7 +44227,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class HTTPAdapter(BaseAdapter):",
+        "scope": "def send(self, request, stream=False, timeout=None, verify=True, cert=None, prox",
         "lines": [
          {
           "t": "ctx",
@@ -44441,7 +44441,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class SessionRedirectMixin(object):",
+       "scope": "def rebuild_auth(self, prepared_request, response):",
        "lines": [
         {
          "t": "ctx",
@@ -44668,7 +44668,7 @@
        ]
       },
       {
-       "scope": "class Session(SessionRedirectMixin):",
+       "scope": "def send(self, request, **kwargs):",
        "lines": [
         {
          "t": "ctx",
@@ -45919,7 +45919,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class GridSearchCV(BaseEstimator):",
+       "scope": "def fit(self, X, y=None, **params):",
        "lines": [
         {
          "t": "ctx",
@@ -46136,7 +46136,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class GridSearchCV(BaseEstimator):",
+        "scope": "def fit(self, X, y=None, **params):",
         "lines": [
          {
           "t": "ctx",
@@ -48323,7 +48323,7 @@
      "del": 4,
      "hunks": [
       {
-       "scope": "class URL(NamedTuple):",
+       "scope": "def render_as_string(self, hide_password: bool = True) -> str:",
        "lines": [
         {
          "t": "ctx",
@@ -48740,7 +48740,7 @@
       "del": 3,
       "hunks": [
        {
-        "scope": "class URL(NamedTuple):",
+        "scope": "def render_as_string(self, hide_password: bool = True) -> str:",
         "lines": [
          {
           "t": "ctx",
@@ -49115,7 +49115,7 @@
      "del": 3,
      "hunks": [
       {
-       "scope": "class Basic(Printable, metaclass=ManagedProperties):",
+       "scope": "def replace(self, query, value, map=False, simultaneous=True, exact=None):",
        "lines": [
         {
          "t": "ctx",
@@ -49693,7 +49693,7 @@
       "del": 9,
       "hunks": [
        {
-        "scope": "class Basic(Printable, metaclass=ManagedProperties):",
+        "scope": "def replace(self, query, value, map=False, simultaneous=True, exact=None):",
         "lines": [
          {
           "t": "ctx",
@@ -50583,7 +50583,7 @@
        ]
       },
       {
-       "scope": "class HTTPRequest(object):",
+       "scope": "def __init__(self, method, uri, version=\"HTTP/1.0\", headers=None,",
        "lines": [
         {
          "t": "ctx",
@@ -50817,7 +50817,7 @@
      "del": 16,
      "hunks": [
       {
-       "scope": "class RequestHandler(object):",
+       "scope": "def decode_argument(self, value, name=None):",
        "lines": [
         {
          "t": "ctx",
@@ -51080,7 +51080,7 @@
        ]
       },
       {
-       "scope": "class RequestHandler(object):",
+       "scope": "def set_cookie(self, name, value, domain=None, expires=None, path=\"/\",",
        "lines": [
         {
          "t": "ctx",
@@ -51317,7 +51317,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class HTTPRequest(object):",
+        "scope": "def supports_http_1_1(self):",
         "lines": [
          {
           "t": "ctx",
@@ -51507,7 +51507,7 @@
      "del": 16,
      "hunks": [
       {
-       "scope": "class DelayedCall:",
+       "scope": "def __lt__(self, other: object) -> bool:",
        "lines": [
         {
          "t": "ctx",
@@ -51807,7 +51807,7 @@
      "del": 13,
      "hunks": [
       {
-       "scope": "class LoopingCall:",
+       "scope": "def howLong() -> float:",
        "lines": [
         {
          "t": "ctx",
@@ -52132,7 +52132,7 @@
       "del": 2,
       "hunks": [
        {
-        "scope": "class DelayedCall:",
+        "scope": "def __lt__(self, other: object) -> bool:",
         "lines": [
          {
           "t": "ctx",
@@ -52432,7 +52432,7 @@
       "del": 1,
       "hunks": [
        {
-        "scope": "class LoopingCall:",
+        "scope": "def howLong() -> float:",
         "lines": [
          {
           "t": "ctx",
@@ -52706,7 +52706,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "except (ImportError, AttributeError): # Platform-specific: No SSL.",
+       "scope": "class BaseSSLError(BaseException):",
        "lines": [
         {
          "t": "ctx",
@@ -52861,7 +52861,7 @@
        ]
       },
       {
-       "scope": "class VerifiedHTTPSConnection(HTTPSConnection):",
+       "scope": "def set_cert(self, key_file=None, cert_file=None,",
        "lines": [
         {
          "t": "ctx",
@@ -53046,7 +53046,7 @@
        ]
       },
       {
-       "scope": "class HTTPConnectionPool(ConnectionPool, RequestMethods):",
+       "scope": "def urlopen(self, method, url, body=None, headers=None, retries=3,",
        "lines": [
         {
          "t": "ctx",
@@ -53226,7 +53226,7 @@
      "del": 0,
      "hunks": [
       {
-       "scope": "class RequestError(PoolError):",
+       "scope": "def __init__(self, pool, url, message):",
        "lines": [
         {
          "t": "ctx",
@@ -53471,7 +53471,7 @@
       "del": 5,
       "hunks": [
        {
-        "scope": "class VerifiedHTTPSConnection(HTTPSConnection):",
+        "scope": "def set_cert(self, key_file=None, cert_file=None,",
         "lines": [
          {
           "t": "ctx",
@@ -53691,7 +53691,7 @@
      "del": 1,
      "hunks": [
       {
-       "scope": "class InvalidChunkLength(HTTPError, httplib_IncompleteRead):",
+       "scope": "def __repr__(self):",
        "lines": [
         {
          "t": "ctx",
