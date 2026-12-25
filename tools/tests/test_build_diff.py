@@ -148,6 +148,11 @@ class ParseHunksTests(unittest.TestCase):
         self.assertEqual(self.parse("@@ -1,3 +1,3 @@\n a = 1\n\n-b = 2\n+b = 3\n"), [
             ("ctx", 1, 1, "a = 1"), ("ctx", 2, 2, ""), ("del", 3, None, "b = 2"), ("add", None, 3, "b = 3")])
 
+    def test_the_note_about_a_missing_last_newline_is_no_line_of_the_file(self):
+        note = "\\ No newline at end of file\n"
+        self.assertEqual(self.parse("@@ -1 +1 @@\n-b = 2\n" + note + "+b = 3\n" + note + "@@ -9 +9 @@\n-c = 2\n+c = 3\n" + note), [
+            ("del", 1, None, "b = 2"), ("add", None, 1, "b = 3"), ("del", 9, None, "c = 2"), ("add", None, 9, "c = 3")])
+
     def test_a_hunk_that_does_not_hold_the_lines_its_header_says_is_an_error(self):
         for why, text in {
             "one line short": "@@ -1,3 +1,3 @@\n a = 1\n-b = 2\n+b = 3\n",
@@ -157,6 +162,9 @@ class ParseHunksTests(unittest.TestCase):
             "one added line too many": "@@ -1 +1 @@\n-b = 2\n+b = 3\n+c = 4\n",
             "removed where an added line was due": "@@ -1 +1,2 @@\n-a = 1\n-b = 2\n",
             "text that is no diff line": "@@ -1,2 +1,2 @@\n a = 1\nwarning: something\n",
+            "text after a hunk that is complete": "@@ -1 +1 @@\n-b = 2\n+b = 3\nwarning: something\n",
+            "a blank line after a hunk that is complete": "@@ -1 +1 @@\n-b = 2\n+b = 3\n\n",
+            "text between two hunks": "@@ -1 +1 @@\n-b = 2\n+b = 3\ndiff --git a/c.py b/c.py\n@@ -1 +1 @@\n-c = 2\n+c = 3\n",
         }.items():
             with self.subTest(why), self.assertRaisesRegex(Bad, "header says"):
                 self.parse(text)

@@ -63,7 +63,8 @@ def parse_hunks(diff: str) -> list[dict]:
                 old_left, new_left = int(m[2] or 1), int(m[4] or 1)
                 hunks.append({"scope": m[5].strip(), "lines": []})
             else:
-                need(not hunks or raw[:1] not in ("+", "-", " "), f"the diff has more lines than its header says: {raw!r}")
+                # After a hunk only the next header may follow, or git's note about a missing last newline.
+                need(not hunks or raw.startswith("\\"), f"the diff has more lines than its header says: {raw!r}")
             continue
         if raw.startswith("\\"):  # "\ No newline at end of file"
             continue
@@ -171,8 +172,9 @@ def branch(pr: dict) -> str:
 
 
 def names(text: str, branch_name: str) -> bool:
-    """Whether the text has the branch as a word of its own: "remained" does not name main."""
-    return re.search(rf"(?<![\w.-]){re.escape(branch_name)}(?![\w-])", text) is not None
+    """Whether the text has the branch as a name of its own: "remained", main.py and release/main do not name main,
+    and 3.1.2 does not name 3.1. A full stop that ends the sentence may follow."""
+    return re.search(rf"(?<![\w./-]){re.escape(branch_name)}(?![\w/-]|\.\w)", text) is not None
 
 
 def moment(date: str) -> dt.datetime:

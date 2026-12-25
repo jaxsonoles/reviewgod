@@ -391,10 +391,14 @@ class BugCaseTests(BuildCase):
         self.assertNotIn("twoBranches", case)
         for told in ("It broke.", "It was merged into 8.1.x.", "The fix was merged into main.",
                      "It was merged into 8.1.x and remained broken.", "Merged into 18.1.x and main.",
-                     "Merged into 8.1.x-dev and main.", "Merged into 8.1.x and main-old."):
+                     "Merged into 8.1.x-dev and main.", "Merged into 8.1.x and main-old.",
+                     "Shipped in 8.1.x.2 and fixed on main.", "Merged into stable/8.1.x and main.",
+                     "Merged into 8.1.x/next and main.", "Merged into 8.1.x and release/main.",
+                     "Merged into 8.1.x, with main.py edited.", "Merged into 8.1.x and main/next."):
             with self.subTest(told=told):
                 self.rejects(bug(twoBranches=True, happened=told), "name both")
-        for told in ("Merged into 8.1.x, then fixed on main.", "Branches: (8.1.x) and `main`", "main got the fix; 8.1.x."):
+        for told in ("Merged into 8.1.x, then fixed on main.", "Branches: (8.1.x) and `main`", "main got the fix; 8.1.x.",
+                     "It went into 8.1.x. Later main got the fix.", "On main. Never fixed on 8.1.x."):
             with self.subTest(told=told):
                 self.assertEqual(self.build(bug(twoBranches=True, happened=told))["outcome"]["daysLive"], 19)
 
