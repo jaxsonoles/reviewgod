@@ -34,11 +34,13 @@ interface Host {
   stop: () => Promise<void>;
 }
 
-const test = base.extend<{ host: Host }>({
-  host: async ({}, use, testInfo) => {
+const test = base.extend<{ host: Host; uploadedOnly: boolean }>({
+  /** the host also answers 404 for what the upload to Cloudflare Pages skips, such as folders named node_modules */
+  uploadedOnly: [false, { option: true }],
+  host: async ({ uploadedOnly }, use, testInfo) => {
     // Not a plain import: Playwright turns those into require(), which cannot load this module.
     const { createHandler } = await import('../tools/play.mjs');
-    const answer = createHandler(join(testInfo.config.rootDir, '..', 'dist'), { cleanUrls: true });
+    const answer = createHandler(join(testInfo.config.rootDir, '..', 'dist'), { cleanUrls: true, uploadedOnly });
     const server = createServer((req, res) => {
       if (req.url === '/sw.js' && host.worker !== null) {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }).end(host.worker);
@@ -142,4 +144,49 @@ test('a player with the first worker and its unusable pages moves to the new one
   await expectPagesOffline(page);
   await expectSaved(page, [{ item, verdict: 'caught' }]);
   expect(JSON.parse((await rawSave(page))!).state.reviews).toEqual(JSON.parse(save!).state.reviews);
+});
+
+test.describe('on a host that got only what is uploaded', () => {
+  test.use({ uploadedOnly: true });
+
+  const FONTS = [
+    'IBMPlexMono_400Regular', 'IBMPlexMono_500Medium', 'IBMPlexMono_600SemiBold',
+    'IBMPlexSans_400Regular', 'IBMPlexSans_500Medium', 'IBMPlexSans_600SemiBold', 'IBMPlexSans_700Bold',
+  ];
+  /** Has the browser load every font the page declares, used on it or not, and gives the status of each. */
+  const loadFonts = (page: Page) =>
+    page.evaluate(async () => {
+      const faces = await Promise.all([...document.fonts].map((f) => f.load().catch(() => f)));
+      return Object.fromEntries(faces.map((f) => [f.family.replace(/["']/g, ''), f.status]));
+    });
+  const ALL_LOADED = Object.fromEntries(FONTS.map((f) => [f, 'loaded']));
+
+  test('every file kept for offline play is there, and the fonts load with and without a network', async ({ page, host, request }) => {
+    const fonts: [string, number, boolean][] = [];
+    page.on('response', (r) => {
+      const { pathname } = new URL(r.url());
+      if (pathname.endsWith('.ttf')) fonts.push([pathname, r.status(), r.fromServiceWorker()]);
+    });
+
+    const worker = await (await request.get('/sw.js')).text();
+    const files: string[] = JSON.parse(worker.match(/^const FILES = new Set\((\[.*\])\);$/m)![1]);
+    expect(files.filter((f) => f.endsWith('.ttf'))).toHaveLength(FONTS.length);
+    const answers = await Promise.all(files.map(async (f) => [f, (await request.get(f)).status()] as const));
+    expect(answers.filter(([, status]) => status !== 200)).toEqual([]);
+
+    await seed(page, savedGame());
+    await openQueue(page);
+    expect(await loadFonts(page)).toEqual(ALL_LOADED);
+    expect(fonts.filter(([, status]) => status !== 200)).toEqual([]);
+    expect(new Set(fonts.map(([path]) => path)).size).toBe(FONTS.length);
+    await stored(page);
+    expect((await cached(page)).paths.sort()).toEqual(files.map((f) => new URL(f, host.url).pathname).sort());
+
+    await host.stop();
+    fonts.length = 0;
+    await openQueue(page);
+    expect(await loadFonts(page)).toEqual(ALL_LOADED);
+    expect(fonts.filter(([, status, fromWorker]) => status !== 200 || !fromWorker)).toEqual([]);
+    expect(new Set(fonts.map(([path]) => path)).size).toBe(FONTS.length);
+  });
 });

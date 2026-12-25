@@ -220,6 +220,26 @@ describe('answering a request', () => {
   });
 });
 
+describe('answering as a host that got only what is uploaded', () => {
+  const paths = ['/assets/node_modules/font.ttf', '/assets/node_modules/%66ont.ttf', '/functions/page'];
+  const statuses = async (port: number, asked: string[]) =>
+    Promise.all(asked.map(async (path) => (await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' })).status));
+
+  beforeAll(() => ['assets/node_modules/font.ttf', 'functions/page.html'].forEach((f) => write(`dist/${f}`)));
+
+  it('does not find a file that the upload skips, but finds the others', async () => {
+    for (const cleanUrls of [false, true]) {
+      const port = await start({ uploadedOnly: true, cleanUrls });
+      expect(await statuses(port, paths)).toEqual([404, 404, 404]);
+      expect(await statuses(port, ['/', '/practice', '/assets/font.ttf', `/${ENTRY}`])).toEqual([200, 200, 200, 200]);
+    }
+  });
+
+  it('is off unless asked for', async () => {
+    expect(await statuses(await start(), paths)).toEqual([200, 200, 200]);
+  });
+});
+
 describe('answering as a host with clean addresses', () => {
   const ask = async (port: number, path: string) => {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
