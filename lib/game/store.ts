@@ -458,7 +458,13 @@ function canUseAsyncStorage(): boolean {
   );
 }
 
-const asyncStorage: StateStorage = {
+/** Storage that can list its keys, which is what it takes to find the copies kept of damaged saves. */
+export interface KeyedStorage extends StateStorage {
+  keys?: () => readonly string[] | Promise<readonly string[]>;
+}
+
+const asyncStorage: KeyedStorage = {
+  keys: async () => (canUseAsyncStorage() ? AsyncStorage.getAllKeys() : []),
   getItem: async (name) => {
     if (!canUseAsyncStorage()) return null;
     return AsyncStorage.getItem(name);
@@ -545,8 +551,11 @@ interface SaveStorageOptions {
 }
 
 export interface SaveStorage extends PersistStorage<PersistedGameState> {
-  /** Call before saving a reset or import: that save replaces what is stored instead of merging with it. */
-  replaceNext: () => void;
+  /**
+   * Call before saving a reset or import: that save replaces what is stored instead of merging with it.
+   * With `forget`, the copies kept of damaged saves are deleted too, and none is made of what it replaces.
+   */
+  replaceNext: (options?: { forget?: boolean }) => void;
   /** True until the reset or import is stored. Until then, what is stored is out of date. */
   isReplacing: () => boolean;
   /** Set while the page closes: there is no time to wait for other tabs, so what is waiting is written at once. */
@@ -559,7 +568,7 @@ export interface SaveStorage extends PersistStorage<PersistedGameState> {
  * is written until one works or the player replaces their progress. Problems go to `useSaveStatus`.
  */
 export function createSafePersistStorage(
-  raw: StateStorage = asyncStorage,
+  raw: KeyedStorage = asyncStorage,
   { onBehind, onReplaced, lock = tabLock }: SaveStorageOptions = {},
 ): SaveStorage {
   let queued: StorageValue<PersistedGameState> | null = null;
@@ -571,6 +580,8 @@ export function createSafePersistStorage(
   // Resets and imports asked for, and how many of them are stored. Times cannot tell: clocks go back.
   let replacements = 0;
   let replaced = 0;
+  /** The number of the last replacement that must also delete the copies of damaged saves, 0 if none. */
+  let forgetFrom = 0;
 
   const read = async (name: string): Promise<SaveRead> => {
     let text: string | null = null;
@@ -597,6 +608,17 @@ export function createSafePersistStorage(
     backedUp = text;
   };
 
+  /** Deletes the copies kept of damaged saves. They hold reviews, and a reset promises that none are left. */
+  const forgetBackups = async (name: string): Promise<void> => {
+    try {
+      const keys = (await raw.keys?.()) ?? [];
+      await Promise.all(keys.filter((key) => key.startsWith(`${name}.corrupt-`)).map((key) => raw.removeItem(key)));
+      backedUp = null;
+    } catch {
+      // The reset itself is stored. A copy that cannot be deleted must not undo that.
+    }
+  };
+
   const writeQueued = async (name: string): Promise<void> => {
     const { text, save: stored, problem } = await read(name);
     // Taken after the read, so changes made while it ran are saved in the same write.
@@ -606,11 +628,12 @@ export function createSafePersistStorage(
     // Whether `value` holds a reset or import that is not stored yet: the player chose to give up what is there.
     const replacement = replacements;
     const replaces = replacement > replaced;
+    const forgets = forgetFrom > replaced;
     let state = value.state;
     if (problem) {
       // A damaged save may be written over once this tab has loaded a good one, which it still has in memory.
       if (!replaces && (problem === 'unreadable' || !loaded)) return reportSaveProblem(problem);
-      if (text !== null) {
+      if (text !== null && !forgets) {
         try {
           await backUp(name, text);
         } catch (error) {
@@ -640,6 +663,7 @@ export function createSafePersistStorage(
     }
     if (replaces) {
       replaced = replacement;
+      if (forgets) await forgetBackups(name);
       if (!isReplacing() && state !== value.state) onReplaced?.(state.replacedAt);
     } else if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) {
       onBehind?.();
@@ -689,8 +713,9 @@ export function createSafePersistStorage(
         // Ignore storage remove errors.
       }
     },
-    replaceNext: () => {
+    replaceNext: ({ forget = false } = {}) => {
       replacements++;
+      if (forget) forgetFrom = replacements;
     },
     isReplacing,
     setClosing: (value) => {
@@ -717,8 +742,8 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         const next = change(get());
         if (next !== get()) return write(next);
       };
-      const replace = (change: (state: GameState) => Partial<GameState>) => {
-        link.storage().replaceNext();
+      const replace = (change: (state: GameState) => Partial<GameState>, options?: { forget?: boolean }) => {
+        link.storage().replaceNext(options);
         return set(change);
       };
       link.save = () => write({ hydrated: true });
@@ -782,17 +807,21 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             return { onCall: { run: state.onCall.run, best } };
           }),
         reset: () =>
-          replace((state) => ({
-            hydrated: state.hydrated,
-            reviews: [],
-            settings: { ...DEFAULT_SETTINGS },
-            shift: null,
-            packs: [],
-            earned: {},
-            onCall: { ...EMPTY_ON_CALL },
-            replacedAt: replacementTime(state),
-            editedAt: {},
-          })),
+          replace(
+            (state) => ({
+              hydrated: state.hydrated,
+              reviews: [],
+              settings: { ...DEFAULT_SETTINGS },
+              shift: null,
+              packs: [],
+              earned: {},
+              onCall: { ...EMPTY_ON_CALL },
+              replacedAt: replacementTime(state),
+              editedAt: {},
+            }),
+            // "This deletes every review on this device": the copies of damaged saves hold reviews too.
+            { forget: true },
+          ),
         startNewSave: () => replace((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
         importSave: (save) =>
           replace((state) => ({ ...toSave(save), replacedAt: replacementTime(state), editedAt: {} })),
@@ -834,7 +863,7 @@ export type GameStore = ReturnType<typeof buildStore>;
 /** The storage in use now, which tests swap. */
 const storageOf = (store: GameStore) => store.persist.getOptions().storage as SaveStorage;
 
-export function createGameStore(raw?: StateStorage, lock?: TabLock): GameStore {
+export function createGameStore(raw?: KeyedStorage, lock?: TabLock): GameStore {
   const store: GameStore = buildStore(
     createSafePersistStorage(raw, {
       onBehind: () => void store.persist.rehydrate(),

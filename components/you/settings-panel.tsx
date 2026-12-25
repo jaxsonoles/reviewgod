@@ -1,4 +1,3 @@
-import { plural } from '@/components/game/dates';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { useSaveStatus } from '@/lib/game/save-status';
 import { exportSave, readExport, useGame, type PersistedGameState, type ThemePreference } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
@@ -21,6 +21,7 @@ import { Download, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react-na
 import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { giveSave, takeSave } from './save-file';
+import { exportNote, importQuestion } from './transfer-text';
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: Monitor },
@@ -131,6 +132,7 @@ function RowMessage({ text }: { text: string }) {
 /** Export and import, the only backup there is: progress lives on this device alone. */
 function TransferRows() {
   const saved = useGame((s) => s.reviews.length);
+  const problem = useSaveStatus((s) => s.problem);
   const importSave = useGame((s) => s.importSave);
   // An import waits here until the player confirms it.
   const [incoming, setIncoming] = React.useState<PersistedGameState | null>(null);
@@ -139,7 +141,10 @@ function TransferRows() {
 
   const onExport = () => {
     setExportMessage('');
-    giveSave(exportSave(useGame.getState())).catch(() => setExportMessage('Could not export your progress. Try again.'));
+    const state = useGame.getState();
+    giveSave(exportSave(state))
+      .then(() => setExportMessage(exportNote(useSaveStatus.getState().problem, state.reviews.length)))
+      .catch(() => setExportMessage('Could not export your progress. Try again.'));
   };
 
   const onImport = async () => {
@@ -178,7 +183,7 @@ function TransferRows() {
           <AlertDialogHeader>
             <AlertDialogTitle>Replace your progress?</AlertDialogTitle>
             <AlertDialogDescription>
-              {`The export has ${plural(incoming?.reviews.length ?? 0, 'review')}. It replaces the ${plural(saved, 'review')} on this device, and your settings. It cannot be undone.`}
+              {importQuestion(problem, incoming?.reviews.length ?? 0, saved)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
