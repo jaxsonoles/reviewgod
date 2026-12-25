@@ -287,7 +287,7 @@ for (const theme of THEMES) {
       await page.getByRole('button', { name: /^View the / }).first().focus();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog')).toBeVisible();
-      expect(await checkRings(page)).toEqual(expect.arrayContaining(['Open the original', 'Close']));
+      expect(await checkRings(page)).toEqual(expect.arrayContaining(['Licence text', 'Open the original', 'Close']));
     });
 
     test('the focus shows on the notices about a save and about a medal', async ({ page, errors }) => {

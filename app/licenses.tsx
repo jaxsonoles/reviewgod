@@ -7,7 +7,7 @@ import { Text } from '@/components/ui/text';
 import licenses from '@/content/licenses.json';
 import { CASES } from '@/lib/game/cases';
 import { cn } from '@/lib/utils';
-import { Linking, ScrollView, View } from 'react-native';
+import { Linking, Platform, ScrollView, View } from 'react-native';
 
 interface Licence {
   spdx: string;
@@ -17,6 +17,13 @@ interface Licence {
 }
 
 const LICENCES = Object.entries(licenses as Record<string, Licence>).sort(([a], [b]) => a.localeCompare(b));
+
+/**
+ * There is nothing to press in the text, so on web the box that scrolls it has to take the focus itself. The arrow
+ * keys, Page Down and End then work in it. It is the first stop in the dialog, so it has the focus from the start.
+ */
+const LICENCE_TEXT =
+  Platform.OS === 'web' ? { role: 'region' as const, 'aria-label': 'Licence text', tabIndex: 0 as const } : {};
 
 export { ScreenErrorBoundary as ErrorBoundary };
 
@@ -50,7 +57,10 @@ export default function LicensesScreen() {
                     <DialogTitle>{repo}</DialogTitle>
                     <Text className="text-muted-foreground text-sm">{lic.spdx}</Text>
                   </DialogHeader>
-                  <ScrollView className={cn('border-border bg-muted max-h-[60vh] rounded-md border', FOCUS_RING_INSET)} contentContainerClassName="gap-3 p-3">
+                  <ScrollView
+                    {...LICENCE_TEXT}
+                    className={cn('border-border bg-muted max-h-[60vh] rounded-md border', FOCUS_RING_INSET)}
+                    contentContainerClassName="gap-3 p-3">
                     {lic.notice && (
                       <View className="border-border gap-1 border-b pb-3">
                         <Text className="text-muted-foreground font-mono-medium text-[11px] uppercase tracking-wider">

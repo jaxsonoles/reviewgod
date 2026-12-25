@@ -29,7 +29,7 @@ const PAGES: Place[] = [
 const RING_ON: Place[] = [
   ...PAGES,
   ['a menu or a notice', 'popover'],
-  ['the head of a file, a row under the mouse', 'muted'],
+  ['the head of a file, a row under the mouse, the text of a licence', 'muted'],
   ['the head of a file under the mouse', 'secondary'],
   ['the tutorial bar, the chosen theme, the current menu item', 'accent'],
   ['the On Call card after a shift', 'background', 'accent/40'],
@@ -159,6 +159,12 @@ describe('the components', () => {
       .flatMap((path) => (source(path).match(/<ScrollView\s(?:[^>{]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g) ?? []).map((tag) => ({ path, tag })));
     expect(views.length).toBeGreaterThan(12);
     expect(views.filter(({ tag }) => !tag.includes('FOCUS_RING_INSET'))).toEqual([]);
+  });
+
+  it('let Tab stop at the text of a licence on web, and give it a name, as no control in it could take the focus', () => {
+    const licences = source('app/licenses.tsx');
+    expect(licences).toMatch(/<ScrollView\s+\{\.\.\.LICENCE_TEXT\}[^>]*FOCUS_RING_INSET/);
+    expect(licences).toMatch(/LICENCE_TEXT =\s+Platform\.OS === 'web' \? \{[^}]*'aria-label': '[^']+'[^}]*tabIndex: 0/);
   });
 
   it('never show the focus with a fill or a faint ring', () => {
