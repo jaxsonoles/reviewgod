@@ -36,27 +36,35 @@ function WebDialogScroll({ children }: { children: React.ReactNode }) {
   const ref = React.useRef<View>(null);
   const [long, setLong] = React.useState(false);
   const [least, setLeast] = React.useState(0);
+  const measure = React.useRef(() => {});
   const setLeastOfHeader = React.useContext(SetLeast);
   React.useEffect(() => {
     const box = ref.current as unknown as HTMLElement | null;
     if (!box) return;
     // The observer first calls this after the dialog has given its focus away, so a button still gets it, not the text.
     // The box keeps the focus it has: a phone that is turned must not drop it.
-    const sizes = new ResizeObserver(() => {
+    // Once the focus moves on, the box is no stop any more if there is nothing left to scroll.
+    measure.current = () => {
       setLong(box.scrollHeight > box.clientHeight || box === document.activeElement);
       // Two lines, or all of a text that is shorter. Rounded down: a dialog with room must not grow by a part of a pixel.
       const { height, lineHeight } = getComputedStyle(box.firstElementChild!);
       const lines = Math.floor(Math.min(parseFloat(height), 2 * parseFloat(lineHeight)));
       setLeast(lines);
       setLeastOfHeader(box.offsetTop + lines - 1);
-    });
+    };
+    const sizes = new ResizeObserver(() => measure.current());
     for (const el of [box, ...box.children]) sizes.observe(el);
     return () => sizes.disconnect();
   }, [setLeastOfHeader]);
   // There is nothing to press in the text, so the box takes the focus itself. The arrow keys then scroll it.
   const stop = long ? ({ role: 'group', 'aria-label': 'Details', tabIndex: 0 } as const) : undefined;
   return (
-    <View ref={ref} {...stop} className={cn('shrink overflow-y-auto', FOCUS_RING)} style={{ minHeight: least }}>
+    <View
+      ref={ref}
+      {...stop}
+      onBlur={() => measure.current()}
+      className={cn('shrink overflow-y-auto', FOCUS_RING)}
+      style={{ minHeight: least }}>
       {children}
     </View>
   );

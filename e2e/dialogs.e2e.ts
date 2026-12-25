@@ -278,6 +278,26 @@ test.describe('on a screen with room', () => {
     });
   }
 
+  test('a text that has room again is no stop for the Tab key once the focus has left it', async ({ page }) => {
+    const kind = KINDS.find((k) => k.opener === 'Reset')!;
+    await page.setViewportSize({ width: 320, height: 256 });
+    const dialog = await opened(page, kind);
+    const details = dialog.getByRole('group', { name: 'Details' });
+    await page.keyboard.press('Shift+Tab');
+    await expect(details).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(() => scrollers(dialog)).toEqual([]);
+    // It does not lose the focus by itself.
+    await expect(details).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(button(page, kind.first)).toBeFocused();
+    await expect(details).toHaveCount(0);
+    await expect(dialog.locator('[tabindex="0"]').and(dialog.locator(':not(button)'))).toHaveCount(0);
+    // And it is one again when there is something to scroll.
+    await page.setViewportSize({ width: 320, height: 256 });
+    await expect(details).toHaveAttribute('tabindex', '0');
+  });
+
   test('a short dialog has nothing to scroll and no extra stop for the Tab key', async ({ page }) => {
     const kind = KINDS.find((k) => k.opener === 'Reset')!;
     const dialog = await opened(page, kind);
