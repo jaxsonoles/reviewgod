@@ -11,8 +11,8 @@ const anyPool = pool({ min: 0, max: 25 }, { min: 0, max: 12 });
 const seed = fc.oneof(fc.nat(), fc.maxSafeInteger(), fc.constantFrom(0, -1, 1.5, Number.MAX_VALUE));
 
 describe('the order of a new run', () => {
-  it('has every case but the tutorial exactly once, whatever was reviewed before', () => {
-    fc.assert(
+  it('has every case but the tutorial exactly once, whatever was reviewed before', async () => {
+    await fc.assert(
       fc.property(seed, anyPool, hostileReviews, (n, all, reviews) => {
         const { order } = newRun(n, reviews, [makeCase(TUTORIAL_CASE_ID, 'bug'), ...all]);
         expect(order.slice().sort()).toEqual(all.map((c) => c.id).sort());
@@ -21,8 +21,8 @@ describe('the order of a new run', () => {
     );
   });
 
-  it('is the same for the same seed, whatever order the library is in', () => {
-    fc.assert(
+  it('is the same for the same seed, whatever order the library is in', async () => {
+    await fc.assert(
       fc.property(seed, anyPool.chain((all) => fc.tuple(fc.constant(all), fc.shuffledSubarray(all, { minLength: all.length }))), hostileReviews, (n, [all, shuffled], reviews) => {
         const run = newRun(n, reviews, all);
         expect(newRun(n, reviews, all)).toEqual(run);
@@ -37,8 +37,8 @@ describe('a run played to the end', () => {
   const pick = fc.constantFrom('right' as const, 'right' as const, 'right' as const, 'near' as const, 'elsewhere' as const, 'approve' as const);
   const picks = fc.array(pick, { minLength: 40, maxLength: 40 });
 
-  it('never repeats a case, and ends exactly at the third miss or when every case is handled', () => {
-    fc.assert(
+  it('never repeats a case, and ends exactly at the third miss or when every case is handled', async () => {
+    await fc.assert(
       fc.property(seed, anyPool, picks, (n, all, choices) => {
         const run = newRun(n, [], all);
         const reviews: Review[] = [];
@@ -74,8 +74,8 @@ describe('the state of a run, for any list of reviews', () => {
   const library = [makeCase('bug-0', 'bug'), makeCase('bug-1', 'bug'), makeCase('clean-0', 'clean'), makeCase('bug-2', 'bug')];
   const run = { id: 'run-1', startedAt: 1, order: [...ids, 'bug-2'] };
 
-  it('only ever loses budget, and never changes again once the budget is spent', () => {
-    fc.assert(
+  it('only ever loses budget, and never changes again once the budget is spent', async () => {
+    await fc.assert(
       fc.property(hostileReviews, (reviews) => {
         let before = onCallState(run, [], library);
         for (let i = 1; i <= reviews.length; i++) {
@@ -93,8 +93,8 @@ describe('the state of a run, for any list of reviews', () => {
     );
   });
 
-  it('is not touched by reviews from practice, a shift or another run, except for who was first', () => {
-    fc.assert(
+  it('is not touched by reviews from practice, a shift or another run, except for who was first', async () => {
+    await fc.assert(
       fc.property(hostileReviews, (reviews) => {
         const own = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
         const { points: mixed, ...rest } = onCallState(run, reviews, library);

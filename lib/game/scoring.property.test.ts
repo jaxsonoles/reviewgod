@@ -24,8 +24,8 @@ const best = (c: GameCase) =>
   points(c, c.kind === 'clean' ? 'clean-approve' : 'caught', { hintUsed: false, diagnosisCorrect: c.kind === 'clean' ? null : true });
 
 describe('the points for any decision on any case', () => {
-  it('are a whole number from zero to what a perfect review of that case earns, and never above 250', () => {
-    fc.assert(
+  it('are a whole number from zero to what a perfect review of that case earns, and never above 250', async () => {
+    await fc.assert(
       fc.property(anyCase, decision, help, (c, d, o) => {
         const got = points(c, judge(c, d), o);
         expect(Number.isInteger(got)).toBe(true);
@@ -37,8 +37,8 @@ describe('the points for any decision on any case', () => {
     );
   });
 
-  it('are never raised by a hint, and always lowered by one on a review that went well', () => {
-    fc.assert(
+  it('are never raised by a hint, and always lowered by one on a review that went well', async () => {
+    await fc.assert(
       fc.property(anyCase, decision, help, (c, d, o) => {
         const verdict = judge(c, d);
         const alone = points(c, verdict, { ...o, hintUsed: false });
@@ -50,8 +50,8 @@ describe('the points for any decision on any case', () => {
     );
   });
 
-  it('are never lowered by a right diagnosis, nor changed by a wrong one', () => {
-    fc.assert(
+  it('are never lowered by a right diagnosis, nor changed by a wrong one', async () => {
+    await fc.assert(
       fc.property(anyCase, decision, help, (c, d, o) => {
         const verdict = judge(c, d);
         const skipped = points(c, verdict, { ...o, diagnosisCorrect: null });
@@ -62,8 +62,8 @@ describe('the points for any decision on any case', () => {
     );
   });
 
-  it('are higher for any catch than for any miss on the same case, whatever help was used', () => {
-    fc.assert(
+  it('are higher for any catch than for any miss on the same case, whatever help was used', async () => {
+    await fc.assert(
       fc.property(difficulty, help, help, (level, hitHelp, missHelp) => {
         const bug = makeCase('case', 'bug', { difficulty: level });
         const exact = points(bug, judge(bug, { type: 'request-changes', at: ANSWER }), hitHelp);
@@ -79,8 +79,8 @@ describe('the points for any decision on any case', () => {
     );
   });
 
-  it('are never lower on a harder case', () => {
-    fc.assert(
+  it('are never lower on a harder case', async () => {
+    await fc.assert(
       fc.property(anyCase, decision, help, (c, d, o) => {
         const verdict = judge(c, d);
         const [easy, medium, hard] = ([1, 2, 3] as const).map((level) => points({ ...c, difficulty: level }, verdict, o));
@@ -93,8 +93,8 @@ describe('the points for any decision on any case', () => {
 });
 
 describe('the verdict on any decision', () => {
-  it('goes well only for approving a clean case or tapping an answer or near line of a bug', () => {
-    fc.assert(
+  it('goes well only for approving a clean case or tapping an answer or near line of a bug', async () => {
+    await fc.assert(
       fc.property(anyCase, decision, (c, d) => {
         const verdict = judge(c, d);
         const on = (refs: LineRef[]) =>
