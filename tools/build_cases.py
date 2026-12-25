@@ -872,7 +872,9 @@ def write_all(texts: dict[Path, str]) -> None:
         for p, text in texts.items():
             new[p].write_text(text, encoding="utf-8")
         for p in there:
-            shutil.copy2(p, old[p])
+            # Only the text. A copy that took over the read-only mark of its file could not be deleted or written again on
+            # Windows, and would stop every build after this one.
+            shutil.copyfile(p, old[p])
         try:
             for p in texts:
                 os.replace(new[p], p)
@@ -951,6 +953,8 @@ def id_problem(a: dict, name: str, used: set[str]) -> str | None:
         return repeated_key("id")
     if not isinstance(a.get("id"), str) or not a["id"].strip():
         return "id is missing"
+    if broken_character(a["id"]):  # in the words of examine(), which finds it too: a draft lists it once
+        return broken_texts({"id": a["id"]})[0]
     if a["id"] != name:
         return "id must match the file name"
     return "duplicate id" if a["id"] in used else None

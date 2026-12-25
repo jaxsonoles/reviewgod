@@ -180,6 +180,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("REJECTED something-else.json: Bad: id must match the file name", out)
 
+    def test_a_broken_character_in_the_id_is_told_once_and_by_its_name(self):
+        path = self.annotate(fakes.bug(id="click-total-none\ud83d"), name="click-total-none")
+        why = "id has a broken character, which cannot be written as UTF-8: '\\ud83d'"
+        code, out = self.run_main("--check", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"REJECTED click-total-none.json: Bad: {why}\n", out)
+        self.assertTrue(self.run_main("--show", path)[1].endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"))
+
     def test_a_file_without_an_id_or_that_is_no_object_is_refused_in_words(self):
         without = {k: v for k, v in fakes.bug().items() if k != "id"}
         path = self.annotations / "click-total-none.json"
@@ -667,7 +675,7 @@ class MainTests(unittest.TestCase):
 
     def failing(self, what, name, error):
         """The first of these steps that has to do with the file of this name fails."""
-        target = {"write_text": Path, "replace": build_cases.os, "copy2": build_cases.shutil}[what]
+        target = {"write_text": Path, "replace": build_cases.os, "copyfile": build_cases.shutil}[what]
         real = getattr(target, what)
 
         def call(*args, **options):
@@ -689,7 +697,7 @@ class MainTests(unittest.TestCase):
         self.ready_to_write()
         before = self.content()
         for args in ([], ["--only", "click-total-none"]):
-            for what in ("write_text", "copy2", "replace"):
+            for what in ("write_text", "copyfile", "replace"):
                 for name in ("cases.json", "licenses.json"):
                     with self.subTest(args=args, what=what, name=name):
                         with self.failing(what, name, OSError(28, "No space left on device")):
@@ -714,6 +722,32 @@ class MainTests(unittest.TestCase):
             with self.subTest(name), self.failing("replace", name, PermissionError(13, "Permission denied")):
                 self.assertEqual(self.run_main()[0], 1)
                 self.assertEqual(self.content(), {})
+
+    def test_a_file_that_was_read_only_does_not_stop_the_builds_after_it(self):
+        # Windows refuses to put a file in the place of a read-only one. Elsewhere the first build writes, and this passes.
+        self.ready_to_write()
+        both = (self.bundle, self.licences)
+        self.addCleanup(lambda: [p.chmod(0o644) for p in self.bundle.parent.iterdir() if p.is_file()])
+        for args in ([], ["--only", "click-total-none"]):
+            with self.subTest(args=args):
+                for p in both:
+                    p.chmod(0o444)
+                before = self.content()
+                if self.run_main(*args)[0]:
+                    self.assertEqual(self.content(), before)
+                for p in both:
+                    p.chmod(0o644)
+                self.assertEqual(self.run_main(*args)[0], 0, self.stderr)
+                self.assertEqual(set(self.content()), {"cases.json", "licenses.json"})
+
+    def test_a_leftover_that_is_a_folder_stops_the_build_and_changes_nothing(self):
+        self.ready_to_write()
+        before = self.content()
+        (self.bundle.parent / "cases.json.old").mkdir()
+        self.assertEqual(self.run_main()[0], 1)
+        self.assertTrue(self.stderr.endswith("Nothing was written.\n"), self.stderr)
+        self.assertEqual(self.content(), before)
+        self.assertTrue(self.bundle.is_file())
 
     def test_a_file_that_cannot_be_put_back_is_told_and_its_old_text_is_kept(self):
         self.ready_to_write()

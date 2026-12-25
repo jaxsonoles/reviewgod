@@ -67,6 +67,10 @@ BROKEN = {
     "half a character in the url of a link": (bug(links=[{**LINK, "url": LINK["url"] + HALF}]),),
     "half a character in the title of original": (
         bug(), lambda hub: hub.responses[commit(ORIGINAL)]["commit"].update(message=f"Drop {HALF} (#77)\n\nIt is never None.")),
+    "half a character in the address of the pull request of original": (bug(), lambda hub: hub.responses.update({
+        f"{commit(ORIGINAL)}/pulls": [{
+            "number": 77, "html_url": f"https://github.com/{REPO}/pull/77{HALF}", "merged_at": "2020-01-01T12:00:00Z",
+            "merge_commit_sha": ORIGINAL, "title": "x", "base": {"ref": "main", "repo": {"full_name": REPO, "default_branch": "main"}}}]})),
     "half a character in the title of fix": (
         bug(), lambda hub: hub.responses[commit(FIX)]["commit"].update(message=f"Handle {HALF}\n\n" + bug()["quote"])),
     "repo not listed": (bug(repo="someone/private"),),
@@ -220,6 +224,7 @@ class AgreeTests(unittest.TestCase):
             "half a character in an option": f"entry 3 of options of diagnosis {broken}",
             "half a character in the label of a link": f"label of entry 1 of links {broken}",
             "half a character in the title of original": f"original: the title {broken}",
+            "half a character in the address of the pull request of original": f"original: url of the pull request {broken}",
             "half a character in the title of fix": f"fix: the title {broken}",
             "a key twice": "key 'answer' is there more than once",
             "a key twice in answer": "key 'side' is there more than once in entry 1 of answer",
