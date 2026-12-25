@@ -77,9 +77,10 @@ export function clearSession(prefix: string): void {
   }
 }
 
-export function clearAllAttempts(): void {
+/** `keepStored` forgets only what this page has in memory, and leaves what the tab has stored. */
+export function clearAllAttempts({ keepStored = false } = {}): void {
   memory.clear();
-  clearSession(PREFIX);
+  if (!keepStored) clearSession(PREFIX);
 }
 
 export function forgetAttempt(key: string): void {

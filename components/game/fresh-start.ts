@@ -18,8 +18,7 @@ export const useFreshStarts = create<{ count: number }>()(() => ({ count: 0 }));
 export function clearNotesOnReset(store: GameStore): void {
   let known: string | null = null;
 
-  const knownMark = (): string | null => {
-    if (known !== null) return known;
+  const storedMark = (): string | null => {
     try {
       return session()?.getItem(KEY) ?? null;
     } catch {
@@ -29,7 +28,8 @@ export function clearNotesOnReset(store: GameStore): void {
 
   const follow = ({ lastReset }: Pick<GameState, 'lastReset'>): void => {
     if (!lastReset) return;
-    const before = knownMark();
+    const stored = storedMark();
+    const before = known ?? stored;
     if (lastReset.mark === before) return;
     known = lastReset.mark;
     try {
@@ -40,8 +40,11 @@ export function clearNotesOnReset(store: GameStore): void {
     // The first mark a tab reads can be of a reset long ago. Its notes are from after that. And a mark that is gone was
     // deleted in the browser, which is not a reset.
     if (!lastReset.here && (before === null || known === '')) return;
-    clearAllAttempts();
-    clearRuns();
+    // Back can lead to a page that the browser had frozen before the reset. If a newer page of this tab has followed the
+    // reset by then, the stored notes are from after it. Only what this page has in memory is old.
+    const keepStored = !lastReset.here && stored === lastReset.mark;
+    clearAllAttempts({ keepStored });
+    clearRuns({ keepStored });
     clearCelebrations();
     useFreshStarts.setState(({ count }) => ({ count: count + 1 }));
   };

@@ -364,6 +364,30 @@ describe('the notes a tab keeps outside the save', () => {
       expect(notes()).toEqual(NONE);
     });
 
+    it('stay if made since the reset, when Back leads to a page of this tab that was frozen before it', async () => {
+      openTab().getState().reset();
+      await settle();
+      const older = await openWatchedTab({ away: true });
+      const newer = openTab({ away: true });
+      clearNotesOnReset(newer);
+      await settle();
+      newer.getState().reset();
+      await settle();
+      // The older page has its own memory. What the newer one noted is only in the storage of the tab.
+      makeNotes();
+      data.set('got-through-attempt:attempt-a', JSON.stringify({ ms: 12_000, hintUsed: true }));
+      data.set('got-through-oncall:case-a', 'run-2');
+      const { count } = useFreshStarts.getState();
+      await older.persist.rehydrate();
+      expect(notes()).toEqual({
+        attempts: [{ ms: 12_000, hintUsed: true }, KEPT.attempts[1]],
+        run: 'run-2',
+        celebrated: false,
+        stored: 3,
+      });
+      expect(useFreshStarts.getState().count).toBe(count + 1);
+    });
+
     it('stay when the save can be read only later on and was reset long ago', async () => {
       openTab().getState().reset();
       await settle();

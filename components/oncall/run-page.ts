@@ -32,9 +32,10 @@ export function rememberRun(caseId: string, runId: string): void {
   }
 }
 
-export function clearRuns(): void {
+/** `keepStored` forgets only what this page has in memory, and leaves what the tab has stored. */
+export function clearRuns({ keepStored = false } = {}): void {
   memory.clear();
-  clearSession(PREFIX);
+  if (!keepStored) clearSession(PREFIX);
 }
 
 export interface RunPage {
