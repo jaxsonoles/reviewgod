@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,33 +47,65 @@ def need(ok: bool, why: str) -> None:
         raise Bad(why)
 
 
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)")
+
+
+def parse_hunks(diff: str) -> list[dict]:
+    """The hunks of a diff of one file. Each must hold as many lines as its header says, or the numbers are wrong."""
+    hunks: list[dict] = []
+    o = n = 0  # the number of the next line in each version
+    old_left = new_left = 0  # lines the header of this hunk still promises
+    for raw in diff.removesuffix("\n").split("\n"):
+        if not (old_left or new_left):
+            m = HUNK.match(raw)
+            if m:
+                o, n = int(m[1]), int(m[3])
+                old_left, new_left = int(m[2] or 1), int(m[4] or 1)
+                hunks.append({"scope": m[5].strip(), "lines": []})
+            else:
+                need(not hunks or raw[:1] not in ("+", "-", " "), f"the diff has more lines than its header says: {raw!r}")
+            continue
+        if raw.startswith("\\"):  # "\ No newline at end of file"
+            continue
+        sign = raw[:1] or " "  # git can be set to leave out the space of a blank unchanged line
+        need(sign in ("+", "-", " "), f"the diff has fewer lines than its header says, up to {raw!r}")
+        text = raw[1:].rstrip("\r").expandtabs(4)
+        if sign == "+":
+            hunks[-1]["lines"].append({"t": "add", "o": None, "n": n, "s": text}); n += 1; new_left -= 1
+        elif sign == "-":
+            hunks[-1]["lines"].append({"t": "del", "o": o, "n": None, "s": text}); o += 1; old_left -= 1
+        else:
+            hunks[-1]["lines"].append({"t": "ctx", "o": o, "n": n, "s": text}); o += 1; n += 1; old_left -= 1; new_left -= 1
+        need(old_left >= 0 and new_left >= 0, f"the diff does not have the lines its header says: {raw!r}")
+    need(not (old_left or new_left), "the diff has fewer lines than its header says")
+    return hunks
+
+
 def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
     try:
         old, new = gh.raw(repo, old_sha, path), gh.raw(repo, new_sha, path)
     except gh.NotFound as err:
         raise Bad(f"{path} must exist before and after the change") from err
+    # Line endings are not part of the change a player reviews, and lines that differ only in them would look the same.
+    old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
     with tempfile.TemporaryDirectory() as tmp:
-        a, b = Path(tmp, "a.py"), Path(tmp, "b.py")
+        a, b, rules, config = (Path(tmp, name) for name in ("a.py", "b.py", "attributes", "config"))
         a.write_text(old, encoding="utf-8", newline="\n")
         b.write_text(new, encoding="utf-8", newline="\n")
-        Path(tmp, ".gitattributes").write_text("*.py diff=python\n")
-        out = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "diff", "--no-index", "--no-color", "--no-ext-diff",
-             f"-U{CONTEXT}", str(a), str(b)], capture_output=True, cwd=tmp).stdout.decode("utf-8")
-    hunks, o, n = [], 0, 0
-    for raw in out.split("\n"):
-        m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)", raw)
-        if m:
-            o, n = int(m[1]), int(m[2])
-            hunks.append({"scope": m[3].strip(), "lines": []})
-        elif hunks and raw[:1] in ("+", "-", " "):
-            text = raw[1:].rstrip("\r").expandtabs(4)
-            if raw[0] == "+":
-                hunks[-1]["lines"].append({"t": "add", "o": None, "n": n, "s": text}); n += 1
-            elif raw[0] == "-":
-                hunks[-1]["lines"].append({"t": "del", "o": o, "n": None, "s": text}); o += 1
-            else:
-                hunks[-1]["lines"].append({"t": "ctx", "o": o, "n": n, "s": text}); o += 1; n += 1
+        # The Python rules make a hunk name its method and not only its class. Git ignores a .gitattributes file
+        # outside a repository, so the rules are passed by name.
+        rules.write_text("*.py diff=python\n", encoding="utf-8")
+        config.write_text("", encoding="utf-8")
+        # The settings of whoever runs this must not change what players see.
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_SYSTEM=str(config))
+        res = subprocess.run(
+            ["git", "-c", "core.autocrlf=false", "-c", f"core.attributesFile={rules.as_posix()}", "diff", "--no-index",
+             "--no-color", "--no-ext-diff", f"-U{CONTEXT}", str(a), str(b)], capture_output=True, cwd=tmp, env=env)
+    # 0: the files are the same, 1: they differ, more: an error. A file git cannot read also gives 1, with no output.
+    if res.returncode not in (0, 1) or (res.returncode == 1 and not res.stdout):
+        raise Bad(f"git could not compare {path}: {res.stderr.decode('utf-8', 'replace').strip()}")
+    hunks = parse_hunks(res.stdout.decode("utf-8"))
     need(bool(hunks), f"{path} is unchanged between {old_sha[:8]} and {new_sha[:8]}")
     lines = [l for h in hunks for l in h["lines"]]
     return {"path": path, "add": sum(l["t"] == "add" for l in lines),
