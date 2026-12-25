@@ -62,6 +62,12 @@ export function focusOnPhone(target: () => Target | null, { polite, entrance = 0
   return () => clearTimeout(timer);
 }
 
+/** Moves the focus at once, for a press that takes away the very control it was on. */
+export function moveFocusTo(ref: React.RefObject<Target | null>): void {
+  if (Platform.OS === 'web') (ref.current as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+  else focusOnPhone(() => ref.current);
+}
+
 /**
  * Moves the focus of the keyboard and of screen readers to a text, for when what had the focus is gone. Without it
  * a browser falls back to the top of the page and says nothing.

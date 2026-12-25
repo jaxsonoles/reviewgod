@@ -304,10 +304,7 @@ for (const theme of THEMES) {
       await page.goto(`/review/${old.id}`);
       await play(page, { item: old, verdict: 'caught', decision: decisionFor(old, 'caught')! });
       await expect(page.getByRole('link', { name: /^Commendation earned: / })).toBeVisible();
-      // It goes away by itself after 6.5 s, but not before the test is done. A second ahead, as in focus.e2e.ts:
-      // a step of 50 ms was already in the past on a slow run.
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-      expect(await checkRings(page)).toContainEqual(expect.stringMatching(/^Commendation earned: /));
+      expect(await checkRings(page)).toEqual(expect.arrayContaining([expect.stringMatching(/^Commendation earned: /), 'Dismiss the commendation']));
     });
 
     test('the focus shows on the main part after a skip, and on the title of a screen the keyboard opened', async ({ page }) => {
