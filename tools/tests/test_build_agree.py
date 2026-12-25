@@ -16,6 +16,7 @@ from fakes import FIX, HEAD, ORIGINAL, PATH, REPO, bug, clean
 
 LINK = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
 LINE = bug()["answer"][0]
+LOW, HIGH = "    lowest = min(items)\n", "    highest = max(items)\n"
 HALF = "\ud83d"  # the first half of a surrogate pair, which is how JSON writes an emoji
 REFUSED = (build_cases.Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound)  # as in main()
 
@@ -118,6 +119,8 @@ BROKEN = {
     "clean with near lines that are null": (clean(near=None),),
     "clean with a category": (clean(category="edge-case"),),
     "clean and changed since": (clean(), lambda hub: hub.files.update({(ORIGINAL, PATH): "def total(items):\n    return 0\n"})),
+    "clean and in another order since": (clean(), lambda hub: hub.files.update(
+        {(ORIGINAL, PATH): fakes.BROKEN + LOW + HIGH, (HEAD, PATH): fakes.BROKEN + HIGH + LOW})),
     "clean and deleted since": (clean(), lambda hub: hub.files.pop((HEAD, PATH))),
     "clean and blocked since": (clean(), lambda hub: hub.files.update({(HEAD, PATH): 451})),
     "clean and new": (clean(), lambda hub: hub.responses[commit(ORIGINAL)]["commit"]["committer"].update(date="2026-01-01T00:00:00Z")),

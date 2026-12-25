@@ -47,6 +47,10 @@ SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 # A clean case tells what was true on the day it was checked. lib/game/cases.test.ts has the same words.
 ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b", re.I | re.A)
+# A line this short, such as "else:", "pass" or "return []", is in almost every file. That it is still there says nothing.
+SHORT_LINE = 10
+# What the title of a commit that repairs something says. Not prefix, suffix, affix, fixture or debug.
+SAYS_FIX = re.compile(r"(?<!pre)(?<!suf)(?<!af)fix(?!ture)|revert|regress|(?<!de)bug|\bCVE", re.I)
 NOT_THIS_PROJECT = ("Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the bundle "
                     "can still be built again with --only")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
@@ -411,6 +415,13 @@ def on_main_now(repo: str, head: str, path: str) -> str:
                   else cannot_download(repo, path, err)) from err
 
 
+def out_of_order(added: list[str], now: list[str]) -> str | None:
+    """The first of the added lines that does not come after the ones before it in the file as it is now, or None. Other lines
+    can have come between them. A short line is in so many places that it is not looked at."""
+    rest = iter(now)  # `in` reads on from where the line before was found
+    return next((s for s in added if len(s) > SHORT_LINE and s not in rest), None)
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
@@ -648,11 +659,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             with run.part():
                 head = held[0] if held else gh.head(repo)
                 for f in files:
-                    now = {x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")}
-                    for h in f["hunks"]:
-                        for l in h["lines"]:
-                            run.check(l["t"] != "add" or l["s"].strip() in now,
-                                      f"no longer on the main branch: {l['s'].strip()!r}")
+                    now = [x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")]
+                    added = [l["s"].strip() for h in f["hunks"] for l in h["lines"] if l["t"] == "add"]
+                    for s in added:
+                        run.check(s in now, f"no longer on the main branch: {s!r}")
+                    moved = out_of_order([s for s in added if s in now], now)
+                    run.check(moved is None, f"no longer on the main branch in the same order: {moved!r} does not come after the "
+                              f"added lines above it in {f['path']}")
         checked = held[1] if held else dt.datetime.now(dt.timezone.utc)
         years = (checked - start).days / 365.25
         run.check(years >= 2, "clean cases must have survived two years")

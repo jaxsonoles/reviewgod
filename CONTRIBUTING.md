@@ -135,7 +135,7 @@ It names every value that differs and says what to do. On your pull request, Git
 
 When the builder refuses, it writes nothing and says why:
 
-- `REJECTED` and the name of your case: something in it does not match the real commits. Run `--show` on the file to see every check that failed. If it is a clean case whose lines are `no longer on the main branch`, its project has changed them since. The case may have to be retired, so say so in the pull request and leave the bundle alone.
+- `REJECTED` and the name of your case: something in it does not match the real commits. Run `--show` on the file to see every check that failed. If it is a clean case whose lines are `no longer on the main branch`, or not in the same order there, its project has changed them since. The case may have to be retired, so say so in the pull request and leave the bundle alone.
 - `NOT WRITTEN` and the name of another case: you changed that annotation too, so name it as well. If you did not touch it, your branch may be behind: merge the newest `master` into it. If that does not help, open the pull request with your annotation alone, say which case it was and ask a maintainer to take over. The checks fail until they have rebuilt the bundle.
 - `NOT WRITTEN` and `decides when it is dealt`: you changed `kind`, `difficulty` or `since`. See below.
 
