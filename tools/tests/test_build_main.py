@@ -644,8 +644,8 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--check")
         self.assertEqual(code, 1)
         self.assertIn("REJECTED null-hint.json: Bad: hint is missing", out)
-        for name in ("null-code", "null-link"):
-            self.assertIn(f"REJECTED {name}.json", out)
+        self.assertIn("REJECTED null-link.json: Bad: bad link url", out)
+        self.assertIn("REJECTED null-code.json: Bad: answer needs", out)
         self.assertIn("1 ok, 3 rejected", out)
 
     def test_a_file_that_does_not_exist_is_rejected_by_name(self):

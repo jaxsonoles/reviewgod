@@ -378,20 +378,21 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                     continue
                 if run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}"):
                     run.check(isinstance(link["label"], str) and bool(link["label"].strip()), f"the label of a link must be a text that is not empty: {link}")
-                run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")
+                    run.check(isinstance(link["url"], str) and link["url"].startswith("https://"), f"bad link url, must start with https://: {link}")
 
-    repo_ok = (run.shaped(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
+    repo_ok = (run.check(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
                and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
-    repo = a["repo"]
-    run.check(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
+    repo = a.get("repo")
+    kind = a.get("kind")
+    run.check(kind in ("bug", "clean"), "kind must be bug or clean")
     for field, limit in LIMITS.items():
         if run.check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
             run.check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
             run.check("\u2014" not in a[field], f"{field} has an em dash")
-            run.check(a["kind"] != "clean" or not ABOUT_NOW.search(a[field]),
+            run.check(kind != "clean" or not ABOUT_NOW.search(a[field]),
                       f"{field} of a clean case says what is true now, and can only say what was when it was checked")
     days_told = re.findall(r"([0-9]+) days", a["happened"]) if isinstance(a.get("happened"), str) else []
-    run.check(a["kind"] != "clean" or not days_told, f"happened of a clean case gives a number of days, and the game shows none: {days_told}")
+    run.check(kind != "clean" or not days_told, f"happened of a clean case gives a number of days, and the game shows none: {days_told}")
     # In Python True == 1, so a plain "in" would take true for a number.
     run.check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
@@ -400,26 +401,50 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
              and run.check(is_hash(a.get("original")), f"original must be a commit hash: {a.get('original')!r}"))
     # A fix that is not a commit hash is never fetched, but the change of a draft is still shown: finding the fix is
     # often the last thing a curator does. A clean case has no fix, and nothing reads the field.
-    fix_named = a["kind"] == "clean" or (
+    fix_named = kind == "clean" or (
         run.shaped(a.get("fix") not in (None, ""), "fix is missing")
         and run.check(is_hash(a.get("fix")), f"fix must be a commit hash: {a.get('fix')!r}"))
-    asked = a.get("diagnosis")
-    # A text has a length and letters too, so without this "abc" would be three options. A clean case has no diagnosis.
-    options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
-        isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
-        f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
-    if options_ok and a["kind"] == "bug" and isinstance(asked, dict):
-        options = [x.strip() for x in asked["options"]]
-        run.check(all(options), "diagnosis has an empty option")
-        run.check(len(set(options)) == len(options), f"diagnosis has a repeated option: {asked['options']}")
+    if kind == "clean":
+        run.check(a.get("category") is None, "clean cases have no category")
+    elif kind == "bug":
+        run.check(isinstance(a.get("category"), str) and a["category"] in CATEGORIES,
+                  f"category must be one of {sorted(CATEGORIES)}")
+        run.check(isinstance(a.get("outcome"), str) and a["outcome"] in ("revert", "hotfix"),
+                  "outcome must be revert or hotfix")
+    quoted = kind != "bug" or run.check(isinstance(a.get("quote"), str) and bool(a["quote"].strip()), "quote is missing")
+    if kind == "bug":
+        d = a.get("diagnosis")
+        if run.check(isinstance(d, dict), "diagnosis is missing" if d is None else f"diagnosis must be an object: {d!r}"):
+            run.check(set(d) <= {"question", "options", "correct"},
+                      f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
+            run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
+            # A text has a length and letters too, so without this "abc" would be three options.
+            options_ok = run.check(
+                isinstance(d.get("options"), list) and all(isinstance(x, str) for x in d["options"]),
+                f"diagnosis needs a list of three options, each a text: {d.get('options')!r}")
+            if options_ok:
+                options = [x.strip() for x in d["options"]]
+                run.check(all(options), "diagnosis has an empty option")
+                run.check(len(set(options)) == len(options), f"diagnosis has a repeated option: {d['options']}")
+                if run.check(len(d["options"]) == 3 and type(d.get("correct")) is int and d["correct"] in (0, 1, 2),
+                             "diagnosis needs three options and a correct index"):
+                    run.check(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
+                    lengths = [len(x) for x in d["options"]]
+                    run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
+                              "correct option is much longer than the others, which gives it away")
     # A text or an object also has a length and can be gone through, so each list is asked to be one.
     show_ok = run.check(isinstance(a.get("show"), list) and bool(a["show"]), "show must name at least one file")
+    show_paths_ok = show_ok and run.check(
+        all(isinstance(p, str) and bool(p.strip()) for p in a["show"]),
+        "show must name file paths")
+    if show_paths_ok:
+        run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
     near = a.get("near", [])
-    counted = {} if a["kind"] != "bug" else {
+    counted = {} if kind != "bug" else {
         "answer": run.check(isinstance(a.get("answer"), list) and 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines"),
         "near": run.check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"),
     }
-    if a["kind"] == "clean":
+    if kind == "clean":
         run.check(a.get("answer", []) == [], "clean cases have no answer line")
         run.check(a.get("near", []) == [], "clean cases have no near lines")
     lines: dict[str, list[dict]] = {"answer": [], "near": []}
@@ -446,8 +471,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
     shown: list[str] = []
     if show_ok:
-        if run.shaped(all(isinstance(p, str) for p in a["show"]), "show must name file paths"):
-            run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
+        if show_paths_ok:
             run.check(set(a["show"]) <= set(src), f"show must be a subset of {src}")
         shown = list(dict.fromkeys(p for p in a["show"] if isinstance(p, str) and p in src))
     # A draft that does not say what to show yet is shown with all its source files.
@@ -467,17 +491,16 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
     run.check(stray is None, f"original {stray}")
     case = {
-        "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
+        "id": a.get("id"), "kind": kind, "since": since, "repo": repo, "license": REPOS[repo],
         "title": title,
         "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
-        "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
-        "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
-        "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
+        "files": files, "hiddenFiles": hidden, "prompt": a.get("prompt"), "hint": a.get("hint"),
+        "category": a.get("category"), "difficulty": a.get("difficulty"), "answer": [], "near": [],
+        "diagnosis": None, "happened": a.get("happened"), "why": a.get("why"), "lesson": a.get("lesson"),
         "links": a.get("links", []),
     }
     start = moment(case["original"]["date"])
-    if a["kind"] == "clean":
-        run.check(a.get("category") is None, "clean cases have no category")
+    if kind == "clean":
         head = None
         if files:
             with run.part():
@@ -493,30 +516,18 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         run.check(years >= 2, "clean cases must have survived two years")
         case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
         return case
-    if a["kind"] != "bug":
+    if kind != "bug":
         return case
-    run.check(lambda: a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
     for key in ("answer", "near"):
         for x in lines[key] if files else []:
             with run.part():
                 find(files, x)
                 case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
-    case["diagnosis"] = d = a["diagnosis"]
-    if run.shaped(isinstance(d, dict), "diagnosis needs a question"):
-        run.check(set(d) <= {"question", "options", "correct"},
-                  f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
-        run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
-        if options_ok and run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
-                                    "diagnosis needs three options and a correct index"):
-            run.check(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
-            lengths = [len(x) for x in d["options"]]
-            run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
-                      "correct option is much longer than the others, which gives it away")
+    case["diagnosis"] = a.get("diagnosis")
     fix = None
     if fix_named:
         with run.part():
             fix = gh.commit(repo, a["fix"])
-    quoted = run.shaped(isinstance(a.get("quote"), str) and bool(a["quote"].strip()), "quote is missing")
     if fix is not None:
         run.check(names_commit(a["fix"], fix), f"fix must be a commit hash: {a['fix']!r} is the name of a branch or tag")
         msg = re.sub(r"\s+", " ", fix["commit"]["message"])
@@ -542,12 +553,11 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         days = (end - start).days
         run.check(all(int(told) == days for told in days_told),
                   f"happened gives another number of days than the {days} between the change and its fix: {days_told}")
-        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": days,
-                           "quote": a["quote"], "files": []}
+        case["outcome"] = {"type": a.get("outcome"), "fix": fixed, "daysLive": days,
+                           "quote": a.get("quote"), "files": []}
         for p in fix_shown if fix_parent else []:
             with run.part():
                 case["outcome"]["files"].append(diff_file(repo, fix_parent, fix["sha"], p))
-    run.check(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
     return case
 
 

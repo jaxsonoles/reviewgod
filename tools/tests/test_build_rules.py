@@ -437,9 +437,51 @@ class BugCaseTests(BuildCase):
     def test_links_must_use_https(self):
         good = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
         self.assertEqual(self.build(bug(links=[good]))["links"], [good])
-        for url in ("http://github.com/a", "javascript:alert(1)", "", " https://github.com/a"):
+        for url in ("http://github.com/a", "javascript:alert(1)", "", " https://github.com/a", None, 42, [], {}):
             with self.subTest(url=url):
-                self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "bad link")
+                self.hub.asked.clear()
+                self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "bad link url")
+                self.assertEqual(self.hub.asked, [])
+
+    def test_a_bug_needs_a_diagnosis_object_and_a_quote_before_fetching(self):
+        missing_diag = {k: v for k, v in bug().items() if k != "diagnosis"}
+        self.hub.asked.clear()
+        self.rejects(missing_diag, "^diagnosis is missing$")
+        self.assertEqual(self.hub.asked, [])
+        for bad_diag in (None, [], "1", 5, True):
+            with self.subTest(diagnosis=bad_diag):
+                self.hub.asked.clear()
+                self.rejects(bug(diagnosis=bad_diag), "^diagnosis (is missing|must be an object)")
+                self.assertEqual(self.hub.asked, [])
+        missing_quote = {k: v for k, v in bug().items() if k != "quote"}
+        for a in (missing_quote, *(bug(quote=q) for q in (None, 123, [], "", "   "))):
+            with self.subTest(quote=a.get("quote")):
+                self.hub.asked.clear()
+                self.rejects(a, "^quote is missing$")
+                self.assertEqual(self.hub.asked, [])
+
+    def test_shape_rules_for_diagnosis_show_category_and_outcome_run_before_fetching(self):
+        bad_cases = (
+            ("diagnosis question", bug(diagnosis={**bug()["diagnosis"], "question": " "}), "needs a question"),
+            ("diagnosis options count", self.diagnosis(["a", "b"]), "three options"),
+            ("diagnosis correct", self.diagnosis(["a", "b", "c"], correct=3), "correct index"),
+            ("diagnosis long option", self.diagnosis(["a" * 151, "b", "c"]), "limited to 150"),
+            ("diagnosis long correct", self.diagnosis(["a" * 10, "b" * 16, "c" * 10]), "gives it away"),
+            ("show dict entry", bug(show=[PATH, {}]), "show must name file paths"),
+            ("show int entry", bug(show=[PATH, 1]), "show must name file paths"),
+            ("show duplicate", bug(show=[PATH, PATH]), "show names a file twice"),
+            ("bug category invalid", bug(category="other"), "category must be one of"),
+            ("bug category list", bug(category=["edge-case"]), "category must be one of"),
+            ("clean category", clean(category="edge-case"), "clean cases have no category"),
+            ("bug outcome invalid", bug(outcome="held"), "outcome must be revert or hotfix"),
+            ("bug outcome missing", {k: v for k, v in bug().items() if k != "outcome"}, "outcome must be revert or hotfix"),
+            ("bug outcome list", bug(outcome=["hotfix"]), "outcome must be revert or hotfix"),
+        )
+        for name, a, why in bad_cases:
+            with self.subTest(name=name):
+                self.hub.asked.clear()
+                self.rejects(a, why)
+                self.assertEqual(self.hub.asked, [])
 
     def test_more_than_eight_near_lines_are_rejected(self):
         self.assertEqual(len(self.build(bug(near=bug()["near"] * 8))["near"]), 8)
