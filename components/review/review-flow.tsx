@@ -138,10 +138,12 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       setCounted(mode === 'shift' || (first !== null && sameReview(first, saved)));
       setPhase({ name: 'outcome', review: saved, fresh: false, moments: null, elsewhere: true });
     } else if (mode !== 'shift' && first && !(shown && sameReview(first, shown))) {
-      // Answered first somewhere else in the game, so this attempt earns nothing.
+      // Answered first somewhere else in the game, so this attempt earns nothing. If it counted until now, its
+      // promotion and commendations were worked out before the other answer was known, and are not shown.
+      if (counted && phase.name === 'outcome' && phase.moments) setPhase({ ...phase, moments: null });
       setCounted(false);
     }
-  }, [reviews, phase, item.id, mode, shiftDay, run, retry, sink, attemptKey]);
+  }, [reviews, phase, counted, item.id, mode, shiftDay, run, retry, sink, attemptKey]);
 
   const selectLine = React.useCallback(
     (ref: LineRef | null) => {

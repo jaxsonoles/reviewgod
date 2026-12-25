@@ -155,6 +155,31 @@ test.describe('two tabs', () => {
       });
     }
 
+    test('an on-call page that slept through the answer in the shift announces no promotion', async ({ page, context }) => {
+      // One good review short of the next rank. The shift answer below earns nothing, so no rank is reached.
+      const next = rankFor(0).next!;
+      const missed = extra.find((e) => e.verdict === 'got-through')!;
+      const old = { ...madeReview(missed.item, 'got-through', { day, mode: 'practice' }), points: next.min - 50 };
+      await seed(page, savedGame({ onCall, reviews: [old] }));
+      const other = await openTab(context);
+      await other.removeLocatorHandler(button(other, 'Back to work'));
+      // Browsers freeze background tabs, and a frozen tab is not told that storage changed.
+      await other.addInitScript(() => window.addEventListener('storage', (e) => e.stopImmediatePropagation(), { capture: true }));
+      await other.goto(PAGES['on call']);
+      await expectReviewing(other, item);
+      await page.goto(PAGES.shift);
+      await play(page, first);
+
+      await decide(other, item, { type: 'approve' });
+      await expect(heading(other, 'Approved clean', 1)).toBeVisible();
+      await expect(text(other, 'Seen before, no points').first()).toBeVisible();
+      // The dialog opened about a second and a half after the verdict.
+      await other.waitForTimeout(4000);
+      await expect(other.getByRole('dialog')).toBeHidden();
+      await other.goto('/you');
+      await expect(text(other, rankFor(0).rank.title, true)).toBeVisible();
+    });
+
     test('one that waits at the diagnosis question shows the answer given in the other', async ({ page, context }) => {
       const hit = plan.find((p) => p.verdict === 'caught' && p.item.diagnosis)!;
       const missed: Planned = { item: hit.item, verdict: 'got-through', decision: { type: 'approve' } };
