@@ -2,9 +2,11 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +16,7 @@ import gh
 
 DAILY_TS = "export const LAUNCH_DAY = '2026-12-16';\nexport const SEASON_DAYS = 28;\n"
 OLD_BUNDLE = {"builtAt": "2026-01-01", "cases": []}
+_REAL_API = gh.api
 
 
 class MainTests(unittest.TestCase):
@@ -55,9 +58,13 @@ class MainTests(unittest.TestCase):
 
     def run_main(self, *args):
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-        with mock.patch.object(sys, "argv", ["build_cases.py", *args]), contextlib.redirect_stdout(out):
+        err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["build_cases.py", *args]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = build_cases.main()
         out.flush()
+        err.flush()
+        self.stderr = err.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
         return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
 
     # Naming files only ever checks them.
@@ -240,6 +247,193 @@ class MainTests(unittest.TestCase):
         with contextlib.suppress(gh.NotFound):
             self.run_main()
         self.assert_nothing_written()
+
+    # Drafts and missing tokens.
+
+    def test_show_prints_the_diff_and_lists_failed_checks_for_a_draft(self):
+        draft = {
+            "id": "click-total-none", "kind": "bug", "repo": fakes.REPO,
+            "original": fakes.ORIGINAL, "fix": fakes.FIX, "show": [fakes.PATH],
+            "prompt": "total() adds up the items it is given.", "hint": "",
+            "answer": [{"path": fakes.PATH, "side": "old", "line": 2, "code": "if items:"}],
+        }
+        path = self.annotate(draft)
+        self.keep_old_bundle()
+        code, out = self.run_main("--show", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("     2        -     if items is None:", out)
+        self.assertIn(f"--- FIX {fakes.PATH} +2 -0", out)
+        self.assertIn("hint is missing", out)
+        self.assertIn("annotation says 'if items:'", out)
+        self.assertIn("happened is missing", out)
+        self.assertLess(out.index("--- FIX"), out.index("hint is missing"))
+        self.assertIn("0 ok, 1 rejected", out)
+        self.assert_nothing_written()
+
+    def test_blind_prints_the_change_without_the_fix_or_spoilers_for_a_draft(self):
+        draft = {
+            "id": "click-total-none", "kind": "bug", "repo": fakes.REPO,
+            "original": fakes.ORIGINAL, "fix": fakes.FIX, "show": [fakes.PATH],
+            "prompt": "total() adds up the items it is given.", "hint": "",
+            "category": "not-a-category",
+            "answer": [{"path": fakes.PATH, "side": "old", "line": 2, "code": "if items is Nope:"}],
+            "links": [{"label": "Issue #99: None crash in total()", "url": "http://example.com/99"}],
+            "quote": "wrong quote text here",
+        }
+        path = self.annotate(draft)
+        self.keep_old_bundle()
+        code, out = self.run_main("--blind", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("     2        -     if items is None:", out)
+        self.assertRegex(out, r"REJECTED click-total-none\.json: \d+ checks failed \(run --show or --check to see them\)")
+        self.assertLess(out.index("--- CHANGE"), out.index("REJECTED"))
+        for secret in ("--- FIX", "github.com", "if items is Nope:", "Issue #99", "http://example.com",
+                       "not-a-category", "quote", "category", "answer", "bug", "clean", "hint is missing"):
+            self.assertNotIn(secret, out)
+        self.assert_nothing_written()
+        show_code, show_out = self.run_main("--show", path)
+        self.assertEqual(show_code, 1)
+        self.assertIn("--- FIX", show_out)
+        self.assertIn("hint is missing", show_out)
+        self.assertIn("annotation says 'if items is Nope:'", show_out)
+        self.assertIn("bad link", show_out)
+        self.assertIn("quote is not in the fix commit message", show_out)
+        self.assertIn("category must be one of", show_out)
+
+    def test_draft_does_not_fetch_when_repo_is_unlisted_or_commit_is_not_hex(self):
+        cases = (
+            ("bad-repo", {"id": "bad-repo", "kind": "bug", "repo": "bad repo", "original": fakes.ORIGINAL},
+             "not on the permissive licence list"),
+            ("unlisted-repo", {"id": "unlisted-repo", "kind": "bug", "repo": "someone/private", "original": fakes.ORIGINAL},
+             "not on the permissive licence list"),
+            ("bad-orig", {"id": "bad-orig", "kind": "bug", "repo": fakes.REPO, "original": "not a sha"},
+             "commit hash"),
+        )
+        for name, draft, expected in cases:
+            path = self.annotate(draft, name=name)
+            for mode in ("--show", "--blind"):
+                with self.subTest(name=name, mode=mode), \
+                        mock.patch.object(gh, "api", side_effect=AssertionError("must not call GitHub API")), \
+                        mock.patch.object(gh, "raw", side_effect=AssertionError("must not call GitHub raw")):
+                    code, out = self.run_main(mode, path)
+                    self.assertEqual(code, 1)
+                    self.assertNotIn("--- CHANGE", out)
+                    if mode == "--show":
+                        self.assertIn(expected, out)
+                    else:
+                        self.assertIn("run --show or --check", out)
+
+    def test_a_draft_whose_fix_is_not_a_commit_hash_still_shows_the_change_and_never_fetches_the_fix(self):
+        for fix in ("TODO", "bad sha", f"https://github.com/{fakes.REPO}/commit/{fakes.FIX}", 5, ""):
+            path = self.annotate(fakes.bug(id="no-fix-yet", fix=fix))
+            for mode in ("--show", "--blind"):
+                with self.subTest(fix=fix, mode=mode):
+                    self.hub.asked.clear()
+                    code, out = self.run_main(mode, path)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+                    self.assertNotIn("--- FIX", out)
+                    self.assertNotIn("Traceback", out + self.stderr)
+                    self.assertIn(f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}", self.hub.asked)
+                    for asked in self.hub.asked:
+                        self.assertNotIn(fakes.FIX, asked)
+                        self.assertNotIn(fakes.FIX_PARENT, asked)
+                        if "/commits/" in asked:
+                            self.assertTrue(asked.startswith(f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}"), asked)
+                    if mode == "--show":
+                        self.assertIn("fix is missing" if fix == "" else f"fix must be a commit hash: {fix!r}", out)
+                    else:
+                        self.assertIn("REJECTED no-fix-yet.json: 1 check failed (run --show or --check to see them)", out)
+
+    def test_a_clean_case_with_a_stray_fix_field_is_shown_as_check_accepts_it(self):
+        path = self.annotate({**fakes.clean(), "fix": "n/a"})
+        self.assertEqual(self.run_main("--check", path)[0], 0)
+        for mode in ("--show", "--blind"):
+            with self.subTest(mode=mode):
+                code, out = self.run_main(mode, path)
+                self.assertEqual(code, 0)
+                self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+                self.assertNotIn("REJECTED", out)
+
+    def test_show_handles_unhashable_fields_and_merge_commit_original(self):
+        unhashable_show = self.annotate(fakes.bug(id="bad-show", show=[{}]))
+        code, out = self.run_main("--show", unhashable_show)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("show must name file paths", out)
+        self.assertNotIn("TypeError", out)
+
+        list_category = self.annotate(fakes.bug(id="list-cat", category=["none-handling"]))
+        code, out = self.run_main("--show", list_category)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("category must be one of", out)
+        self.assertNotIn("TypeError", out)
+
+        merge_sha = "99" * 20
+        self.hub.add_commit(fakes.commit(merge_sha, "Merge branch", "2020-01-01T12:00:00Z", [fakes.PATH],
+                                         [fakes.PARENT, fakes.HEAD]))
+        merge_draft = self.annotate(fakes.bug(id="merge-orig", original=merge_sha))
+        code, out = self.run_main("--show", merge_draft)
+        self.assertEqual(code, 1)
+        self.assertNotIn("--- CHANGE", out)
+        self.assertIn("original must have one parent", out)
+        self.assertNotIn("source files not shown", out)
+
+    def test_show_handles_a_minimal_draft_without_show_or_fix_and_with_wrong_id(self):
+        draft = {"id": "wrong-name", "kind": "bug", "repo": fakes.REPO, "original": fakes.ORIGINAL}
+        path = self.annotate(draft, name="my-draft")
+        code, out = self.run_main("--show", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("id must match the file name", out)
+        self.assertIn("show must name at least one file", out)
+        self.assertIn("fix is missing", out)
+
+    def test_show_prints_a_clean_draft_that_fails_checks_and_handles_missing_commit(self):
+        clean_draft = fakes.clean(hint="", category="edge-case")
+        path = self.annotate(clean_draft)
+        code, out = self.run_main("--show", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"--- CHANGE {fakes.PATH} +0 -2", out)
+        self.assertIn("hint is missing", out)
+        self.assertIn("clean cases have no category", out)
+        missing = self.annotate(fakes.bug(id="missing-commit", original="f" * 40))
+        code, out = self.run_main("--show", missing)
+        self.assertEqual(code, 1)
+        self.assertNotIn("--- CHANGE", out)
+        self.assertIn("REJECTED missing-commit.json:", out)
+
+    def test_without_token_and_github_cli_stops_with_one_line_saying_how_to_set_a_token(self):
+        path = self.annotate(fakes.bug())
+        refused = "ghp_refused999"
+        scenarios = (
+            ("no gh", {"GITHUB_TOKEN": ""}, FileNotFoundError("gh"), AssertionError("must not touch network")),
+            ("gh not logged in", {"GITHUB_TOKEN": ""}, subprocess.CalledProcessError(1, ["gh", "auth", "token"]),
+             AssertionError("must not touch network")),
+            ("401 refused token", {"GITHUB_TOKEN": refused}, AssertionError("must not run gh"),
+             urllib.error.HTTPError(gh.API, 401, "Unauthorized", None, None)),
+        )
+        seen_messages = set()
+        for mode in ("--check", "--show", "--blind"):
+            for name, env, cli_err, net_err in scenarios:
+                with self.subTest(mode=mode, scenario=name), tempfile.TemporaryDirectory() as cache_dir, \
+                        mock.patch.object(gh, "CACHE", Path(cache_dir)), \
+                        mock.patch.object(gh, "_token", None), \
+                        mock.patch.object(gh, "api", _REAL_API), \
+                        mock.patch.dict("os.environ", env), \
+                        mock.patch("subprocess.run", side_effect=cli_err), \
+                        mock.patch("urllib.request.urlopen", side_effect=net_err):
+                    code, out = self.run_main(mode, path)
+                    self.assertNotEqual(code, 0)
+                    lines = (out + self.stderr).strip().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertIn("GITHUB_TOKEN", lines[0])
+                    self.assertNotIn(refused, lines[0])
+                    seen_messages.add(lines[0])
+        self.assertEqual(len(seen_messages), 1)
 
 
 if __name__ == "__main__":

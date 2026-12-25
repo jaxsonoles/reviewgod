@@ -1,8 +1,12 @@
 """mine.py: which files count as source, how changes are measured, and which messages name a culprit."""
 import contextlib
 import io
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -20,19 +24,21 @@ def file(name, patch=None, additions=1, deletions=0, status="modified"):
 
 
 class SourceTests(unittest.TestCase):
-    def test_python_and_cython_files_are_source(self):
-        for path in ("setup.py", "src/click/core.py", "pandas/_libs/lib.pyx"):
+    def test_python_files_are_source(self):
+        for path in ("setup.py", "src/click/core.py", "src/click/CORE.PY"):
             with self.subTest(path=path):
                 self.assertTrue(is_source(path))
 
     def test_other_files_are_not(self):
-        for path in ("README.md", "a.pyi", "a.pyc", "a.py.txt", "py", "", "setup.cfg"):
+        for path in ("README.md", "a.pyi", "a.pyc", "a.py.txt", "x.pyx", "pandas/_libs/lib.pyx", "py", "", "setup.cfg"):
             with self.subTest(path=path):
                 self.assertFalse(is_source(path))
 
     def test_tests_docs_examples_and_benchmarks_are_not(self):
         for path in ("tests/test_core.py", "test/support.py", "a/tests/helpers.py", "a/testing/util.py", "docs/conf.py", "doc/make.py",
-                     "examples/app.py", "example/app.py", "a/benchmarks/run.py", "conftest.py", "a/conftest.py", "tests.py", "a/test_x.py", "a/x_test.py"):
+                     "examples/app.py", "example/app.py", "a/benchmarks/run.py", "conftest.py", "a/conftest.py", "tests.py", "a/test_x.py", "a/x_test.py",
+                     "pkg/Tests/test_x.py", "pkg/Tests/helpers.py", "Docs/conf.py", "EXAMPLES/app.py", "pkg/Benchmarks/run.py",
+                     "pkg/TEST_core.py", "pkg/core_TEST.py", "pkg/Conftest.py", "pkg/Tests.py"):
             with self.subTest(path=path):
                 self.assertFalse(is_source(path))
 
@@ -218,6 +224,122 @@ class StopTests(unittest.TestCase):
             mine.mine_repo("a/b")
 
 
+class PairTests(unittest.TestCase):
+    def setUp(self):
+        self.hub = fakes.FakeGitHub()
+        patch = mock.patch.object(gh, "api", self.hub.api)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def make_commit(self, sha, date, files, parents=(fakes.PARENT,), message="Fix bug"):
+        c = {
+            "sha": sha,
+            "commit": {"message": message, "committer": {"date": date}},
+            "parents": [{"sha": p} for p in parents],
+            "files": files,
+        }
+        self.hub.add_commit(c)
+        return c
+
+    def test_a_single_commit_pr_merged_with_a_merge_commit_produces_a_candidate(self):
+        merge_sha = "11" * 20
+        pr_head = "22" * 20
+        self.make_commit(pr_head, "2020-01-01T12:00:00Z", [
+            file(fakes.PATH, "+    return sum(items)\n-    return sum(items or ())", additions=1, deletions=1),
+        ])
+        self.make_commit(merge_sha, "2020-01-01T12:05:00Z", [
+            file(fakes.PATH, "+    return sum(items)", additions=1, deletions=1),
+        ], parents=(fakes.PARENT, pr_head))
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [
+            file(fakes.PATH, "-    return sum(items)\n+    return sum(items or ())", additions=1, deletions=1),
+        ], parents=(fakes.FIX_PARENT,), message="Regression from #42")
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/42"] = {
+            "merged_at": "2020-01-01T12:05:00Z", "merge_commit_sha": merge_sha,
+        }
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/42/commits"] = [{"sha": pr_head}]
+        result = mine.pair(fakes.REPO, fakes.FIX, "42", True)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["original"]["sha"], pr_head)
+        self.assertEqual(result["overlap"], ["return sum(items)"])
+
+    def test_a_multi_commit_pr_merged_with_a_merge_commit_is_skipped_with_a_logged_reason(self):
+        merge_sha = "11" * 20
+        self.make_commit(merge_sha, "2020-01-01T12:05:00Z", [file(fakes.PATH, additions=1, deletions=1)],
+                         parents=(fakes.PARENT, "22" * 20))
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [file(fakes.PATH, additions=1, deletions=1)],
+                         parents=(fakes.FIX_PARENT,))
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/43"] = {
+            "merged_at": "2020-01-01T12:05:00Z", "merge_commit_sha": merge_sha,
+        }
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/43/commits"] = [{"sha": "22" * 20}, {"sha": "33" * 20}]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertIsNone(mine.pair(fakes.REPO, fakes.FIX, "43", True))
+        self.assertIn("#43", out.getvalue())
+        self.assertIn("2 commits", out.getvalue())
+
+    def test_an_unmerged_pr_is_skipped_with_a_logged_reason(self):
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [file(fakes.PATH, additions=1, deletions=1)],
+                         parents=(fakes.FIX_PARENT,))
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/44"] = {"merged_at": None, "merge_commit_sha": None}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertIsNone(mine.pair(fakes.REPO, fakes.FIX, "44", True))
+        self.assertIn("#44", out.getvalue())
+        self.assertIn("not merged", out.getvalue())
+
+    def test_a_squash_merged_pr_uses_its_merge_commit_directly(self):
+        squash_sha = "44" * 20
+        self.make_commit(squash_sha, "2020-01-01T12:00:00Z", [
+            file(fakes.PATH, "+    return sum(items)\n-    return sum(items or ())", additions=1, deletions=1),
+        ])
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [
+            file(fakes.PATH, "-    return sum(items)\n+    return sum(items or ())", additions=1, deletions=1),
+        ], parents=(fakes.FIX_PARENT,))
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/45"] = {
+            "merged_at": "2020-01-01T12:05:00Z", "merge_commit_sha": squash_sha,
+        }
+        result = mine.pair(fakes.REPO, fakes.FIX, "45", True)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["original"]["sha"], squash_sha)
+        self.assertNotIn(f"repos/{fakes.REPO}/pulls/45/commits", self.hub.asked)
+
+    def test_a_missing_pr_is_skipped_with_a_logged_reason(self):
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [file(fakes.PATH, additions=1, deletions=1)],
+                         parents=(fakes.FIX_PARENT,))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertIsNone(mine.pair(fakes.REPO, fakes.FIX, "404", True))
+        self.assertIn("#404", out.getvalue())
+        self.assertIn("not found", out.getvalue())
+
+    def test_a_fix_that_touches_the_renamed_version_of_the_original_file_produces_a_candidate(self):
+        old_path, new_path = "src/click/old.py", "src/click/new.py"
+        self.make_commit(fakes.ORIGINAL, "2020-01-01T12:00:00Z", [
+            file(old_path, "+    return sum(items)\n-    return sum(items or ())", additions=1, deletions=1),
+        ])
+        renamed = {**file(new_path, "-    return sum(items)\n+    return sum(items or ())",
+                          additions=1, deletions=1, status="renamed"), "previous_filename": old_path}
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [renamed], parents=(fakes.FIX_PARENT,))
+        result = mine.pair(fakes.REPO, fakes.FIX, fakes.ORIGINAL, False)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["original"]["sha"], fakes.ORIGINAL)
+        self.assertEqual(result["overlap"], ["return sum(items)"])
+        self.assertEqual(result["restored"], ["return sum(items or ())"])
+
+    def test_a_revert_of_a_rename_from_the_original_commit_produces_a_candidate(self):
+        old_path, new_path = "src/click/old.py", "src/click/new.py"
+        orig_renamed = {**file(new_path, "+    return sum(items)\n-    return sum(items or ())",
+                               additions=1, deletions=1, status="renamed"), "previous_filename": old_path}
+        fix_reverted = {**file(old_path, "-    return sum(items)\n+    return sum(items or ())",
+                               additions=1, deletions=1, status="renamed"), "previous_filename": new_path}
+        self.make_commit(fakes.ORIGINAL, "2020-01-01T12:00:00Z", [orig_renamed])
+        self.make_commit(fakes.FIX, "2020-01-10T12:00:00Z", [fix_reverted], parents=(fakes.FIX_PARENT,))
+        result = mine.pair(fakes.REPO, fakes.FIX, fakes.ORIGINAL, False)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["overlap"], ["return sum(items)"])
+
+
 class CleanTests(unittest.TestCase):
     def test_the_main_branch_is_asked_for_afresh(self):
         """The candidates are recorded as checked today. The pretend GitHub refuses a cached HEAD."""
@@ -228,6 +350,191 @@ class CleanTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             mine.clean()
         self.assertIn(f"repos/{fakes.REPO}/commits/HEAD", hub.asked)
+
+    def test_clean_rejects_an_added_line_that_only_survives_in_a_comment_or_longer_line(self):
+        patch = "\n".join([
+            "+    if items is None:",
+            "+        return 0",
+            "+    if not items:",
+            "+        return 0",
+            "+    for item in items:",
+            "+        total += item",
+        ])
+        commit = {
+            "sha": fakes.ORIGINAL,
+            "commit": {"message": "Add total helper", "committer": {"date": "2021-01-01T00:00:00Z"}},
+            "parents": [{"sha": fakes.PARENT}],
+            "files": [file(fakes.PATH, patch, additions=6, deletions=0)],
+        }
+        cases = {
+            "comment": "\n".join([
+                "    # if items is None:",
+                "        return 0",
+                "    if not items:",
+                "        return 0",
+                "    for item in items:",
+                "        total += item",
+            ]),
+            "longer line": "\n".join([
+                "    if items is None: return -1",
+                "        return 0",
+                "    if not items:",
+                "        return 0",
+                "    for item in items:",
+                "        total += item",
+            ]),
+            "whole stripped lines": "\n".join([
+                "        if items is None:",
+                "            return 0",
+                "        if not items:",
+                "            return 0",
+                "        for item in items:",
+                "            total += item",
+            ]),
+        }
+        for name, head_text in cases.items():
+            hub = fakes.github()
+            hub.add_commit(commit)
+            hub.files[(fakes.HEAD, fakes.PATH)] = head_text
+            seen_first = False
+
+            def api(path, use_cache=True, **params):
+                nonlocal seen_first
+                if path == f"repos/{fakes.REPO}/commits":
+                    if not seen_first:
+                        seen_first = True
+                        return [{"sha": fakes.ORIGINAL}]
+                    return []
+                return hub.api(path, use_cache=use_cache, **params)
+
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(mine, "OUT", Path(tmp)), \
+                    mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                    mock.patch.object(gh, "api", api), \
+                    mock.patch.object(gh, "raw", hub.raw), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mine.clean()
+                saved = json.loads((Path(tmp) / "clean.json").read_text(encoding="utf-8"))
+                if name == "whole stripped lines":
+                    self.assertEqual(len(saved), 1)
+                    self.assertEqual(saved[0]["original"]["sha"], fakes.ORIGINAL)
+                else:
+                    self.assertEqual(saved, [])
+
+    def test_clean_expands_tabs_before_stripping_on_both_sides(self):
+        lines = [
+            "  if x:\t# note",
+            "    return 0",
+            "  if not y:",
+            "    return 1",
+            "  for z in items:",
+            "    total += z",
+        ]
+        patch = "\n".join("+" + line for line in lines)
+        commit = {
+            "sha": fakes.ORIGINAL,
+            "commit": {"message": "Add helper", "committer": {"date": "2021-01-01T00:00:00Z"}},
+            "parents": [{"sha": fakes.PARENT}],
+            "files": [file(fakes.PATH, patch, additions=6, deletions=0)],
+        }
+        hub = fakes.github()
+        hub.add_commit(commit)
+        hub.files[(fakes.HEAD, fakes.PATH)] = "\n".join(lines) + "\n"
+        seen_first = False
+
+        def api(path, use_cache=True, **params):
+            nonlocal seen_first
+            if path == f"repos/{fakes.REPO}/commits":
+                if not seen_first:
+                    seen_first = True
+                    return [{"sha": fakes.ORIGINAL}]
+                return []
+            return hub.api(path, use_cache=use_cache, **params)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(mine, "OUT", Path(tmp)), \
+                mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                mock.patch.object(gh, "api", api), \
+                mock.patch.object(gh, "raw", hub.raw), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mine.clean()
+            saved = json.loads((Path(tmp) / "clean.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(saved), 1)
+
+    def test_clean_creates_the_candidates_folder_if_it_does_not_exist(self):
+        hub = fakes.github()
+        hub.responses[f"repos/{fakes.REPO}/commits"] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp, "missing", "candidates")
+            with mock.patch.object(mine, "OUT", out_dir), \
+                    mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                    mock.patch.object(gh, "api", hub.api), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mine.clean()
+            self.assertEqual(json.loads((out_dir / "clean.json").read_text(encoding="utf-8")), [])
+
+
+class CliTests(unittest.TestCase):
+    SCRIPT = str(Path(__file__).resolve().parent.parent / "mine.py")
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, self.SCRIPT, *args], capture_output=True, text=True)
+
+    def test_help_prints_usage_and_exits_zero(self):
+        for flag in ("--help", "-h"):
+            with self.subTest(flag=flag):
+                res = self.run_cli(flag)
+                self.assertEqual(res.returncode, 0)
+                self.assertIn("python tools/mine.py bugs", res.stdout)
+                self.assertNotIn("Traceback", res.stderr)
+
+    def test_unknown_or_missing_argument_prints_usage_and_exits_nonzero(self):
+        for args in ((), ("--nope",), ("unknown",)):
+            with self.subTest(args=args):
+                res = self.run_cli(*args)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("python tools/mine.py bugs", res.stdout + res.stderr)
+                self.assertNotIn("Traceback", res.stdout + res.stderr)
+
+    def test_extra_argument_prints_usage_and_exits_nonzero(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(mine, "bugs", side_effect=AssertionError("must not run bugs")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mine.main(["bugs", "extra"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("python tools/mine.py bugs", out.getvalue() + err.getvalue())
+
+    def test_without_token_and_github_cli_stops_with_one_line_saying_how_to_set_a_token(self):
+        refused = "ghp_refused999"
+        scenarios = (
+            ("no gh", {"GITHUB_TOKEN": ""}, FileNotFoundError("gh"), AssertionError("must not touch network")),
+            ("gh not logged in", {"GITHUB_TOKEN": ""}, subprocess.CalledProcessError(1, ["gh", "auth", "token"]),
+             AssertionError("must not touch network")),
+            ("401 refused token", {"GITHUB_TOKEN": refused}, AssertionError("must not run gh"),
+             urllib.error.HTTPError(gh.API, 401, "Unauthorized", None, None)),
+        )
+        seen_messages = set()
+        for command in ("bugs", "clean"):
+            for name, env, cli_err, net_err in scenarios:
+                out, err = io.StringIO(), io.StringIO()
+                with self.subTest(command=command, scenario=name), tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
+                        mock.patch.object(gh, "_token", None), \
+                        mock.patch.object(mine, "OUT", Path(tmp, "out")), \
+                        mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                        mock.patch.dict("os.environ", env), \
+                        mock.patch("subprocess.run", side_effect=cli_err), \
+                        mock.patch("time.sleep"), \
+                        mock.patch("urllib.request.urlopen", side_effect=net_err), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = mine.main([command])
+                    self.assertNotEqual(code, 0)
+                    lines = (out.getvalue() + err.getvalue()).strip().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertIn("GITHUB_TOKEN", lines[0])
+                    self.assertNotIn(refused, lines[0])
+                    seen_messages.add(lines[0])
+        self.assertEqual(len(seen_messages), 1)
 
 
 if __name__ == "__main__":

@@ -53,4 +53,4 @@ python tools/build_cases.py --blind content/annotations/ID.json   # what the pla
 
 Each command reads the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick.
 
-All three stop at the first thing that is wrong, so `--show` and `--blind` print nothing until the case passes. For the first draft, take line numbers from the commit page on GitHub: the left column is `"side": "old"`, the right column is `"side": "new"`.
+`--check` stops at the first thing that is wrong. `--show` and `--blind` still print the diff with line numbers for a draft whose commit can be fetched: `--show` lists any failed checks after it, and `--blind` reports only how many checks failed so it never spoils the answer. The left column is `"side": "old"`, the right column is `"side": "new"`.

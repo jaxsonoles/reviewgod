@@ -35,12 +35,20 @@ class BadToken(Exception):
     """Not a RuntimeError: the miner takes that for one failed search and goes on to the next repository."""
 
 
+_NO_TOKEN = "No working GitHub token. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
+
+
 def token() -> str:
     global _token
     if _token is None:
-        found = os.environ.get("GITHUB_TOKEN", "").strip() or subprocess.run(
-            ["gh", "auth", "token"], capture_output=True, text=True, check=True
-        ).stdout.strip()
+        found = os.environ.get("GITHUB_TOKEN", "").strip()
+        if not found:
+            try:
+                found = subprocess.run(
+                    ["gh", "auth", "token"], capture_output=True, text=True, check=True
+                ).stdout.strip()
+            except (FileNotFoundError, subprocess.CalledProcessError):
+                raise BadToken(_NO_TOKEN) from None
         # Python's own error for a header it cannot send quotes the whole header, token and all.
         if not re.fullmatch(r"[!-~]+", found):
             raise BadToken("the GitHub token is empty or has a space, line break or other character no token has")
@@ -73,6 +81,8 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
                 data = res.read()
             break
         except urllib.error.HTTPError as err:
+            if err.code == 401:
+                raise BadToken(_NO_TOKEN) from None
             if err.code in (404, 422, 451):
                 CACHE.mkdir(exist_ok=True)
                 path.write_bytes(gzip.compress(b"__%d__" % err.code))

@@ -66,7 +66,8 @@ def elsewhere(repo: str, text: str) -> bool:
 
 
 def is_source(path: str) -> bool:
-    return (path.endswith((".py", ".pyx")) and not re.search(r"(^|/)(tests?|testing|docs?|examples?|benchmarks?)/|(^|/)(test_|conftest|tests\.py$)|_test\.py$", path))
+    return (path.lower().endswith(".py")
+            and not re.search(r"(^|/)(tests?|testing|docs?|examples?|benchmarks?)/|(^|/)(test_|conftest|tests\.py$)|_test\.py$", path, re.I))
 
 
 def source_files(c: dict) -> list[dict]:
@@ -77,12 +78,33 @@ def changed(files: list[dict]) -> int:
     return sum(f["additions"] + f["deletions"] for f in files)
 
 
-def patch_lines(files: list[dict], sign: str) -> set[tuple[str, str]]:
+def canonical_names(src: list[dict], fix_src: list[dict]) -> dict[str, str]:
+    """Map renamed paths to one shared name so original and fix match across renames."""
+    parent: dict[str, str] = {}
+
+    def root(name: str) -> str:
+        while name in parent and parent[name] != name:
+            name = parent[name]
+        return name
+
+    for f in (*src, *fix_src):
+        prev = f.get("previous_filename")
+        if prev:
+            a, b = root(prev), root(f["filename"])
+            parent[b] = a
+            parent.setdefault(a, a)
+    return {name: root(name) for name in parent}
+
+
+def patch_lines(files: list[dict], sign: str, aliases: dict[str, str] | None = None) -> set[tuple[str, str]]:
     out = set()
     for f in files:
+        name = aliases.get(f["filename"], f["filename"]) if aliases else f["filename"]
         for line in (f.get("patch") or "").splitlines():
-            if line.startswith(sign) and len(line[1:].strip()) > 3:
-                out.add((f["filename"], line[1:].strip()))
+            if line.startswith(sign):
+                text = line[1:].expandtabs(4).strip()
+                if len(text) > 3:
+                    out.add((name, text))
     return out
 
 
@@ -104,10 +126,35 @@ def resolve(repo: str, ref: str, is_pr: bool) -> dict | None:
         if is_pr:
             pr = gh.api(f"repos/{repo}/pulls/{ref}")
             if not pr.get("merged_at"):
+                print(f"  skip {repo}#{ref}: pull request was not merged", flush=True)
                 return None
-            ref = pr["merge_commit_sha"]
+            merge_sha = pr.get("merge_commit_sha")
+            if not merge_sha:
+                print(f"  skip {repo}#{ref}: pull request has no merge commit", flush=True)
+                return None
+            commit = gh.commit(repo, merge_sha)
+            parents = commit.get("parents", [])
+            if len(parents) == 1:
+                return commit
+            if len(parents) != 2:
+                print(f"  skip {repo}#{ref}: merge commit has {len(parents)} parents", flush=True)
+                return None
+            if pr.get("commits") is not None and pr["commits"] != 1:
+                print(f"  skip {repo}#{ref}: merge commit has 2 parents and PR has {pr['commits']} commits", flush=True)
+                return None
+            commits = gh.api(f"repos/{repo}/pulls/{ref}/commits")
+            if len(commits) != 1:
+                print(f"  skip {repo}#{ref}: merge commit has 2 parents and PR has {len(commits)} commits", flush=True)
+                return None
+            head = gh.commit(repo, commits[0]["sha"])
+            if len(head.get("parents", [])) != 1:
+                print(f"  skip {repo}#{ref}: PR commit {head['sha'][:8]} has {len(head.get('parents', []))} parents", flush=True)
+                return None
+            return head
         return gh.commit(repo, ref)
     except gh.NotFound:
+        if is_pr:
+            print(f"  skip {repo}#{ref}: pull request or commit not found", flush=True)
         return None
 
 
@@ -125,15 +172,16 @@ def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
     src = source_files(orig)
     if not src or len(src) > 3 or not 2 <= changed(src) <= 70:
         return None
-    if not {f["filename"] for f in src} & {f["filename"] for f in fix_src}:
+    aliases = canonical_names(src, fix_src)
+    if not {aliases.get(f["filename"], f["filename"]) for f in src} & {aliases.get(f["filename"], f["filename"]) for f in fix_src}:
         return None
     gap = days(orig["commit"]["committer"]["date"], fix["commit"]["committer"]["date"])
     if gap < 0:
         return None
     # Lines the bad change added that the fix then removed, and the reverse:
     # the objective evidence for which line was at fault.
-    culprits = patch_lines(src, "+") & patch_lines(fix_src, "-")
-    restored = patch_lines(src, "-") & patch_lines(fix_src, "+")
+    culprits = patch_lines(src, "+", aliases) & patch_lines(fix_src, "-", aliases)
+    restored = patch_lines(src, "-", aliases) & patch_lines(fix_src, "+", aliases)
     is_revert = bool(re.search(r"\brevert", fix["commit"]["message"], re.I))
     return {"repo": repo, "license": REPOS[repo], "days": gap, "isRevert": is_revert,
             "overlap": sorted(x[1] for x in culprits), "restored": sorted(x[1] for x in restored),
@@ -191,6 +239,7 @@ def bugs() -> None:
 
 def clean() -> None:
     """Small logic changes, at least two years old, whose added lines all survive today."""
+    OUT.mkdir(parents=True, exist_ok=True)
     out = []
     names = [r for r in REPOS if r not in ("apache/airflow", "huggingface/transformers")]
     for repo in names:
@@ -209,7 +258,11 @@ def clean() -> None:
                 if len(logic) < 3:
                     continue
                 try:
-                    alive = all(text in gh.raw(repo, head, path) for path, text in adds)
+                    current = {
+                        path: {line.expandtabs(4).strip() for line in gh.raw(repo, head, path).splitlines()}
+                        for path in {path for path, _ in adds}
+                    }
+                    alive = all(text in current[path] for path, text in adds)
                 except (gh.NotFound, UnicodeDecodeError):
                     continue
                 if alive:
@@ -223,5 +276,22 @@ def clean() -> None:
         (OUT / "clean.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 
 
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args in (["--help"], ["-h"]):
+        print(__doc__.strip())
+        return 0
+    commands = {"bugs": bugs, "clean": clean}
+    if len(args) != 1 or args[0] not in commands:
+        print(__doc__.strip())
+        return 2
+    try:
+        commands[args[0]]()
+    except gh.BadToken as err:
+        print(err, file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    {"bugs": bugs, "clean": clean}[sys.argv[1]]()
+    sys.exit(main())
