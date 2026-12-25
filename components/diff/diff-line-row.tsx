@@ -1,4 +1,5 @@
 import { WebHint } from '@/components/common/hint';
+import { Spoken } from '@/components/common/spoken';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -9,6 +10,8 @@ import type { ModelLine } from './diff-model';
 const ROW_BG = { ctx: '', add: 'bg-diff-add', del: 'bg-diff-del' } as const;
 const GUTTER_BG = { ctx: '', add: 'bg-diff-add-gutter', del: 'bg-diff-del-gutter' } as const;
 const SIGN = { ctx: ' ', add: '+', del: '-' } as const;
+/** Line numbers and signs are not copied with the code. Safari needs a prefix for that, which the build drops from `select-none`. */
+const NOT_COPIED = Platform.select({ web: 'select-none [-webkit-user-select:none]', default: 'select-none' });
 const HINT = {
   add: 'Leaves a blocking comment on this line',
   remove: 'Removes your comment from this line',
@@ -27,6 +30,8 @@ export interface DiffLineRowProps {
   /** of the `LineHints` on the same screen */
   hintId: string;
   onPress?: (item: ModelLine) => void;
+  /** only when read-only: what a screen reader says of this line besides its number and kind */
+  mark?: string;
 }
 
 /** Web only: what pressing a line does. There can be hundreds of lines, so they all point at these two texts. */
@@ -50,10 +55,12 @@ export const DiffLineRow = React.memo(function DiffLineRow({
   focused,
   hintId,
   onPress,
+  mark,
 }: DiffLineRowProps) {
   const { line } = item;
   const num = line.t === 'del' ? line.o : line.n;
-  const label = `Line ${num}, ${KIND_LABEL[line.t]}: ${line.s.trim() || 'blank'}`;
+  const place = `Line ${num}, ${KIND_LABEL[line.t]}`;
+  const code = line.s.trim();
 
   const body = (
     <>
@@ -70,6 +77,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
       <Text
         className={cn(
           'w-5 py-[3px] text-center font-mono text-[13px] leading-5',
+          NOT_COPIED,
           line.t === 'add' && 'text-diff-add-sign',
           line.t === 'del' && 'text-diff-del-sign'
         )}
@@ -98,8 +106,11 @@ export const DiffLineRow = React.memo(function DiffLineRow({
   );
 
   if (!onPress) {
+    // Nothing to press, so no name to give. What the colours and the signs say is put into words in front of the code,
+    // which stays text that can be read letter by letter.
     return (
-      <View nativeID={domId} className={rowClass} accessibilityLabel={label}>
+      <View nativeID={domId} className={rowClass}>
+        <Spoken>{`${mark ? `${place}, ${mark}` : place}:${code ? '' : ' blank'}`}</Spoken>
         {body}
       </View>
     );
@@ -111,7 +122,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
       nativeID={domId}
       onPress={() => onPress(item)}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={`${place}: ${code || 'blank'}`}
       accessibilityHint={HINT[hint]}
       accessibilityState={{ selected }}
       // Web gets none of the two above. A line is a button that turns its comment on and off.
@@ -132,7 +143,7 @@ function Gutter({ value, width }: { value: number | null; width: number }) {
     <Text
       aria-hidden
       style={{ width }}
-      className="text-diff-gutter select-none pr-2 text-right font-mono text-[12px] leading-5">
+      className={cn('text-diff-gutter pr-2 text-right font-mono text-[12px] leading-5', NOT_COPIED)}>
       {value ?? ''}
     </Text>
   );

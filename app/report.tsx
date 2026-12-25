@@ -9,6 +9,7 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { FOCUS_TARGET } from '@/components/hooks/use-move-focus';
 import { useTitleFocus } from '@/components/hooks/use-title-focus';
 import { useToday } from '@/components/hooks/use-today';
+import { Spoken } from '@/components/common/spoken';
 import { TitleText } from '@/components/common/title-text';
 import { PrRow } from '@/components/queue/pr-row';
 import { ShareButton } from '@/components/report/share-button';
@@ -88,12 +89,14 @@ export default function ReportScreen() {
             <Text className="text-muted-foreground text-sm">
               {unfinished ? `${shift.done} of ${shift.total} reviewed so far` : played?.finished ? 'Shift complete' : 'Shift not finished'}
             </Text>
-            <Text
-              className="font-mono-semibold text-5xl leading-[56px] tracking-tight"
-              accessibilityLabel={`${points} points this shift`}>
+            {/* The number still counts up when a screen reader gets to it. */}
+            <Spoken>{`${points} points this shift`}</Spoken>
+            <Text className="font-mono-semibold text-5xl leading-[56px] tracking-tight" aria-hidden>
               {shownPoints.toLocaleString('en-US')}
             </Text>
-            <Text className="text-muted-foreground -mt-3 text-sm">points this shift</Text>
+            <Text className="text-muted-foreground -mt-3 text-sm" aria-hidden>
+              points this shift
+            </Text>
             <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-2">
               <Fact label="Went well" value={`${list.filter((r) => isGood(r.verdict)).length} of ${list.length}`} />
               <Fact label="Got through" value={String(gotThrough.length)} />

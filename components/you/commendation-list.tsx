@@ -1,3 +1,4 @@
+import { Spoken } from '@/components/common/spoken';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Commendation } from '@/lib/game/commendations';
@@ -12,16 +13,16 @@ function earnedOn(at: number): string {
 /** Earned ones with their date; the rest say how to earn them. */
 export function CommendationList({ items }: { items: Commendation[] }) {
   return (
-    <View className="border-border overflow-hidden rounded-lg border">
+    <View role="list" className="border-border overflow-hidden rounded-lg border">
       {items.map((c, i) => {
         const when = c.earnedAt === null ? null : earnedOn(c.earnedAt);
         const earned = when !== null;
         return (
           <View
             key={c.id}
+            role="listitem"
             className={cn('flex-row items-start gap-3 px-4 py-3', i > 0 && 'border-border border-t')}
-            accessible
-            accessibilityLabel={`${c.title}. ${when ? `Earned ${when}.` : 'Not earned yet.'} ${c.description}`}>
+            accessible>
             <View
               className={cn(
                 'size-9 items-center justify-center rounded-lg',
@@ -32,7 +33,11 @@ export function CommendationList({ items }: { items: Commendation[] }) {
             <View className="min-w-0 flex-1 gap-0.5">
               <View className="flex-row flex-wrap items-baseline justify-between gap-x-3">
                 <Text className={cn('font-sans-semibold text-sm', !earned && 'text-muted-foreground')}>{c.title}</Text>
-                <Text className="text-muted-foreground font-mono text-xs">{when ?? 'Not yet'}</Text>
+                {/* The date alone does not say what it is the date of. */}
+                <Spoken>{when ? `Earned ${when}.` : 'Not earned yet.'}</Spoken>
+                <Text className="text-muted-foreground font-mono text-xs" aria-hidden>
+                  {when ?? 'Not yet'}
+                </Text>
               </View>
               <Text className="text-muted-foreground text-[13px] leading-5">{c.description}</Text>
             </View>

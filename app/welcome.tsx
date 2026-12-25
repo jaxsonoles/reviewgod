@@ -124,7 +124,7 @@ export default function WelcomeScreen() {
           <View className="min-h-10 flex-1" />
 
           <View className="gap-5 pb-6">
-            <View className="flex-row gap-1.5" accessibilityLabel={`Step ${step + 1} of ${BEATS.length}`}>
+            <View role="img" className="flex-row gap-1.5" accessibilityLabel={`Step ${step + 1} of ${BEATS.length}`}>
               {BEATS.map((b, i) => (
                 <View key={b.title} className={cn('h-1 flex-1 rounded-full', i <= step ? 'bg-primary' : 'bg-idle')} />
               ))}

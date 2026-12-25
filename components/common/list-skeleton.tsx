@@ -6,6 +6,7 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <View
       className="border-border overflow-hidden rounded-lg border"
+      role="img"
       aria-busy
       accessibilityLabel="Loading">
       {Array.from({ length: rows }, (_, i) => (

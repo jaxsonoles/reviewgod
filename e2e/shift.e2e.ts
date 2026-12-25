@@ -82,7 +82,13 @@ test('a whole shift: catch one, let one through, block a clean one, then read th
   const incidents = plan.filter((p) => p.verdict === 'got-through' || p.verdict === 'false-alarm').length;
   await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
   await expect(text(page, 'Shift complete')).toBeVisible();
-  await expect(page.getByLabel(`${total} points this shift`)).toHaveText(total.toLocaleString('en-US'));
+  const number = text(page, total.toLocaleString('en-US'), true);
+  await expect(number).toBeVisible();
+  await expect(number).toHaveAttribute('aria-hidden', 'true');
+  // A screen reader gets both at once, and not a number that still counts up.
+  const points = page.getByText(/points this shift$/);
+  await expect(points).toHaveText([`${total} points this shift`, 'points this shift']);
+  expect(await points.evaluateAll((all) => all.map((el) => !!el.closest('[aria-hidden="true"]')))).toEqual([false, true]);
   await expect(text(page, `${good} of 5`, true)).toBeVisible();
   await expect(text(page, '1 day', true)).toBeVisible();
   for (const p of played) await expect(row(page, p.item)).toHaveAccessibleName(new RegExp(`Reviewed: ${LABEL[p.verdict]}\\.$`));

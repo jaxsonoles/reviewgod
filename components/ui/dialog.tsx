@@ -1,3 +1,4 @@
+import { DialogHeaderBox, DialogScroll, FIT_SCREEN } from '@/components/ui/dialog-scroll';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
@@ -42,8 +43,10 @@ function DialogOverlay({
         className={cn(
           'absolute bottom-0 left-0 right-0 top-0 z-50 flex items-center justify-center bg-black/50 p-2',
           Platform.select({
-            // On web the content is in a box of its own here, which would grow with the longest word in it.
-            web: 'animate-in fade-in-0 fixed cursor-default [&>*]:max-w-full [&>*]:cursor-auto',
+            // On web the content is in a box of its own here, which would grow with the longest word in it. It is
+            // as high as the dialog wants to be, so 85% of its height says nothing about the screen. It has to have the
+            // limit of the screen itself.
+            web: 'animate-in fade-in-0 fixed cursor-default p-[8px] [&>*]:flex [&>*]:max-h-full [&>*]:max-w-full [&>*]:cursor-auto [&>*]:flex-col',
           }),
           className
         )}
@@ -79,8 +82,9 @@ function DialogContent({
           className={cn(
             'bg-background border-border z-50 mx-auto flex w-full flex-col gap-4 rounded-lg border p-6 shadow-lg shadow-black/5 sm:max-w-lg',
             Platform.select({
-              web: 'animate-in fade-in-0 zoom-in-95 web:max-w-[calc(100%-2rem)] duration-200',
+              web: 'animate-in fade-in-0 zoom-in-95 duration-200',
             }),
+            FIT_SCREEN,
             className
           )}
           {...props}>
@@ -89,7 +93,7 @@ function DialogContent({
             className={cn(
               'absolute right-4 top-4 rounded opacity-70 active:opacity-100',
               Platform.select({
-                web: 'data-[state=open]:bg-accent transition-opacity hover:opacity-100 focus-visible:opacity-100',
+                web: 'right-[16px] top-[16px] data-[state=open]:bg-accent transition-opacity hover:opacity-100 focus-visible:opacity-100',
               }),
               FOCUS_RING
             )}
@@ -108,7 +112,7 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: ViewProps) {
   return (
-    <View className={cn('flex flex-col gap-2 text-center sm:text-left', className)} {...props} />
+    <DialogHeaderBox className={cn('flex flex-col gap-2 text-center sm:text-left', className)} {...props} />
   );
 }
 
@@ -124,7 +128,14 @@ function DialogFooter({ className, ...props }: ViewProps) {
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn('text-foreground text-lg font-sans-semibold leading-none', className)}
+      role="heading"
+      aria-level={2}
+      className={cn(
+        'text-foreground text-lg font-sans-semibold leading-none',
+        // Nothing at the normal text size. With larger text the cross grows over the end of the title.
+        Platform.select({ web: 'pr-[calc(2rem-32px)]' }),
+        className
+      )}
       {...props}
     />
   );
@@ -135,10 +146,12 @@ function DialogDescription({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
-    <DialogPrimitive.Description
-      className={cn('text-muted-foreground font-sans text-sm', className)}
-      {...props}
-    />
+    <DialogScroll>
+      <DialogPrimitive.Description
+        className={cn('text-muted-foreground font-sans text-sm', className)}
+        {...props}
+      />
+    </DialogScroll>
   );
 }
 

@@ -59,7 +59,7 @@ export default function LicensesScreen() {
                   </DialogHeader>
                   <ScrollView
                     {...LICENCE_TEXT}
-                    className={cn('border-border bg-muted max-h-[60vh] rounded-md border', FOCUS_RING_INSET)}
+                    className={cn('border-border bg-muted web:min-h-16 max-h-[60vh] rounded-md border', FOCUS_RING_INSET)}
                     contentContainerClassName="gap-3 p-3">
                     {lic.notice && (
                       <View className="border-border gap-1 border-b pb-3">

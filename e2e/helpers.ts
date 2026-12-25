@@ -47,7 +47,7 @@ function lineAt(item: GameCase, ref: LineRef): DiffLine {
   return line;
 }
 
-const refOf = (path: string, l: DiffLine): LineRef =>
+export const refOf = (path: string, l: DiffLine): LineRef =>
   l.t === 'del' ? { path, side: 'old', line: l.o ?? 0 } : { path, side: 'new', line: l.n ?? 0 };
 
 const KIND = { ctx: 'unchanged', add: 'added', del: 'removed' } as const;

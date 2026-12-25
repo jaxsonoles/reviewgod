@@ -142,7 +142,8 @@ function RowView({
 
   const { item } = row;
   const isSelected = sameRef(p.selected, item.ref);
-  const notes = p.notes.filter((n) => n.label && sameRef(n.ref, item.ref));
+  const here = p.notes.filter((n) => sameRef(n.ref, item.ref));
+  const notes = here.filter((n) => n.label);
   const indent = (p.bothGutters ? p.gutterWidth * 2 : p.gutterWidth) + 20;
   return (
     <>
@@ -157,6 +158,7 @@ function RowView({
         focused={p.focusedKey === item.key}
         hintId={p.hintId}
         onPress={p.onPressLine}
+        mark={here.find((n) => n.spoken)?.spoken}
       />
       {notes.map((n) => (
         <LineNoteRow key={n.tone} note={n} indent={indent} width={fullWidth} />

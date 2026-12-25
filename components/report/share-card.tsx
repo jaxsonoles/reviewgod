@@ -29,7 +29,10 @@ export function ShareCard({
           <Text className="text-muted-foreground text-xs">{date}</Text>
         </View>
       </View>
-      <View className="flex-row gap-2" accessibilityLabel={reviews.map((r, i) => `Pull request ${i + 1}: ${VERDICT[r.verdict].label}`).join(', ')}>
+      <View
+        role="img"
+        className="flex-row gap-2"
+        accessibilityLabel={reviews.map((r, i) => `Pull request ${i + 1}: ${VERDICT[r.verdict].label}`).join(', ')}>
         {reviews.map((r, i) => {
           const meta = VERDICT[r.verdict];
           return (
