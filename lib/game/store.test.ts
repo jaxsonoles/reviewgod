@@ -280,7 +280,7 @@ describe('useGame store', () => {
     expect(recordReview(review).moments.rankUp?.id).toBe('junior');
     recordReview(makeReview({ caseId: 'other' }));
     const again = { ...review, points: 5000 };
-    expect(recordReview(again)).toEqual({ review: again, moments: { rankUp: null, earned: [] } });
+    expect(recordReview(again)).toEqual({ review, moments: { rankUp: null, earned: [] }, added: false });
   });
 
   it('tracks on-call runs and best scores while keeping the finished run for summary', () => {
@@ -817,6 +817,52 @@ describe('a save from version 2', () => {
   });
 });
 
+describe('a save with times or points no game could have written', () => {
+  const PACK = { day: '2026-12-16', ids: ['p'], scheduleVersion: 1 };
+
+  it('from version 2 loses only those reviews, and loads all the rest', async () => {
+    const [first] = saveV2.state.reviews;
+    const reviews = [{ ...first, caseId: 'late', at: 2 ** 53 }, { ...first, caseId: 'debt', points: -500 }, ...saveV2.state.reviews];
+    const text = JSON.stringify({ version: 2, state: { ...saveV2.state, reviews } });
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: text });
+    const tab = await openTab(raw);
+    expect(tab.getState().reviews).toEqual(saveV2.state.reviews as Review[]);
+    tab.getState().openShift('2026-12-19');
+    await settle();
+    expect(savedState(map)).toMatchObject({ reviews: saveV2.state.reviews, settings: saveV2.state.settings, shift: saveV2.state.shift });
+  });
+
+  it('that an earlier build locked with a reset works again', async () => {
+    // After a review "at" 2 ** 53, that build stored the reset and every later change at this same time.
+    const locked = {
+      reviews: [makeReview()],
+      settings: { haptics: true, theme: 'system', onboarded: true },
+      shift: PACK,
+      packs: [PACK],
+      earned: {},
+      onCall: { run: null, best: null },
+      replacedAt: 2 ** 53,
+      editedAt: { theme: 2 ** 53, shift: 2 ** 53 },
+    };
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: JSON.stringify({ version: 3, state: locked }) });
+    const tab = await openTab(raw);
+    expect(tab.getState()).toMatchObject({ ...locked, replacedAt: 0, editedAt: {} });
+    tab.getState().setSetting('theme', 'dark');
+    tab.getState().openShift('2026-12-18');
+    await settle();
+    for (const state of [savedState(map), tab.getState()]) {
+      expect(state.settings.theme).toBe('dark');
+      expect(state.shift.day).toBe('2026-12-18');
+      expect(caseIds(state.reviews)).toEqual(['case-1']);
+    }
+  });
+
+  it('keeps every review a build could have written, up to the most points there are', () => {
+    const reviews = [0, 14, 20, 100, 250].map((points, i) => makeReview({ caseId: `c${i}`, points, at: Date.UTC(2026, 11, 16 + i) }));
+    expect((readExport(JSON.stringify({ version: 1, state: { reviews } })) as PersistedGameState).reviews).toEqual(reviews);
+  });
+});
+
 describe('two tabs on one save', () => {
   it('keeps reviews from one tab through any action in the other', async () => {
     const actions: ((tab: GameStore) => void)[] = [
@@ -839,6 +885,28 @@ describe('two tabs on one save', () => {
       expect(caseIds(asleep.getState().reviews)).toContain('theirs');
     }
   });
+
+  for (const where of [{ mode: 'shift' }, { mode: 'practice' }, { mode: 'oncall', run: 'run-1' }] as const) {
+    it(`keeps the first answer to a page that both had open, in both tabs (${where.mode})`, async () => {
+      const { raw, map } = makeMemoryStorage();
+      const one = await openTab(raw);
+      const two = await openTab(raw);
+      const first = makeReview({ ...where, at: 1000, verdict: 'got-through', points: 0 });
+      const second = makeReview({ ...where, at: 2000, verdict: 'caught', points: 150 });
+      one.getState().addReview(first);
+      await settle();
+      // The second tab has not heard of it, so only the write can tell.
+      expect(two.getState().reviews).toEqual([]);
+      two.getState().addReview(second);
+      await settle();
+      expect(savedState(map).reviews).toEqual([first]);
+      expect(two.getState().reviews).toEqual([first]);
+
+      // Once it knows, the answer does not even get into memory.
+      two.getState().addReview({ ...second, at: 3000 });
+      expect(two.getState().reviews).toEqual([first]);
+    });
+  }
 
   it('does not touch storage when an action changes nothing', async () => {
     const { raw } = makeMemoryStorage();

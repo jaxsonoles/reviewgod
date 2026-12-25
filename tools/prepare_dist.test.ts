@@ -4,7 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { HEADERS, prepareDist } from './prepare_dist.mjs';
+import { hashOf, renderHeaders } from './headers.mjs';
+import { prepareDist } from './prepare_dist.mjs';
+
+const HEADERS = renderHeaders();
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -36,6 +39,7 @@ describe('preparing a static export for hosting', () => {
 
     const result = prepareDist(dir);
     expect(result.removed.sort()).toEqual(['(tabs)/', '_sitemap.html', 'nested/(group)/']);
+    expect(result.scriptHashes).toEqual([]);
     expect(readFileSync(join(dir, '404.html'), 'utf8')).toBe('<html>Nothing at this address</html>');
     expect(readFileSync(join(dir, '+not-found.html'), 'utf8')).toBe('<html>Nothing at this address</html>');
     expect(readFileSync(join(dir, '_headers'), 'utf8')).toBe(HEADERS);
@@ -45,10 +49,30 @@ describe('preparing a static export for hosting', () => {
     expect(existsSync(join(dir, 'practice.html'))).toBe(true);
   });
 
+  it('computes SHA-256 script hashes from the remaining built HTML pages and ignores removed pages and external scripts', () => {
+    const hydrate = 'globalThis.__EXPO_ROUTER_HYDRATE__=true;';
+    const expectedHash = hashOf(hydrate);
+    const dir = folder({
+      'index.html': `<html><head><script src="/sw-register.js" defer></script></head><body><script type="module">${hydrate}</script></body></html>`,
+      'practice.html': `<html><body><script type="module">${hydrate}</script></body></html>`,
+      '+not-found.html': `<html><body><script type="module">${hydrate}</script></body></html>`,
+      '_sitemap.html': '<html><body><script>window.__ONLY_SITEMAP__=1;</script></body></html>',
+      '(tabs)/index.html': '<html><body><script>window.__ONLY_TABS__=1;</script></body></html>',
+    });
+
+    const result = prepareDist(dir);
+    expect(result.scriptHashes).toEqual([expectedHash]);
+    const written = readFileSync(join(dir, '_headers'), 'utf8');
+    expect(written).toBe(renderHeaders([expectedHash]));
+    expect(written).toContain(`script-src 'self' ${expectedHash}`);
+    expect(written).not.toContain(hashOf('window.__ONLY_SITEMAP__=1;'));
+    expect(written).not.toContain(hashOf('window.__ONLY_TABS__=1;'));
+  });
+
   it('can be run again on an already-prepared export', () => {
     const dir = folder({ '+not-found.html': '<html>404</html>' });
     prepareDist(dir);
-    expect(prepareDist(dir)).toEqual({ removed: [] });
+    expect(prepareDist(dir)).toEqual({ removed: [], scriptHashes: [] });
     expect(readFileSync(join(dir, '404.html'), 'utf8')).toBe('<html>404</html>');
     expect(readFileSync(join(dir, '_headers'), 'utf8')).toBe(HEADERS);
   });

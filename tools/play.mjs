@@ -1,11 +1,12 @@
 // Serves the built game from dist/ on your computer and your phone (same Wi-Fi).
 //   node tools/play.mjs [dist folder]
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { extname, join, normalize, posix, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { headersFor, parseHeaders } from './headers.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -29,6 +30,9 @@ function isFile(path) {
  * @returns {string | null}
  */
 export function resolveFile(dist, pathname) {
+  // No file of an export has a colon in its name. On Windows one would name a drive or another stream of a file,
+  // such as `_headers::$DATA`.
+  if (pathname.includes(':')) return null;
   const base = normalize(join(dist, pathname));
   if (base !== dist && !base.startsWith(dist + sep)) return null;
   // Cloudflare Pages never serves its own _headers file.
@@ -37,6 +41,15 @@ export function resolveFile(dist, pathname) {
   // The root itself has no '.html' twin: `dist` + '.html' is a file beside the export.
   const candidates = base === dist ? [join(base, 'index.html')] : [base, base + '.html', join(base, 'index.html')];
   return candidates.find(isFile) ?? null;
+}
+
+/**
+ * The path whose headers a decoded URL path gets: the one it leads to, so that `/_expo/..%2findex.html`, which is
+ * the first page, is not kept for a year as a file of /_expo/ would be.
+ * @param {string} pathname
+ */
+export function headerPath(pathname) {
+  return posix.normalize(pathname.replace(/\\/g, '/'));
 }
 
 /**
@@ -56,18 +69,27 @@ export function createHandler(distDir, { open = createReadStream } = {}) {
     }
     const hit = resolveFile(dist, pathname);
     const file = hit ?? join(dist, '404.html');
-    const hashed = pathname.startsWith('/_expo/') || pathname.startsWith('/assets/');
+    let headers;
+    try {
+      // Read again for every request, as dist/ may have been rebuilt. A missing file gets the headers of
+      // 404.html, so that an old address under /_expo/ is not kept for a year.
+      headers = headersFor(parseHeaders(readFileSync(join(dist, '_headers'), 'utf8')), hit ? headerPath(pathname) : '/404.html');
+    } catch {
+      // Without its policy the game would seem to work here and then break where it is hosted.
+      res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end('dist/_headers is missing or wrong. Run: bun run build:web');
+      return;
+    }
     const stream = open(file);
     // Answer only once the file is open: it can vanish at any moment while dist/ is being rebuilt.
     stream.once('open', () => {
       res.writeHead(hit ? 200 : 404, {
-        'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-        'Cache-Control': hit && hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+        ...headers,
+        'content-type': types[extname(file)] ?? 'application/octet-stream',
       });
       pipeline(stream, res, () => {});
     });
     stream.on('error', () => {
-      if (!res.headersSent) res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end();
+      if (!res.headersSent) res.writeHead(hit ? 503 : 404, { ...headers, 'cache-control': 'no-cache' }).end();
     });
   };
 }

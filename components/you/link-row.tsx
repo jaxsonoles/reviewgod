@@ -1,5 +1,6 @@
 import { ScreenLink } from '@/components/common/screen-link';
 import { WebLink } from '@/components/common/web-link';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -17,7 +18,8 @@ export function LinkRow({ icon, title, note, href, url, first }: LinkRowProps) {
   const className = cn(
     'min-h-14 flex-row items-center gap-3 px-4 py-3',
     !first && 'border-border border-t',
-    Platform.select({ web: 'hover:bg-muted outline-none focus-visible:bg-accent' })
+    Platform.select({ web: 'hover:bg-muted' }),
+    FOCUS_RING_INSET
   );
   const content = (
     <>

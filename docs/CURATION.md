@@ -1,11 +1,13 @@
 # Writing a case
 
-Each case is one JSON file in `content/annotations/<id>.json`. You write the explanation and point at lines. `tools/build_cases.py` fetches the code, dates and messages from the real commits and rejects anything that does not match. Read `content/annotations/django-shallow-where-clone.json` first: it is the reference.
+Each case is one JSON file in `content/annotations/<id>.json`. You write the explanation and point at lines. `tools/build_cases.py` fetches the code, dates and messages from the real commits and rejects anything that does not match. Read [`content/annotations/django-shallow-where-clone.json`](../content/annotations/django-shallow-where-clone.json) first: it is the reference.
+
+This page holds the rules for a case. [CONTRIBUTING.md](../CONTRIBUTING.md) walks through adding one from start to finish.
 
 Players are high school and college students who know basic Python. They have not seen the codebase.
 
 ## Picking
-Candidates are in `content/candidates/bugs.json` and `clean.json` (big files: filter them with Python, do not read them whole). Each bug has `original`, `fix`, `overlap` (lines the change added and the fix removed) and messages.
+You can find a pair of commits by hand, or let the miner look for them. [CONTRIBUTING.md](../CONTRIBUTING.md#find-a-change) covers both. The miner writes `content/candidates/bugs.json` and `clean.json`, which are not in the repository. Each bug in there has `original`, `fix`, `overlap` (lines the change added and the fix removed) and messages.
 
 Keep a bug only if all of these hold:
 - The fault is a real behaviour bug: wrong result, crash, regression, leak, slowdown, security hole. Not CI, docs, typing, style, dependency pins, packaging, or a policy change of heart.
@@ -33,13 +35,22 @@ Aim for variety in repository, category and difficulty.
 - `why` (max 620): the mechanism, plainly.
 - `quote`: verbatim substring of the fix commit message, at least 15 characters, the most informative bit.
 - `lesson` (max 220): one transferable habit.
+- `twoBranches`: `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
 - `links`: the issue or ticket if you opened it and it exists.
 - Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked, never "today"; `why` says why the scary-looking part is right.
 
 ## Style
 Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".
 
-## Commands (run inside `tools/`)
-    python build_cases.py --check ../content/annotations/ID.json
-    python build_cases.py --show  ../content/annotations/ID.json   # line numbers
-Do not run the builder without arguments, and do not edit files you were not asked to write. The disk has under 1 GB free: never clone a repository. Use `gh api` and the cached helpers in `tools/gh.py`.
+## Commands
+Run them from the root of the repository.
+
+```sh
+python tools/build_cases.py --show content/annotations/ID.json    # both diffs, with line numbers
+python tools/build_cases.py --check content/annotations/ID.json   # does everything match the real commits?
+python tools/build_cases.py --blind content/annotations/ID.json   # what the player sees, with no answer
+```
+
+Each command reads the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick.
+
+All three stop at the first thing that is wrong, so `--show` and `--blind` print nothing until the case passes. For the first draft, take line numbers from the commit page on GitHub: the left column is `"side": "old"`, the right column is `"side": "new"`.

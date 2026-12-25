@@ -171,7 +171,7 @@ export function history({ maxSteps = 14 }: { maxSteps?: number } = {}): fc.Arbit
 
 /**
  * Any list of reviews the types allow: the clock jumps, verdicts do not fit the case, and most cases are not in
- * any library. Points are what the game can award, since the store takes them as they are.
+ * any library. Points are what the game can award, and times are ones a date can hold: the store refuses others.
  */
 export const hostileReviews: fc.Arbitrary<Review[]> = fc
   .array(
@@ -179,7 +179,7 @@ export const hostileReviews: fc.Arbitrary<Review[]> = fc
       caseId: fc.oneof(fc.constantFrom('bug-0', 'bug-1', 'clean-0', '__proto__', 'constructor', 'gone'), fc.string({ minLength: 1 })),
       day: fc.integer({ min: 0, max: 8 }).map((n) => addDays('2026-12-28', n)),
       mode: fc.constantFrom('shift' as const, 'shift' as const, 'practice' as const, 'oncall' as const),
-      at: fc.oneof(fc.integer({ min: 0, max: 20 }), fc.double({ noNaN: true, noDefaultInfinity: true })),
+      at: fc.oneof(fc.integer({ min: 0, max: 20 }), fc.double({ min: -8.64e15, max: 8.64e15, noNaN: true })),
       seconds: fc.option(fc.nat()),
       run: fc.constantFrom('run-1', 'run-2'),
       decision: fc.constantFrom<Decision>({ type: 'approve' }, { type: 'request-changes', at: ANSWER }, { type: 'request-changes', at: NEAR }),

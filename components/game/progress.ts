@@ -2,7 +2,7 @@ import { getCase } from '@/lib/game/cases';
 import { dayKey, savedShiftFor, shiftIds, type SavedShift } from '@/lib/game/daily';
 import { isGood } from '@/lib/game/scoring';
 import { shiftDone, type Review } from '@/lib/game/stats';
-import { useGame } from '@/lib/game/store';
+import { sameReview, useGame } from '@/lib/game/store';
 import type { GameCase } from '@/lib/game/types';
 import { useToday } from '@/components/hooks/use-today';
 import * as React from 'react';
@@ -44,6 +44,28 @@ export interface Shift {
 /** A shift counts the first shift review per case on that day, nothing from practice. */
 export function shiftReview(reviews: readonly Review[], caseId: string, day: string): Review | null {
   return reviews.find((r) => r.caseId === caseId && r.mode === 'shift' && r.day === day) ?? null;
+}
+
+/** Which page a review screen is: it is answered once, however many tabs have it open. */
+export interface ReviewPage {
+  caseId: string;
+  mode: ReviewMode;
+  /** the day of the shift, null outside a shift */
+  shiftDay: string | null;
+  /** the on-call run, null outside one */
+  run: string | null;
+}
+
+/**
+ * The saved answer to a page, which can come from another tab at any time. `shown` is the answer the page itself
+ * has, once it has one: only a review the store takes for the same one can replace it.
+ */
+export function savedAnswer(reviews: readonly Review[], page: ReviewPage, shown: Review | null): Review | null {
+  if (shown) return reviews.find((r) => sameReview(r, shown)) ?? null;
+  const { caseId, mode, shiftDay, run } = page;
+  if (mode === 'shift') return shiftDay === null ? null : shiftReview(reviews, caseId, shiftDay);
+  if (mode === 'oncall') return reviews.find((r) => r.mode === 'oncall' && r.caseId === caseId && r.run === run) ?? null;
+  return firstReview(reviews, caseId);
 }
 
 /** Today's pack comes from the saved shift, so a content update cannot swap cases mid-day. */

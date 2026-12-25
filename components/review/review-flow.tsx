@@ -1,6 +1,6 @@
 import { DiffView } from '@/components/diff/diff-view';
-import type { Moments, Recorded } from '@/components/game/moments';
-import { firstReview, type FlowMode } from '@/components/game/progress';
+import { NO_MOMENTS, type Moments, type Recorded } from '@/components/game/moments';
+import { firstReview, savedAnswer, type FlowMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
@@ -10,13 +10,15 @@ import { OutcomeView } from '@/components/outcome/outcome-view';
 import { Main } from '@/components/shell/main';
 import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
 import { useShowDiff } from '@/components/tutorial/use-show-diff';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import { dayKey } from '@/lib/game/daily';
 import { onCallState } from '@/lib/game/oncall';
 import { judge, points, type Decision, type Verdict } from '@/lib/game/scoring';
 import type { Review } from '@/lib/game/stats';
-import { useGame } from '@/lib/game/store';
+import { sameReview, useGame } from '@/lib/game/store';
 import type { GameCase, LineRef } from '@/lib/game/types';
+import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,7 +61,11 @@ type Phase =
   | { name: 'review' }
   /** `saved` is set the moment an option is picked, so leaving the page cannot undo the answer */
   | { name: 'diagnose'; decision: Decision; verdict: Verdict; took: number; saved: Recorded | null }
-  | { name: 'outcome'; review: Review; fresh: boolean; moments: Moments | null };
+  /** `elsewhere`: the page was answered somewhere else, such as another tab, while it was open here */
+  | { name: 'outcome'; review: Review; fresh: boolean; moments: Moments | null; elsewhere?: boolean };
+
+const outcomeOf = ({ review, moments, added }: Recorded): Phase =>
+  added ? { name: 'outcome', review, fresh: true, moments } : { name: 'outcome', review, fresh: false, moments: null, elsewhere: true };
 
 const BACK = {
   shift: { label: 'Queue', href: '/' },
@@ -79,7 +85,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const { scroller, onViewLayout, onDiffLayout, showDiff } = useShowDiff();
 
   // Whether this attempt counts: shifts always do; practice and on call only on a first attempt.
-  const [counted] = React.useState(() => {
+  const [counted, setCounted] = React.useState(() => {
     if (mode === 'shift') return true;
     if (mode === 'tutorial') return false;
     const first = firstReview(reviews, item.id);
@@ -122,6 +128,26 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     };
   }, []);
 
+  // The same page can be open in another tab, and the first answer is the one that is saved. An undecided page moves
+  // on to it. So does one that was answered before it heard of the other. A retry is a new attempt every time.
+  React.useEffect(() => {
+    if (mode === 'tutorial' || retry) return;
+    const shown = phase.name === 'outcome' ? phase.review : (recorded.current?.review ?? null);
+    const saved = savedAnswer(reviews, { caseId: item.id, mode, shiftDay, run }, shown);
+    const first = firstReview(reviews, item.id);
+    if (saved && (!shown || JSON.stringify(saved) !== JSON.stringify(shown))) {
+      recorded.current = { review: saved, moments: NO_MOMENTS, added: false };
+      sink.forget(attemptKey);
+      setCounted(mode === 'shift' || (first !== null && sameReview(first, saved)));
+      setPhase({ name: 'outcome', review: saved, fresh: false, moments: null, elsewhere: true });
+    } else if (mode !== 'shift' && first && !(shown && sameReview(first, shown))) {
+      // Answered first somewhere else in the game, so this attempt earns nothing. If it counted until now, its
+      // promotion and commendations were worked out before the other answer was known, and are not shown.
+      if (counted && phase.name === 'outcome' && phase.moments) setPhase({ ...phase, moments: null });
+      setCounted(false);
+    }
+  }, [reviews, phase, counted, item.id, mode, shiftDay, run, retry, sink, attemptKey]);
+
   const selectLine = React.useCallback(
     (ref: LineRef | null) => {
       setSelected(ref);
@@ -151,7 +177,9 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       diagnosisCorrect,
       points: points(item, verdict, { hintUsed, diagnosisCorrect }),
     };
-    recorded.current = sink.record(review);
+    const made = sink.record(review);
+    // Only one retry a day is saved. The others still end with their own answer.
+    recorded.current = retry ? { ...made, review: made.added ? made.review : review, added: true } : made;
     sink.forget(attemptKey);
     return recorded.current;
   };
@@ -166,7 +194,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       setPhase({ name: 'diagnose', decision, verdict, took, saved: null });
     } else {
       const s = record(decision, verdict, null, took);
-      setPhase({ name: 'outcome', review: s.review, fresh: true, moments: s.moments });
+      setPhase(outcomeOf(s));
     }
   };
 
@@ -210,6 +238,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           fresh={phase.fresh}
           moments={phase.moments}
           counted={counted}
+          elsewhere={phase.elsewhere}
           // A comment drafted on a line and then left behind by approving was never sent.
           comment={phase.fresh && phase.review.decision.type === 'request-changes' ? comment.trim() : undefined}
           bottomInset={insets.bottom}
@@ -230,17 +259,17 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       <View className="bg-background flex-1">
         {topBar}
         {/* Its own key: without one React reuses the review's scroll view here, scrolled as far down as it was. */}
-        <ScrollView key="diagnose" contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
+        <ScrollView key="diagnose" className={FOCUS_RING_INSET} contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
           <DiagnosisStep
             diagnosis={item.diagnosis}
             line={blockedLine(item, phase.decision)}
             counted={counted}
             onPick={(correct) => {
               const s = record(phase.decision, phase.verdict, correct, phase.took);
-              setPhase({ ...phase, saved: s });
+              setPhase(s.added ? { ...phase, saved: s } : outcomeOf(s));
             }}
             onDone={() => {
-              if (phase.saved) setPhase({ name: 'outcome', review: phase.saved.review, fresh: true, moments: phase.saved.moments });
+              if (phase.saved) setPhase(outcomeOf(phase.saved));
             }}
           />
         </ScrollView>
@@ -300,12 +329,13 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
         {topBar}
         <Main className="flex-1 flex-row">
           <View className="border-border w-[400px] border-r px-6 pb-5">
-            <ScrollView className="flex-1" contentContainerClassName="pb-6 pt-6">
+            {/* A scroll view cuts off what sticks out. This leaves room for the focus ring at the sides. */}
+            <ScrollView className={cn('-mx-1 flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-1 pb-6 pt-6">
               {info}
             </ScrollView>
             {actions('panel')}
           </View>
-          <ScrollView className="flex-1" contentContainerClassName="px-6 pb-10 pt-6">
+          <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-6 pb-10 pt-6">
             {diff}
           </ScrollView>
         </Main>
@@ -322,7 +352,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           key="review"
           ref={scroller}
           onLayout={onViewLayout}
-          className="flex-1"
+          className={cn('flex-1', FOCUS_RING_INSET)}
           contentContainerClassName="gap-8 pb-8 pt-5"
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets>

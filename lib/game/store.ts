@@ -104,6 +104,20 @@ function isValidDecision(value: unknown): value is Review['decision'] {
   );
 }
 
+/** The last moment a `Date` can hold. Past it a date reads "Invalid Date", and soon after `time + 1` is no later than `time`. */
+const MAX_TIME = 8.64e15;
+/**
+ * `replacedAt` and `editedAt` are set just after the latest time in the save, so they may go a little past what a
+ * review can have. From 2 ** 53 on nothing could be later, and every setting would be stuck.
+ */
+const MAX_CHANGE_TIME = MAX_TIME + 1e12;
+/** Far more than any review can earn, and low enough that a total always stays a whole number. */
+const MAX_POINTS = 10_000;
+
+function isTime(value: unknown, max: number = MAX_TIME): value is number {
+  return typeof value === 'number' && Math.abs(value) <= max;
+}
+
 function sanitizeSeconds(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
   return Math.round(value);
@@ -114,12 +128,12 @@ function sanitizeReview(value: unknown): Review | null {
   if (typeof value.caseId !== 'string' || value.caseId.length === 0) return null;
   if (typeof value.day !== 'string' || !DAY_RE.test(value.day)) return null;
   if (value.mode !== 'shift' && value.mode !== 'practice' && value.mode !== 'oncall') return null;
-  if (typeof value.at !== 'number' || !Number.isFinite(value.at)) return null;
+  if (!isTime(value.at)) return null;
   if (!isValidDecision(value.decision)) return null;
   if (typeof value.verdict !== 'string' || !VALID_VERDICTS.has(value.verdict as Verdict)) return null;
   if (typeof value.hintUsed !== 'boolean') return null;
   if (value.diagnosisCorrect !== null && typeof value.diagnosisCorrect !== 'boolean') return null;
-  if (typeof value.points !== 'number' || !Number.isFinite(value.points)) return null;
+  if (typeof value.points !== 'number' || !(value.points >= 0 && value.points <= MAX_POINTS)) return null;
 
   const clean: Review = {
     caseId: value.caseId,
@@ -131,7 +145,7 @@ function sanitizeReview(value: unknown): Review | null {
     verdict: value.verdict as Verdict,
     hintUsed: value.hintUsed,
     diagnosisCorrect: value.diagnosisCorrect,
-    points: value.points,
+    points: Math.round(value.points),
   };
 
   if (value.mode === 'oncall' && typeof value.run === 'string' && value.run.length > 0) {
@@ -141,10 +155,16 @@ function sanitizeReview(value: unknown): Review | null {
   return clean;
 }
 
+/** What makes two reviews the same one. The store keeps only the first of them. */
 function reviewKey(r: Review): string {
   return r.mode === 'oncall'
     ? `${r.caseId}\0${r.mode}\0${r.day}\0${r.run ?? ''}`
     : `${r.caseId}\0${r.mode}\0${r.day}`;
+}
+
+/** Whether these are one review to the store, whatever was answered in each. */
+export function sameReview(a: Review, b: Review): boolean {
+  return reviewKey(a) === reviewKey(b);
 }
 
 function sanitizeSettings(raw: unknown): GameSettings {
@@ -222,14 +242,14 @@ function sanitizePacks(raw: unknown): SavedShift[] {
 
 function sanitizeEarned(raw: unknown): EarnedDates {
   if (!isRecord(raw)) return {};
-  const dates = Object.entries(raw).filter(([, at]) => typeof at === 'number' && Number.isFinite(at));
+  const dates = Object.entries(raw).filter(([, at]) => isTime(at));
   return Object.fromEntries(dates) as EarnedDates;
 }
 
 function sanitizeOnCallRun(raw: unknown): OnCallRun | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
-  if (typeof raw.startedAt !== 'number' || !Number.isFinite(raw.startedAt)) return null;
+  if (!isTime(raw.startedAt)) return null;
   if (!Array.isArray(raw.order)) return null;
   const order: string[] = [];
   const seen = new Set<string>();
@@ -262,7 +282,7 @@ function sanitizeEditedAt(raw: unknown): EditTimes {
   if (!isRecord(raw)) return times;
   for (const key of EDIT_KEYS) {
     const at = raw[key];
-    if (typeof at === 'number' && Number.isFinite(at)) times[key] = at;
+    if (isTime(at, MAX_CHANGE_TIME)) times[key] = at;
   }
   return times;
 }
@@ -288,8 +308,7 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
     packs: sanitizePacks(raw.packs),
     earned: sanitizeEarned(raw.earned),
     onCall: sanitizeOnCall(raw.onCall),
-    replacedAt:
-      typeof raw.replacedAt === 'number' && Number.isFinite(raw.replacedAt) ? raw.replacedAt : 0,
+    replacedAt: isTime(raw.replacedAt, MAX_CHANGE_TIME) ? raw.replacedAt : 0,
     editedAt: sanitizeEditedAt(raw.editedAt),
   };
 }
@@ -350,9 +369,10 @@ function replacedLater(save: PersistedGameState, replacedAt: number): PersistedG
 
 /** Both sides' commendations, each with its first date. */
 function mergeEarned(a: EarnedDates, b: EarnedDates): EarnedDates {
-  const out = { ...a };
-  for (const [id, at] of Object.entries(b)) out[id] = Math.min(at, out[id] ?? at);
-  return out;
+  // A Map, because on an object `constructor` or `__proto__` is there before anyone earns it.
+  const out = new Map(Object.entries(a));
+  for (const [id, at] of Object.entries(b)) out.set(id, Math.min(at, out.get(id) ?? at));
+  return Object.fromEntries(out);
 }
 
 function betterBest(a: OnCallBest | null, b: OnCallBest | null): OnCallBest | null {
@@ -381,11 +401,13 @@ function mergeReviews(stored: Review[], mine: Review[]): Review[] {
 function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'packs' | 'earned' | 'onCall'> {
   if (save.replacedAt >= cutoff) return save;
   const { run } = save.onCall;
+  const { shift } = save;
+  const opened = shift && editTime(save, 'shift') > cutoff ? shift.day : null;
   const reviews = save.reviews.filter((r) => r.at > cutoff);
   return {
     reviews,
-    // Packs carry no time. The one of a shift opened since comes back with that shift.
-    packs: [],
+    // Packs carry no time, but the shift does. Its pack stays even when the other save has a newer shift.
+    packs: save.packs.filter((p) => p.day === opened),
     // Not by date: a new review may have completed one that rests on the replaced reviews. The merge works
     // out what the reviews that are left have earned.
     earned: {},

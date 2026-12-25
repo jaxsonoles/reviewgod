@@ -72,7 +72,7 @@ class TokenTests(GhCase):
         self.cli.assert_not_called()
 
     def test_without_the_variable_the_github_cli_is_asked_once(self):
-        for value in (None, ""):
+        for value in (None, "", "\n"):
             with self.subTest(value=value), mock.patch.object(gh, "_token", None), mock.patch.dict("os.environ"):
                 gh.os.environ.pop("GITHUB_TOKEN")
                 if value is not None:
@@ -114,9 +114,8 @@ class TokenTests(GhCase):
             self.assertNotIn(TOKEN, f.name)
             self.assertNotIn(TOKEN.encode(), gzip.decompress(f.read_bytes()))
 
-    # A bug: a token pasted with a line end is refused by Python's HTTP client, whose
-    # message quotes the whole header. build_cases catches ValueError and prints it.
-    @unittest.expectedFailure
+    # Python's HTTP client refuses a header with a line end, and its message quotes the whole
+    # header. build_cases catches ValueError and prints it.
     def test_a_token_with_a_stray_line_end_is_not_printed_in_the_error(self):
         gh.os.environ["GITHUB_TOKEN"] = TOKEN + "\n"
 
@@ -128,10 +127,13 @@ class TokenTests(GhCase):
             return reply({})
 
         with mock.patch("urllib.request.urlopen", urlopen):
-            try:
-                gh.api("repos/a/b")
-            except Exception as e:
-                self.assertNotIn(TOKEN, str(e))
+            self.assertEqual(gh.api("repos/a/b"), {})
+            for inside in (TOKEN + "\nmore", TOKEN + " more", TOKEN + "\u2026"):
+                gh.os.environ["GITHUB_TOKEN"] = inside
+                with self.subTest(inside=inside), mock.patch.object(gh, "_token", None):
+                    with self.assertRaisesRegex(gh.BadToken, "GitHub token") as caught:
+                        gh.api("repos/a/other")
+                    self.assertNotIn(TOKEN, str(caught.exception))
 
 
 class CacheTests(GhCase):
@@ -145,6 +147,11 @@ class CacheTests(GhCase):
         gh.api("repos/a/b")
         self.assertEqual(gh.api("repos/a/b", use_cache=False), {"n": 2})
         self.assertEqual(gh.api("repos/a/b"), {"n": 2})
+
+    def test_the_newest_commit_is_never_taken_from_the_cache(self):
+        self.replies = [reply({"sha": "old"}), reply({"sha": "new"})]
+        self.assertEqual([gh.head("a/b"), gh.head("a/b")], ["old", "new"])
+        self.assertEqual(self.requests[0].full_url, URL + "/commits/HEAD")
 
     def test_different_questions_are_cached_apart(self):
         self.replies = [reply({"n": i}) for i in range(4)]
@@ -253,7 +260,6 @@ class RetryTests(GhCase):
         gh.api("repos/a/b")
         self.assertEqual(self.slept, [900])
 
-    @unittest.expectedFailure  # a bug: IncompleteRead is not one of the errors that are retried
     def test_an_answer_cut_off_half_way_is_fetched_again(self):
         cut_off = mock.MagicMock()
         cut_off.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"{", 10)

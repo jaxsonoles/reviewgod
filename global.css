@@ -30,6 +30,7 @@
   --breakpoint-wide: 900px;
 
   --color-canvas: unset;
+  --color-input-strong: unset;
   --color-good: unset;
   --color-good-fill: unset;
   --color-good-subtle: unset;
@@ -79,6 +80,7 @@
       --color-destructive: #c2332f;
       --color-border: #e0e4e9;
       --color-input: #cdd3db;
+      --color-input-strong: #7d8794;
       --color-ring: #3866e6;
 
       --color-sidebar: #f6f7f9;
@@ -97,7 +99,7 @@
       --color-bad-fill: #d0413c;
       --color-bad-subtle: #fbeae9;
       --color-warn: #8f5300;
-      --color-warn-fill: #e0a21f;
+      --color-warn-fill: #ba8218;
       --color-warn-subtle: #fff3dc;
       --color-idle: #dde2e8;
 
@@ -139,6 +141,7 @@
       --color-destructive: #d23b35;
       --color-border: #262c35;
       --color-input: #343c47;
+      --color-input-strong: #6b7686;
       --color-ring: #5a86f7;
 
       --color-sidebar: #111419;

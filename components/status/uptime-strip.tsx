@@ -1,6 +1,7 @@
 import { formatDay, plural } from '@/components/game/dates';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { CASES } from '@/lib/game/cases';
@@ -22,9 +23,11 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { DAY_STATE, headline } from './day-state';
+import { DayBar } from './day-bar';
+import { DAY_STATE, headline, TODAY_OPEN } from './day-state';
 
 const GAP = 3;
+const NOTHING_YET = 'Nothing reviewed yet today.';
 const MIN_BAR = 6;
 const MIN_DAYS = 14;
 const MAX_DAYS = 90;
@@ -124,7 +127,9 @@ export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }
         onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
         className={cn(
           'flex-row rounded-sm',
-          Platform.select({ web: 'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background' })
+          Platform.select({ web: 'cursor-pointer' }),
+          FOCUS_RING,
+          Platform.select({ web: 'focus-visible:outline-offset-4' })
         )}
         style={{ gap: GAP, height: BAR_HEIGHT + 8 }}>
         {days.map((d, i) => (
@@ -137,7 +142,29 @@ export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }
         <Text className="text-muted-foreground text-xs">Today</Text>
       </View>
 
+      <Legend />
+
       {selected ? <DayDetail status={selected} today={today} /> : null}
+    </View>
+  );
+}
+
+/** Holds the place of the strip while the save loads: as high as the strip, whatever the width. */
+export function UptimeStripPlaceholder() {
+  return (
+    <View className="gap-3">
+      <View className="h-11" />
+      <View style={{ height: BAR_HEIGHT + 8 }} />
+      <View className="h-4" />
+      <Legend />
+      <View className="border-border -mx-4 -mb-1 min-h-14 flex-row items-center gap-3 border-t px-4 pt-3">
+        <View className="size-[18px]" />
+        {/* Out of sight. On a narrow screen the text of the day takes two lines, so it has to be measured. */}
+        <View className="min-w-0 flex-1 opacity-0" aria-hidden>
+          <Text className="font-sans-medium text-sm">Today</Text>
+          <Text className="text-[13px] leading-5">Not started. {NOTHING_YET}</Text>
+        </View>
+      </View>
     </View>
   );
 }
@@ -162,22 +189,39 @@ function Bar({ status, selected, live, fill }: { status: DayStatus; selected: bo
   }, [pulsing, pulse]);
 
   const lift = selected ? 1.1 : 1;
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
   const style = useAnimatedStyle(() => ({
-    opacity: pulse.value,
     transform: [{ scaleY: grow.value * lift }],
     transformOrigin: 'bottom',
   }));
 
   return (
     <View className="flex-1 justify-start" pointerEvents="none">
-      <Animated.View
-        style={[{ height: BAR_HEIGHT }, style]}
-        className={cn(
-          'rounded-[2px]',
-          live && status.state === 'none' ? 'bg-primary/35' : DAY_STATE[status.state].bar
-        )}
-      />
+      <Animated.View style={[{ height: BAR_HEIGHT }, style]}>
+        <DayBar shape={live && status.state === 'none' ? TODAY_OPEN : DAY_STATE[status.state].bar} fillStyle={pulseStyle} />
+      </Animated.View>
       {selected ? <View className="bg-foreground/70 mt-1.5 h-0.5 self-stretch rounded-full" /> : null}
+    </View>
+  );
+}
+
+const LEGEND = [
+  ...(['ok', 'degraded', 'down', 'none', 'partial'] as const).map((state) => DAY_STATE[state]),
+  { label: 'Today, not started', bar: TODAY_OPEN },
+];
+
+/** What each shape of bar stands for. */
+function Legend() {
+  return (
+    <View className="flex-row flex-wrap gap-x-3.5 gap-y-1">
+      {LEGEND.map(({ label, bar }) => (
+        <View key={label} className="flex-row items-center gap-1.5">
+          <View className="h-3.5 w-1.5" aria-hidden>
+            <DayBar shape={bar} />
+          </View>
+          <Text className="text-muted-foreground text-xs">{label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -195,7 +239,7 @@ function DayDetail({ status, today }: { status: DayStatus; today: string }) {
   const summary =
     status.state === 'none'
       ? isToday
-        ? 'Nothing reviewed yet today.'
+        ? NOTHING_YET
         : 'No shift that day.'
       : status.state === 'partial'
         ? `${plural(status.total, 'pull request')} reviewed so far.`

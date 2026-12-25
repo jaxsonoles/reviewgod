@@ -1,5 +1,6 @@
 import { ScreenLink } from '@/components/common/screen-link';
 import { useShift } from '@/components/game/progress';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Progress } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
@@ -33,9 +34,8 @@ export function Sidebar() {
               className={cn(
                 'min-h-10 flex-row items-center gap-3 rounded-md px-2.5',
                 active ? 'bg-sidebar-accent' : '',
-                Platform.select({
-                  web: 'hover:bg-sidebar-accent outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
-                })
+                Platform.select({ web: 'hover:bg-sidebar-accent' }),
+                FOCUS_RING_INSET
               )}>
               <Icon
                 as={item.icon}

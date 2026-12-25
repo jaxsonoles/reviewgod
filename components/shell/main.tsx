@@ -1,3 +1,4 @@
+import { FOCUS_RING, FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { Platform, View, type ViewProps } from 'react-native';
@@ -16,7 +17,7 @@ export function Main({ className = 'flex-1', ...props }: ViewProps) {
   const landmark = Platform.OS === 'web' && !inside ? ({ role: 'main', id: CONTENT_ID } as const) : undefined;
   return (
     <InsideMain.Provider value={true}>
-      <View {...landmark} className={cn('web:outline-none', className)} {...props} />
+      <View {...landmark} className={cn(FOCUS_RING_INSET, className)} {...props} />
     </InsideMain.Provider>
   );
 }
@@ -39,7 +40,10 @@ export function SkipLink() {
     <a
       href={`#${CONTENT_ID}`}
       onClick={skip}
-      className="bg-primary text-primary-foreground font-sans-medium absolute left-2 top-2 z-50 -translate-y-20 rounded-md px-4 py-2.5 text-sm focus:translate-y-0">
+      className={cn(
+        'bg-primary text-primary-foreground font-sans-medium absolute left-2 top-2 z-50 -translate-y-20 rounded-md px-4 py-2.5 text-sm focus:translate-y-0',
+        FOCUS_RING
+      )}>
       Skip to content
     </a>
   );

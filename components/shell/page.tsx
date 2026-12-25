@@ -1,6 +1,7 @@
 import { useLayout } from '@/components/hooks/use-layout';
 import { FOCUS_TARGET } from '@/components/hooks/use-move-focus';
 import { useTitleFocus } from '@/components/hooks/use-title-focus';
+import { FOCUS_RING, FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -27,7 +28,7 @@ export function Page({ title, subtitle, aside, children, width = 'normal', foote
   return (
     <View className="flex-1">
       <ScrollView
-        className="flex-1"
+        className={cn('flex-1', FOCUS_RING_INSET)}
         contentContainerClassName="pb-12"
         keyboardShouldPersistTaps="handled">
         <View
@@ -44,7 +45,7 @@ export function Page({ title, subtitle, aside, children, width = 'normal', foote
                 {...FOCUS_TARGET}
                 role="heading"
                 aria-level={1}
-                className="web:outline-none font-sans-semibold text-2xl tracking-tight">
+                className={cn('font-sans-semibold text-2xl tracking-tight', FOCUS_RING)}>
                 {title}
               </Text>
               {aside}

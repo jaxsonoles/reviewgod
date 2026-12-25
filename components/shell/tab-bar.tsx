@@ -1,4 +1,5 @@
 import { ScreenLink } from '@/components/common/screen-link';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,7 @@ export function TabBar() {
             key={item.href}
             item={item}
             active={active}
-            className="web:outline-none web:focus-visible:bg-accent min-h-14 flex-1 items-center justify-center gap-1 pb-1 pt-2">
+            className={cn('min-h-14 flex-1 items-center justify-center gap-1 pb-1 pt-2', FOCUS_RING_INSET)}>
             <Icon
               as={item.icon}
               className={cn('size-[22px]', active ? 'text-primary dark:text-accent-foreground' : 'text-muted-foreground')}

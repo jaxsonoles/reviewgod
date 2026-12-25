@@ -14,6 +14,7 @@ import {
   shiftIds,
   shiftNumber,
 } from './daily';
+import dealtDays from './fixtures/dealt-days.json';
 import { judge, points } from './scoring';
 import { shareText, type Review } from './stats';
 import type { Difficulty, GameCase } from './types';
@@ -342,6 +343,25 @@ describe('dailyCases', () => {
       expect(new Set(pack.map((c) => c.id)).size).toBe(5);
     }
   });
+});
+
+describe('the dealt days of the shipped library', () => {
+  // One hash a year over the dealt ids, made with the code from before season changes could no longer repeat a case.
+  // That fix changes 2079-11-08 and 14 later days, so the last year stops the day before.
+  // New cases join a later season, so they are left out here and change nothing. If the schedule has to change on
+  // purpose, for example with LAUNCH_DAY, copy the received hashes into the file.
+  // It deals 19,320 days, which takes a few seconds on a busy machine: more than the default limit of 5.
+  it('are the same cases in the same order as ever, from launch day to 2079-11-07', () => {
+    const library = CASES.filter((c) => (c.since ?? 1) === 1);
+    const years = new Map<string, Bun.CryptoHasher>();
+    for (let day = LAUNCH_DAY; day <= '2079-11-07'; day = addDays(day, 1)) {
+      const year = day.slice(0, 4);
+      if (!years.has(year)) years.set(year, new Bun.CryptoHasher('sha256'));
+      years.get(year)!.update(`${day} ${dailyCases(day, library).map((c) => c.id).join(',')}\n`);
+    }
+    const hashes = Object.fromEntries([...years].map(([year, hash]) => [year, hash.digest('hex').slice(0, 16)]));
+    expect(hashes).toEqual(dealtDays);
+  }, 30_000);
 });
 
 describe('seasonal schedule stability', () => {

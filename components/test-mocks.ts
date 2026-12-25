@@ -21,6 +21,7 @@ export function mockReactNative(): void {
       get Version() {
         return mockPlatform.Version;
       },
+      select: (of: Record<string, unknown>) => of[mockPlatform.OS] ?? of.default,
     },
     AppState: {
       addEventListener: () => ({ remove: () => {} }),

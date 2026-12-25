@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -30,12 +31,20 @@ class NotFound(Exception):
     pass
 
 
+class BadToken(Exception):
+    """Not a RuntimeError: the miner takes that for one failed search and goes on to the next repository."""
+
+
 def token() -> str:
     global _token
     if _token is None:
-        _token = os.environ.get("GITHUB_TOKEN") or subprocess.run(
+        found = os.environ.get("GITHUB_TOKEN", "").strip() or subprocess.run(
             ["gh", "auth", "token"], capture_output=True, text=True, check=True
         ).stdout.strip()
+        # Python's own error for a header it cannot send quotes the whole header, token and all.
+        if not re.fullmatch(r"[!-~]+", found):
+            raise BadToken("the GitHub token is empty or has a space, line break or other character no token has")
+        _token = found
     return _token
 
 
@@ -75,7 +84,7 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
                 time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead):
             time.sleep(2 * (attempt + 1))
     else:
         raise RuntimeError(f"gave up on {url}")
@@ -106,6 +115,11 @@ def search_commits(query: str, page: int = 1) -> dict:
 
 def commit(repo: str, sha: str) -> dict:
     return api(f"repos/{repo}/commits/{sha}")
+
+
+def head(repo: str) -> str:
+    """The newest commit of the main branch. Always asked for again: a cached answer can be days old."""
+    return api(f"repos/{repo}/commits/HEAD", use_cache=False)["sha"]
 
 
 def raw(repo: str, sha: str, path: str) -> str:

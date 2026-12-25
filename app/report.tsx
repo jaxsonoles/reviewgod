@@ -17,6 +17,7 @@ import { Main } from '@/components/shell/main';
 import { SectionTitle } from '@/components/shell/page';
 import { TopBar } from '@/components/review/top-bar';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING, FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
@@ -161,7 +162,7 @@ export default function ReportScreen() {
     <View className="bg-background flex-1">
       <TopBar backLabel="Queue" backHref="/" title="" />
       <Main>
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
+        <ScrollView className={FOCUS_RING_INSET} contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}>
           <View className="w-full max-w-[880px] gap-8 self-center px-5 pt-8">
             <View className="gap-1">
               {/* The static page is built on another day: name the shift once the real date is known. */}
@@ -170,7 +171,7 @@ export default function ReportScreen() {
                 {...FOCUS_TARGET}
                 role="heading"
                 aria-level={1}
-                className="web:outline-none font-sans-semibold text-2xl tracking-tight">
+                className={cn('font-sans-semibold text-2xl tracking-tight', FOCUS_RING)}>
                 {client ? `Shift ${shiftNumber(day)} report` : 'Shift report'}
               </Text>
               <Text className="text-muted-foreground text-sm">{client ? formatDay(day, { weekday: true, year: true }) : ' '}</Text>
