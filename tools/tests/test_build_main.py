@@ -115,6 +115,13 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.read_bundle()["builtAt"], "2026-12-20")
         self.assertEqual(list(json.loads(self.licences.read_text(encoding="utf-8"))), [fakes.REPO])
 
+    def test_a_full_build_asks_for_the_licence_file_past_the_cache(self):
+        # The file can have been moved, or the branch in its address renamed, since the answer in the cache.
+        self.annotate(fakes.bug(since=2))
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"repos/{fakes.REPO}/license", self.hub.fresh)
+
     def test_one_bad_annotation_stops_the_whole_bundle(self):
         self.annotate(fakes.bug(since=2))
         self.annotate(fakes.bug(id="broken-case", why=""))
