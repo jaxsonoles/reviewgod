@@ -234,13 +234,13 @@ describe('reviewHref', () => {
       params: { id: 'case-1', mode: 'practice', retry: '1' },
     });
 
-    expect(reviewHref('case-1', 'oncall', { run: 'run-42', pos: 2, retry: true })).toEqual({
+    expect(reviewHref('case-1', 'oncall', { pos: 2, retry: true })).toEqual({
       pathname: '/review/[id]',
-      params: { id: 'case-1', mode: 'oncall', pos: '2', retry: '1', run: 'run-42' },
+      params: { id: 'case-1', mode: 'oncall', pos: '2', retry: '1' },
     });
 
     // Falsy optional values are omitted rather than serialized as "0" / "false" / "".
-    expect(reviewHref('case-1', 'practice', { pos: 0, retry: false, run: '' })).toEqual({
+    expect(reviewHref('case-1', 'practice', { pos: 0, retry: false })).toEqual({
       pathname: '/review/[id]',
       params: { id: 'case-1', mode: 'practice' },
     });

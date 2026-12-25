@@ -116,7 +116,7 @@ test.describe('two tabs', () => {
     const PAGES = {
       shift: `/review/${item.id}?mode=shift`,
       practice: `/review/${item.id}?mode=practice`,
-      'on call': `/review/${item.id}?mode=oncall&run=${run.id}`,
+      'on call': `/review/${item.id}?mode=oncall`,
     };
     const alreadyAnswered = (page: Page) => text(page, 'You had already answered this case elsewhere. Only the first answer is saved, and this is it.', true);
 
