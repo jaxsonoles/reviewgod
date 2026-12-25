@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from email.message import Message
@@ -280,6 +281,38 @@ class CacheWriteTests(GhCase):
         self.assertEqual(held, [("move", True), ("read", True)])
 
 
+class OtherRunTests(GhCase):
+    """Two runs can share one cache. On Windows a file cannot be read in the instant in which the other run moves a new one into
+    its place."""
+
+    def refused(self, times):
+        read, left = Path.read_bytes, [PermissionError(13, "Access is denied")] * times
+
+        def busy(path):
+            if left:
+                raise left.pop()
+            return read(path)
+        return mock.patch.object(Path, "read_bytes", busy)
+
+    def test_a_file_that_another_run_is_just_replacing_is_read_a_moment_later(self):
+        self.replies = [reply({"n": 1})]
+        gh.api("repos/a/b")
+        for times in (1, 3):
+            self.slept.clear()
+            with self.subTest(times=times), self.refused(times):
+                self.assertEqual(gh.api("repos/a/b"), {"n": 1})
+                self.assertEqual(len(self.slept), times)
+                self.assertLess(sum(self.slept), 1)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_a_file_that_stays_refused_is_told_as_damaged(self):
+        self.replies = [reply({"n": 1})]
+        gh.api("repos/a/b")
+        with self.refused(4), self.assertRaises(gh.DamagedCache):
+            gh.api("repos/a/b")
+        self.assertEqual(len(self.requests), 1)
+
+
 class DamagedCacheTests(GhCase):
     whole = gzip.compress(b'{"n": 1, "text": "long enough to be cut in the middle"}')
     damaged = {"empty": b"", "cut off": whole[:-12], "cut off in its first bytes": whole[:5], "not gzip": b'{"n": 1}',
@@ -373,6 +406,15 @@ class RetryTests(GhCase):
             gh.api("repos/a/b")
         self.assertEqual(len(self.requests), 6)
         self.assertEqual(self.slept, sorted(set(self.slept)))
+        self.assertEqual(len(self.slept), 5, "there is nothing to wait for after the last try")
+
+    def test_the_last_try_is_not_waited_after_whatever_went_wrong(self):
+        for failure in (error(429, Retry_After=86400), urllib.error.URLError("reset"), TimeoutError()):
+            self.slept.clear()
+            self.replies = [failure] * 6
+            with self.subTest(failure=repr(failure)), self.assertRaises(gh.Unreachable):
+                gh.api("repos/a/b")
+            self.assertEqual(len(self.slept), 5)
         self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
 
     def test_an_error_that_will_not_pass_is_raised_at_once(self):
@@ -422,7 +464,19 @@ class RetryTests(GhCase):
         gh.api("repos/a/b")
         self.assertEqual(self.slept, [60])
 
+    def away_from_utc(self):
+        """Where the computer's own time is UTC, as on CI, a date read in the computer's time is the same as one read in UTC, and
+        the test below could not tell them apart. Windows has no way to change it for one program: there the computer has to
+        be set to another time, as most are."""
+        if hasattr(time, "tzset"):
+            patch = mock.patch.dict("os.environ", {"TZ": "EST5"})
+            patch.start()
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.addCleanup(patch.stop)
+
     def test_retry_after_can_be_a_date(self):
+        self.away_from_utc()
         for after, slept in ((email.utils.formatdate(self.now + 60, usegmt=True), 60),
                              (email.utils.formatdate(self.now + 120), 60),  # without a time zone, which is UTC too
                              (email.utils.formatdate(self.now - 600, usegmt=True), 3)):

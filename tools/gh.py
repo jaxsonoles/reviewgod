@@ -133,6 +133,9 @@ def token() -> str:
     return _token
 
 
+TRIES = 6
+
+
 def _cache_path(key: str) -> Path:
     return CACHE / (hashlib.sha256(key.encode()).hexdigest()[:40] + ".gz")
 
@@ -153,13 +156,26 @@ def _keep(path: Path, data: bytes) -> None:
             new.unlink(missing_ok=True)
 
 
+def _kept(path: Path) -> bytes:
+    """What is in a cache file. Another run with the same cache can be moving a new answer into its place at this very moment,
+    which Windows answers with a refusal. That is over in an instant, so it is no damage unless it lasts."""
+    for pause in (0.02, 0.1, 0.5, None):
+        try:
+            with _cache_lock:
+                return path.read_bytes()
+        except PermissionError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+    raise AssertionError("not reached")
+
+
 def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool] | None = None) -> bytes:
     global _requests
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
         try:
-            with _cache_lock:
-                packed = path.read_bytes()
+            packed = _kept(path)
             data = gzip.decompress(packed)
         except (OSError, EOFError, zlib.error) as err:
             raise DamagedCache(path) from err
@@ -181,7 +197,7 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
         req.add_header("Authorization", f"Bearer {token()}")
     # CI sets this, so that one pull request cannot use up the requests of all the others. Tries count too.
     most = os.environ.get("CASES_MAX_REQUESTS")
-    for attempt in range(6):
+    for attempt in range(TRIES):
         if url.startswith(API):
             if most and _requests >= int(most):
                 raise TooManyRequests(f"Stopped after {_requests} requests to GitHub, the most this run may make.")
@@ -204,7 +220,8 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
                 if longest and wait > int(longest):
                     raise RateLimited(f"GitHub's request limit is used up. It is lifted in about {wait // 60 + 1} minutes.") from None
                 last = err
-                time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
+                if attempt < TRIES - 1:  # there is nothing to wait for after the last one
+                    time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
             raise Unreachable(url, attempt + 1, err) from err
         except http.client.InvalidURL:
@@ -213,7 +230,8 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
             # URLError is only what goes wrong before the answer comes. A connection lost while it is read is a plain OSError, or an
             # HTTPException when what did come is no whole answer.
             last = err
-            time.sleep(2 * (attempt + 1))
+            if attempt < TRIES - 1:
+                time.sleep(2 * (attempt + 1))
     else:
         raise Unreachable(url, attempt + 1, last) from last
     _keep(path, data)
