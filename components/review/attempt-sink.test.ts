@@ -110,7 +110,7 @@ describe('attemptSink', () => {
 
     const review = makeReview({ points: 600 });
     const recorded = sink.record(review);
-    expect(recorded).toEqual({ review, moments: NO_MOMENTS });
+    expect(recorded).toEqual({ review, moments: NO_MOMENTS, added: true });
     expect(useGame.getState().reviews).toEqual([]);
   });
 

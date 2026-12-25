@@ -9,7 +9,7 @@ import { mockReactNative } from '../test-mocks';
 import { pendingShiftIds } from './practice';
 
 mockReactNative();
-const { firstReview, firstReviewMap, reviewHref, shiftFor, shiftReview } = await import('./progress');
+const { firstReview, firstReviewMap, reviewHref, savedAnswer, shiftFor, shiftReview } = await import('./progress');
 
 function makeReview(overrides: Partial<Review> = {}): Review {
   return {
@@ -62,6 +62,37 @@ describe('shiftReview', () => {
     const reviews = [practiceSameDay, oncallSameDay, shiftOtherDay, shiftOtherCase, match, duplicate];
     expect(shiftReview(reviews, 'c1', LAUNCH_DAY)).toBe(match);
     expect(shiftReview([practiceSameDay, oncallSameDay, shiftOtherDay], 'c1', LAUNCH_DAY)).toBeNull();
+  });
+});
+
+describe('savedAnswer', () => {
+  const page = { caseId: 'a', shiftDay: null, run: null };
+  const practice = makeReview({ caseId: 'a', mode: 'practice', at: 1 });
+  const shift = makeReview({ caseId: 'a', mode: 'shift', at: 2 });
+  const oncall = makeReview({ caseId: 'a', mode: 'oncall', run: 'run-1', at: 3 });
+
+  it('of an undecided page is the review that a reload would open it with', () => {
+    const all = [practice, shift, oncall];
+    expect(savedAnswer(all, { ...page, mode: 'shift', shiftDay: LAUNCH_DAY }, null)).toBe(shift);
+    expect(savedAnswer(all, { ...page, mode: 'oncall', run: 'run-1' }, null)).toBe(oncall);
+    expect(savedAnswer(all, { ...page, mode: 'practice' }, null)).toBe(practice);
+    expect(savedAnswer([shift], { ...page, mode: 'practice' }, null)).toBe(shift);
+  });
+
+  it('is not one from another day, another run, another mode or another case', () => {
+    const all = [practice, shift, oncall];
+    expect(savedAnswer(all, { ...page, mode: 'shift', shiftDay: '2026-12-17' }, null)).toBeNull();
+    expect(savedAnswer(all, { ...page, mode: 'oncall', run: 'run-2' }, null)).toBeNull();
+    expect(savedAnswer([practice, shift], { ...page, mode: 'oncall', run: 'run-1' }, null)).toBeNull();
+    expect(savedAnswer(all, { ...page, caseId: 'b', mode: 'practice' }, null)).toBeNull();
+  });
+
+  it('of a page that shows an answer is only ever the one saved in its place', () => {
+    const shown = makeReview({ caseId: 'a', mode: 'practice', at: 9, points: 150 });
+    expect(savedAnswer([shift, practice], { ...page, mode: 'practice' }, shown)).toBe(practice);
+    expect(savedAnswer([shift, shown], { ...page, mode: 'practice' }, shown)).toBe(shown);
+    // After a reset there is none, and the page stays as it is.
+    expect(savedAnswer([shift], { ...page, mode: 'practice' }, shown)).toBeNull();
   });
 });
 

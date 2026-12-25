@@ -74,6 +74,7 @@ describe('recordReview', () => {
 
     // Duplicate (same caseId, mode, day)
     const dup = recordReview({ ...first, points: 600 });
+    expect(dup.added).toBe(false);
     expect(dup.moments).toEqual(NO_MOMENTS);
     expect(useGame.getState().reviews.length).toBe(1);
 
@@ -84,6 +85,16 @@ describe('recordReview', () => {
     expect(badId.moments).toEqual(NO_MOMENTS);
     expect(useGame.getState().reviews.length).toBe(1);
   });
+
+  for (const where of [{ mode: 'shift' }, { mode: 'practice' }, { mode: 'oncall', run: 'run-1' }] as const) {
+    it(`gives back the saved review, not the new one, for a page that was answered before (${where.mode})`, () => {
+      const first = recordReview(makeReview({ ...where, verdict: 'got-through', points: 0 }));
+      expect(first).toMatchObject({ added: true, review: { verdict: 'got-through', points: 0 } });
+      const second = recordReview(makeReview({ ...where, at: 2_000, verdict: 'caught', points: 150 }));
+      expect(second).toEqual({ review: first.review, moments: NO_MOMENTS, added: false });
+      expect(useGame.getState().reviews).toEqual([first.review]);
+    });
+  }
 
   it('reports rankUp only on the review that crosses into a higher rank', () => {
     // 400 points stays Intern (min 0)

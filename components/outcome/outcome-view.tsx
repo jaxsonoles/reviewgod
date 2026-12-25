@@ -36,6 +36,8 @@ interface OutcomeViewProps {
   moments: Moments | null;
   /** false for repeat attempts, which earn nothing */
   counted: boolean;
+  /** the page was answered somewhere else, such as another tab, while it was open here */
+  elsewhere?: boolean;
   comment?: string;
   actions: React.ReactNode;
   bottomInset: number;
@@ -63,7 +65,7 @@ function faultNotes(answer: GameCase['answer']): LineNote[] {
 }
 
 /** "What actually happened": verdict first, then the real history, the fix and the lesson. */
-export function OutcomeView({ item, review, mode, fresh, moments, counted, comment, actions, bottomInset }: OutcomeViewProps) {
+export function OutcomeView({ item, review, mode, fresh, moments, counted, elsewhere, comment, actions, bottomInset }: OutcomeViewProps) {
   const { wide } = useLayout();
   const haptic = useHaptics();
   const meta = VERDICT[review.verdict];
@@ -110,6 +112,11 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
           fresh={fresh}
           titleRef={titleRef}
         />
+        {elsewhere ? (
+          <Text className="text-muted-foreground text-sm leading-5">
+            You had already answered this case elsewhere. Only the first answer is saved, and this is it.
+          </Text>
+        ) : null}
         {days !== null && review.seconds !== null ? (
           <TimeVsHistory seconds={review.seconds} days={days} play={fresh} />
         ) : null}

@@ -22,7 +22,7 @@ const DISCARD: AttemptSink = {
   recall: () => NEW_ATTEMPT,
   remember: () => {},
   forget: () => {},
-  record: (review) => ({ review, moments: NO_MOMENTS }),
+  record: (review) => ({ review, moments: NO_MOMENTS, added: true }),
 };
 
 /** The tutorial keeps nothing, so its case is still a first attempt when the player meets it in Practice. */
