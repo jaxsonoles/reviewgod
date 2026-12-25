@@ -220,6 +220,39 @@ describe('answering a request', () => {
   });
 });
 
+describe('answering as a host with clean addresses', () => {
+  const ask = async (port: number, path: string) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
+    return [res.status, res.headers.get('location') ?? (await res.text())];
+  };
+
+  it('sends every other way to write a page to its clean address, and keeps the query', async () => {
+    const port = await start({ cleanUrls: true });
+    const wanted = {
+      '/index.html': '/', '/index': '/', '/practice.html': '/practice', '/practice/': '/practice',
+      '/review/some-case.html': '/review/some-case', '/review/some-case.html?mode=shift&pos=4': '/review/some-case?mode=shift&pos=4',
+      '/guide': '/guide/', '/guide/index': '/guide/', '/guide/index.html': '/guide/', '/404.html': '/404',
+    };
+    for (const [path, to] of Object.entries(wanted)) expect([path, ...(await ask(port, path))]).toEqual([path, 308, to]);
+  });
+
+  it('answers clean addresses, other files and missing pages at once', async () => {
+    const port = await start({ cleanUrls: true });
+    for (const [path, file] of [['/', 'index.html'], ['/practice', 'practice.html'], ['/review/some-case', 'review/some-case.html'],
+      ['/guide/', 'guide/index.html'], ['/both', 'both.html'], ['/both/', 'both/index.html'], ['/sw.js', 'sw.js'], ['/with%20space.txt', 'with space.txt']]) {
+      expect([path, ...(await ask(port, path))]).toEqual([path, 200, `dist/${file}`]);
+    }
+    for (const path of ['/nope', '/nope.html', '/nope/', '/review/']) {
+      expect([path, ...(await ask(port, path))]).toEqual([path, 404, 'dist/404.html']);
+    }
+  });
+
+  it('is not how the local server answers unless it is asked to', async () => {
+    const port = await start();
+    expect(await ask(port, '/practice.html')).toEqual([200, 'dist/practice.html']);
+  });
+});
+
 describe('while the export is being rebuilt', () => {
   const vanish = (file: string) => {
     rmSync(file, { force: true });

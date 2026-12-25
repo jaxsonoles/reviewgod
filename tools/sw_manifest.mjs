@@ -18,6 +18,15 @@ export function toUrl(rel) {
   return encodeURI('/' + rel).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }
 
+/**
+ * The address a host with clean addresses, such as Cloudflare Pages, answers for a file without a redirect:
+ * `/` for index.html, `/about` for about.html, `/guide/` for guide/index.html. Other files keep their name.
+ * @param {string} rel POSIX relative path inside dist/
+ */
+export function toAddress(rel) {
+  return toUrl(rel.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, ''));
+}
+
 function normalizeLocalUrl(raw) {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -78,20 +87,22 @@ export function buildManifest(distDir) {
     .map((f) => {
       const abs = join(f.parentPath, f.name);
       const rel = relative(distDir, abs).split(sep).join('/');
-      return { abs, rel };
+      return { abs, rel, url: toAddress(rel) };
     })
     .filter((e) => shouldInclude(e.rel))
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
   const hash = createHash('sha256');
+  // The address and not the file name: a cache made by a worker that kept the pages under other addresses
+  // must not be taken for this one, even when the pages in it are the same.
   for (const e of entries) {
-    hash.update(e.rel).update('\0').update(readFileSync(e.abs)).update('\0');
+    hash.update(e.url).update('\0').update(readFileSync(e.abs)).update('\0');
   }
   // The stored pages keep the headers they came with, so new headers need a new cache as much as new pages do.
   const headersPath = join(distDir, '_headers');
   if (existsSync(headersPath)) hash.update('_headers').update('\0').update(readFileSync(headersPath)).update('\0');
   const version = hash.digest('hex').slice(0, 12);
-  const urls = entries.map((e) => toUrl(e.rel));
+  const urls = entries.map((e) => e.url);
   const urlSet = new Set(urls);
 
   const indexPath = join(distDir, 'index.html');
@@ -105,7 +116,7 @@ export function buildManifest(distDir) {
     throw new Error(`index.html references assets missing from precache list: ${missing.join(', ')}`);
   }
 
-  const requiredSet = new Set(['/index.html']);
+  const requiredSet = new Set(['/']);
   for (const u of urls) {
     if (/^\/_expo\/static\/(js|css)\//.test(u)) requiredSet.add(u);
   }

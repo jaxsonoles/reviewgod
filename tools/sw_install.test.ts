@@ -151,8 +151,8 @@ describe('the generated worker, when a file fails while it installs', () => {
 
     await expect(second.install()).rejects.toThrow();
     expect(await caches.keys()).toEqual([cacheName]);
-    const page = await caches.match(`${ORIGIN}/practice.html`);
-    expect(await page?.text()).toBe('served:/practice.html');
+    const page = await caches.match(`${ORIGIN}/practice`);
+    expect(await page?.text()).toBe('served:/practice');
     const script = await caches.match(ORIGIN + ENTRY);
     expect(await script?.text()).toBe(`served:${ENTRY}`);
   });
@@ -174,11 +174,11 @@ describe('a server error on a page load', () => {
 
   it('stops the download of the error page when a cached page is shown in its place', async () => {
     const caches = new FakeCacheStorage();
-    await (await caches.open('got-through-test')).put(`${ORIGIN}/practice.html`, new Response('cached-practice'));
+    await (await caches.open('got-through-test')).put(`${ORIGIN}/practice`, new Response('cached-practice'));
     const page = errorPage();
 
     const res = await handleFetch(navigate('/practice'), {
-      files: new Set(['/index.html', '/practice.html']),
+      files: new Set(['/', '/practice']),
       origin: ORIGIN,
       cachesApi: caches as unknown as CacheStorage,
       fetchImpl: (async () => page.response) as unknown as typeof fetch,
@@ -191,7 +191,7 @@ describe('a server error on a page load', () => {
   it('shows the error page, and leaves it whole, when no cached page can stand in', async () => {
     const page = errorPage();
     const res = await handleFetch(navigate('/practice'), {
-      files: new Set(['/index.html', '/practice.html']),
+      files: new Set(['/', '/practice']),
       origin: ORIGIN,
       cachesApi: new FakeCacheStorage() as unknown as CacheStorage,
       fetchImpl: (async () => page.response) as unknown as typeof fetch,

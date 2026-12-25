@@ -159,18 +159,19 @@ describe('service worker manifest (#15)', () => {
     }
 
     expect(manifest.urls).toContain('/assets/spaced%20icon.png');
-    expect(manifest.urls).toContain('/practice.html');
+    expect(manifest.urls).toContain('/practice');
+    expect(manifest.urls.some((u) => u.endsWith('.html'))).toBe(false);
     expect(manifest.urls.some((u) => u.includes('%40'))).toBe(false);
     expect(manifest.urls.some((u) => u.includes('/.'))).toBe(false);
-    expect(manifest.urls.some((u) => u.includes('_sitemap.html'))).toBe(false);
+    expect(manifest.urls.some((u) => u.includes('_sitemap'))).toBe(false);
     expect(manifest.urls.some((u) => u.includes('(tabs)'))).toBe(false);
     expect(manifest.urls.some((u) => u.includes('[id]') || u.includes('%5Bid%5D'))).toBe(false);
     expect(manifest.urls.some((u) => u.includes('not-found'))).toBe(false);
 
-    expect(manifest.required).toContain('/index.html');
+    expect(manifest.required).toContain('/');
     expect(manifest.required).toContain(ENTRY_URL);
     expect(manifest.required).toContain(CSS_URL);
-    expect(manifest.required).not.toContain('/practice.html');
+    expect(manifest.required).not.toContain('/practice');
     expect(manifest.required).not.toContain('/icon-192.png');
   });
 
@@ -202,33 +203,33 @@ describe('service worker manifest (#15)', () => {
 
 describe('service worker precache reliability (#15)', () => {
   it('still completes install when an optional file fails to fetch', async () => {
-    const files = new Set(['/index.html', ENTRY_URL, FONT_URL, '/practice.html', '/icon-192.png']);
-    const required = new Set(['/index.html', ENTRY_URL]);
+    const files = new Set(['/', ENTRY_URL, FONT_URL, '/practice', '/icon-192.png']);
+    const required = new Set(['/', ENTRY_URL]);
     const cache = new FakeCache();
 
     const fakeFetch = (async (input: RequestInfo | URL) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
       if (url.pathname === '/icon-192.png') return new Response('missing', { status: 404 });
-      if (url.pathname === '/practice.html') throw new TypeError('network error');
+      if (url.pathname === '/practice') throw new TypeError('network error');
       return new Response(`body:${url.pathname}`, { status: 200 });
     }) as typeof fetch;
 
     await precache(cache as unknown as Cache, { files, required, origin: ORIGIN, fetchImpl: fakeFetch });
 
-    expect(await cache.match(`${ORIGIN}/index.html`)).toBeDefined();
+    expect(await cache.match(`${ORIGIN}/`)).toBeDefined();
     expect(await cache.match(`${ORIGIN}${ENTRY_URL}`)).toBeDefined();
     expect(await cache.match(`${ORIGIN}${FONT_URL}`)).toBeDefined();
     expect(await cache.match(`${ORIGIN}/icon-192.png`)).toBeUndefined();
-    expect(await cache.match(`${ORIGIN}/practice.html`)).toBeUndefined();
+    expect(await cache.match(`${ORIGIN}/practice`)).toBeUndefined();
   });
 
-  it('fails install when index.html or an entry bundle fails to fetch', async () => {
-    const files = new Set(['/index.html', ENTRY_URL, FONT_URL]);
-    const required = new Set(['/index.html', ENTRY_URL]);
+  it('fails install when the start page or an entry bundle fails to fetch', async () => {
+    const files = new Set(['/', ENTRY_URL, FONT_URL]);
+    const required = new Set(['/', ENTRY_URL]);
 
     const missingIndexFetch = (async (input: RequestInfo | URL) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-      if (url.pathname === '/index.html') return new Response('gone', { status: 500 });
+      if (url.pathname === '/') return new Response('gone', { status: 500 });
       return new Response('ok', { status: 200 });
     }) as typeof fetch;
 
@@ -325,8 +326,8 @@ function navRequest(path: string, origin = ORIGIN): Request {
 
 describe('service worker fresh precache and navigation fallback (#16)', () => {
   it('bypasses the HTTP cache on every install request', async () => {
-    const files = new Set(['/index.html', ENTRY_URL, '/practice.html', FONT_URL]);
-    const required = new Set(['/index.html', ENTRY_URL]);
+    const files = new Set(['/', ENTRY_URL, '/practice', FONT_URL]);
+    const required = new Set(['/', ENTRY_URL]);
     const cache = new FakeCache();
     const seen: { url: string; cache: RequestCache }[] = [];
 
@@ -345,24 +346,31 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('resolves .html URLs, clean routes, trailing slashes, and root in pageFor', () => {
-    const files = new Set(['/index.html', '/practice.html', '/about.html', '/guide/index.html']);
-    expect(pageFor('/practice.html', files)).toBe('/practice.html');
-    expect(pageFor('/practice.html/', files)).toBe('/practice.html');
-    expect(pageFor('/practice', files)).toBe('/practice.html');
-    expect(pageFor('/practice/', files)).toBe('/practice.html');
-    expect(pageFor('/', files)).toBe('/index.html');
-    expect(pageFor('/index.html', files)).toBe('/index.html');
-    expect(pageFor('/guide', files)).toBe('/guide/index.html');
-    expect(pageFor('/guide/', files)).toBe('/guide/index.html');
+    const files = new Set(['/', '/practice', '/about', '/guide/', '/both', '/both/', '/icon.png']);
+    expect(pageFor('/practice.html', files)).toBe('/practice');
+    expect(pageFor('/practice.html/', files)).toBe('/practice');
+    expect(pageFor('/practice', files)).toBe('/practice');
+    expect(pageFor('/practice/', files)).toBe('/practice');
+    expect(pageFor('/', files)).toBe('/');
+    expect(pageFor('//', files)).toBe('/');
+    expect(pageFor('/index.html', files)).toBe('/');
+    expect(pageFor('/index', files)).toBe('/');
+    expect(pageFor('/guide', files)).toBe('/guide/');
+    expect(pageFor('/guide/', files)).toBe('/guide/');
+    expect(pageFor('/guide/index.html', files)).toBe('/guide/');
+    expect(pageFor('/both', files)).toBe('/both');
+    expect(pageFor('/both/', files)).toBe('/both/');
+    expect(pageFor('/icon.png', files)).toBe('/icon.png');
     expect(pageFor('/review/some-bug', files)).toBeNull();
+    expect(pageFor('/review/index-out-of-range', files)).toBeNull();
   });
 
   it('falls back to the cached page on navigation timeout and ignores late network responses', async () => {
-    const files = new Set(['/index.html', '/practice.html']);
+    const files = new Set(['/', '/practice']);
     const cachesApi = new FakeCacheStorage();
     const c = await cachesApi.open('got-through-test');
-    await c.put(`${ORIGIN}/practice.html`, new Response('cached-practice', { status: 200 }));
-    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+    await c.put(`${ORIGIN}/practice`, new Response('cached-practice', { status: 200 }));
+    await c.put(`${ORIGIN}/`, new Response('cached-index', { status: 200 }));
 
     const timers = makeFakeTimers();
     let resolveNetwork!: (res: Response) => void;
@@ -400,10 +408,10 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('ignores a late network rejection after the cached timeout fallback already won', async () => {
-    const files = new Set(['/index.html']);
+    const files = new Set(['/']);
     const cachesApi = new FakeCacheStorage();
     const c = await cachesApi.open('got-through-test');
-    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+    await c.put(`${ORIGIN}/`, new Response('cached-index', { status: 200 }));
 
     const timers = makeFakeTimers();
     let rejectNetwork!: (err: Error) => void;
@@ -427,7 +435,7 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('waits for the network instead of failing when timeout fires with no cached page', async () => {
-    const files = new Set(['/index.html', '/practice.html']);
+    const files = new Set(['/', '/practice']);
     const cachesApi = new FakeCacheStorage(); // completely empty cache
 
     const timers = makeFakeTimers();
@@ -459,11 +467,11 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('falls back to cache on 5xx responses and passes 4xx responses through', async () => {
-    const files = new Set(['/index.html', '/practice.html']);
+    const files = new Set(['/', '/practice']);
     const cachesApi = new FakeCacheStorage();
     const c = await cachesApi.open('got-through-test');
-    await c.put(`${ORIGIN}/practice.html`, new Response('cached-practice', { status: 200 }));
-    await c.put(`${ORIGIN}/index.html`, new Response('cached-index', { status: 200 }));
+    await c.put(`${ORIGIN}/practice`, new Response('cached-practice', { status: 200 }));
+    await c.put(`${ORIGIN}/`, new Response('cached-index', { status: 200 }));
 
     // 5xx -> cached copy
     const timers5xx = makeFakeTimers();
@@ -495,7 +503,7 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('returns fast 200 responses and cancels the timeout timer', async () => {
-    const files = new Set(['/index.html']);
+    const files = new Set(['/']);
     const cachesApi = new FakeCacheStorage();
     const timers = makeFakeTimers();
 
@@ -514,7 +522,7 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
   });
 
   it('leaves non-GET and cross-origin requests untouched', () => {
-    const files = new Set(['/index.html', '/practice.html']);
+    const files = new Set(['/', '/practice']);
     const cachesApi = new FakeCacheStorage();
     const fakeFetch = (() => {
       throw new Error('should not fetch');
@@ -572,7 +580,7 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
     expect(installCacheModes.length).toBeGreaterThan(0);
     expect(installCacheModes.every((m) => m === 'reload')).toBe(true);
 
-    // 503 on /practice.html falls back to cached /practice.html (not /index.html)
+    // 503 on /practice.html falls back to the cached /practice (not the start page)
     fail500 = true;
     let navPromise: Promise<Response> | undefined;
     listeners.get('fetch')!({
@@ -581,7 +589,7 @@ describe('service worker fresh precache and navigation fallback (#16)', () => {
     });
     const navRes = await navPromise!;
     expect(navRes.status).toBe(200);
-    expect(await navRes.text()).toBe('body:/practice.html');
+    expect(await navRes.text()).toBe('body:/practice');
 
     // Cross-origin and POST must not call respondWith
     let responded = false;

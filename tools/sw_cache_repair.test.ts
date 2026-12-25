@@ -42,7 +42,7 @@ class FakeCacheStorage {
   }
 }
 
-/** A response as fetch gives it after the host answered /page.html with a redirect to /page. */
+/** A response as fetch gives it after the host answered /page with a redirect, such as to /page/. */
 function redirected(body: string, init?: ResponseInit): Response {
   const res = new Response(body, init);
   Object.defineProperty(res, 'redirected', { value: true });
@@ -52,22 +52,22 @@ function redirected(body: string, init?: ResponseInit): Response {
 const pathOf = (input: RequestInfo | URL) =>
   new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname;
 
-describe('pages cached from a host that redirects .html addresses', () => {
+describe('pages cached from a host that redirects their addresses', () => {
   it('stores a copy that is not marked as redirected, with the same body, status and headers', async () => {
     const cache = new FakeCache();
     const fetchImpl = (async (input: RequestInfo | URL) =>
-      pathOf(input) === '/practice.html'
+      pathOf(input) === '/practice'
         ? redirected('<html>practice</html>', { status: 200, headers: { 'content-type': 'text/html', 'x-test': 'kept' } })
         : new Response('ok')) as typeof fetch;
 
     await precache(cache as unknown as Cache, {
-      files: new Set(['/index.html', '/practice.html']),
-      required: new Set(['/index.html']),
+      files: new Set(['/', '/practice']),
+      required: new Set(['/']),
       origin: ORIGIN,
       fetchImpl,
     });
 
-    const stored = cache.entries.get(`${ORIGIN}/practice.html`)!;
+    const stored = cache.entries.get(`${ORIGIN}/practice`)!;
     expect(stored.redirected).toBe(false);
     expect(stored.status).toBe(200);
     expect(stored.headers.get('content-type')).toBe('text/html');
@@ -79,17 +79,17 @@ describe('pages cached from a host that redirects .html addresses', () => {
     const cache = new FakeCache();
     const plain = new Response('home');
     await precache(cache as unknown as Cache, {
-      files: new Set(['/index.html']),
-      required: new Set(['/index.html']),
+      files: new Set(['/']),
+      required: new Set(['/']),
       origin: ORIGIN,
       fetchImpl: (async () => plain) as unknown as typeof fetch,
     });
-    expect(cache.entries.get(`${ORIGIN}/index.html`)).toBe(plain);
+    expect(cache.entries.get(`${ORIGIN}/`)).toBe(plain);
   });
 });
 
 describe('a precache file that failed during install', () => {
-  const files = new Set(['/index.html', FONT]);
+  const files = new Set(['/', FONT]);
 
   function setUp(fetchImpl: typeof fetch) {
     const cachesApi = new FakeCacheStorage();

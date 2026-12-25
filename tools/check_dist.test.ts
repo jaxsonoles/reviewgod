@@ -130,7 +130,7 @@ describe('the pages an export must have', () => {
 describe('the service worker', () => {
   it('gives the list of files it keeps, with spaces and @ written as in the list', () => {
     const dir = fakeExport({ 'assets/with space.png': 'PNG' });
-    expect(checkServiceWorker(dir)).toEqual(expect.arrayContaining(['/index.html', `/${FONT}`, '/assets/with%20space.png']));
+    expect(checkServiceWorker(dir)).toEqual(expect.arrayContaining(['/', '/practice', '/review/some-case', `/${FONT}`, '/assets/with%20space.png']));
   });
 
   const rewrite = (dir: string, from: RegExp, to: string) => {
@@ -158,18 +158,24 @@ describe('the service worker', () => {
     expect(() => checkServiceWorker(dir)).toThrow('sw.js lists /icon.png, which is not in the export');
   });
 
-  it('must list index.html and everything it requires, and never 404.html or _headers', () => {
+  it('must list the start page and everything it requires, and never the 404 page or _headers', () => {
     const noIndex = fakeExport();
-    rewrite(noIndex, /"\/index\.html",/, '');
-    expect(() => checkServiceWorker(noIndex)).toThrow('sw.js does not list /index.html');
+    rewrite(noIndex, /"\/",/, '');
+    expect(() => checkServiceWorker(noIndex)).toThrow('sw.js does not list /, the start page');
     const extra = fakeExport();
     rewrite(extra, /REQUIRED = new Set\(\[/, 'REQUIRED = new Set(["/gone.js",');
     expect(() => checkServiceWorker(extra)).toThrow('sw.js requires /gone.js but does not list it');
-    for (const forbidden of ['/404.html', '/_headers']) {
+    for (const forbidden of ['/404', '/404.html', '/+not-found', '/_headers']) {
       const bad = fakeExport();
       rewrite(bad, /FILES = new Set\(\[/, `FILES = new Set([${JSON.stringify(forbidden)},`);
       expect(() => checkServiceWorker(bad)).toThrow(`sw.js must not list ${forbidden}`);
     }
+  });
+
+  it('may not list a page by its .html name, which the host redirects', () => {
+    const dir = fakeExport();
+    rewrite(dir, /"\/practice"/, '"/practice.html"');
+    expect(() => checkServiceWorker(dir)).toThrow('sw.js lists /practice.html, which Cloudflare Pages redirects');
   });
 });
 

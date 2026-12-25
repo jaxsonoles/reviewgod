@@ -1,12 +1,13 @@
 /// <reference types="bun" />
 // More on the service worker tools. The main tests are in lib/sw.test.ts.
 import { afterEach, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { renderHeaders } from './headers.mjs';
 import { renderServiceWorker } from './make_sw.mjs';
-import { buildManifest, extractHtmlAssets, extractRequiredAssets, shouldInclude, toUrl } from './sw_manifest.mjs';
+import { buildManifest, extractHtmlAssets, extractRequiredAssets, shouldInclude, toAddress, toUrl } from './sw_manifest.mjs';
 import { handleFetch } from './sw_runtime.mjs';
 
 const ORIGIN = 'https://got-through.test';
@@ -55,6 +56,23 @@ describe('the list of files to keep', () => {
     expect(new URL(toUrl('a/x#1?.png'), ORIGIN).pathname).toBe('/a/x%231%3F.png');
   });
 
+  it('has each page at the address a host answers without a redirect, and other files by their name', () => {
+    const wanted = {
+      'index.html': '/', 'about.html': '/about', 'review/some-case.html': '/review/some-case', 'guide/index.html': '/guide/',
+      'my-index.html': '/my-index', 'a.html.png': '/a.html.png', 'sw-register.js': '/sw-register.js', 'a b.html': '/a%20b',
+    };
+    expect(Object.fromEntries(Object.keys(wanted).map((rel) => [rel, toAddress(rel)]))).toEqual(wanted);
+    const m = buildManifest(folder({ 'index.html': '', 'about.html': '', 'review/some-case.html': '', 'guide/index.html': '' }));
+    expect(m.urls).toEqual(['/about', '/guide/', '/', '/review/some-case']);
+    expect(m.required).toEqual(['/']);
+  });
+
+  it('does not share a cache with the worker that kept the same pages under their .html names', () => {
+    // The version of these two files as that worker counted it: the name of each file and its bytes.
+    const old = createHash('sha256').update('about.html\0A\0index.html\0I\0').digest('hex').slice(0, 12);
+    expect(buildManifest(folder({ 'index.html': 'I', 'about.html': 'A' })).version).not.toBe(old);
+  });
+
   it('leaves out only the worker at the top, not a file of the same name elsewhere', () => {
     expect(shouldInclude('sw.js')).toBe(false);
     expect(shouldInclude('assets/sw.js')).toBe(true);
@@ -70,7 +88,7 @@ describe('the list of files to keep', () => {
       '404.html': '<html>404</html>',
       '_headers': '/*\n  Cache-Control: no-cache\n',
     }));
-    expect(m.urls).toEqual(['/boot.js', '/index.html']);
+    expect(m.urls).toEqual(['/boot.js', '/']);
   });
 
   it('cannot be made without a start page', () => {
@@ -80,8 +98,8 @@ describe('the list of files to keep', () => {
   it('requires every bundle, also one that only a later screen loads', () => {
     const later = '_expo/static/js/web/later-1.js';
     const m = buildManifest(folder({ 'index.html': '<script src="/boot.js"></script>', 'boot.js': '1', [later]: '2', 'a.png': '3' }));
-    expect(m.required).toEqual([`/${later}`, '/boot.js', '/index.html']);
-    expect(m.urls).toEqual([`/${later}`, '/a.png', '/boot.js', '/index.html']);
+    expect(m.required).toEqual([`/${later}`, '/boot.js', '/']);
+    expect(m.urls).toEqual([`/${later}`, '/a.png', '/boot.js', '/']);
   });
 
   it('gets a new version when a file is renamed or its bytes move to the next file', () => {
@@ -97,14 +115,14 @@ describe('the list of files to keep', () => {
     const [old, same, changed] = [before, before, after].map((_headers) => buildManifest(folder({ 'index.html': '', _headers })));
     expect(same.cacheName).toBe(old.cacheName);
     expect(changed.cacheName).not.toBe(old.cacheName);
-    expect(changed.urls).toEqual(['/index.html']);
-    expect(changed.required).toEqual(['/index.html']);
+    expect(changed.urls).toEqual(['/']);
+    expect(changed.required).toEqual(['/']);
   });
 });
 
 describe('the finished worker', () => {
   it('on taking over, deletes older versions of the game and no one else’s caches', async () => {
-    const source = renderServiceWorker({ version: 'new', cacheName: 'got-through-new', urls: ['/index.html'], required: ['/index.html'] });
+    const source = renderServiceWorker({ version: 'new', cacheName: 'got-through-new', urls: ['/'], required: ['/'] });
     const names = new Set(['got-through-old', 'got-through-new', 'another-app', 'my-got-through-old']);
     const listeners = new Map<string, (e: unknown) => void>();
     let claimed = false;
