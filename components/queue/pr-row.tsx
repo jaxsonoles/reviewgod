@@ -4,6 +4,7 @@ import { DIFFICULTY_LABEL, TONE_TEXT, VERDICT } from '@/components/game/verdict-
 import { ScreenLink } from '@/components/common/screen-link';
 import { plainTitle, TitleText } from '@/components/common/title-text';
 import { Badge } from '@/components/ui/badge';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Review } from '@/lib/game/stats';
@@ -52,7 +53,8 @@ export function PrRow({ item, review, counted = true, href, tag, extra, index }:
       accessibilityLabel={a11y}
       className={cn(
         'border-border flex-row gap-3 border-b px-4 py-3.5',
-        Platform.select({ web: 'hover:bg-muted/70 outline-none focus-visible:bg-accent' })
+        Platform.select({ web: 'hover:bg-muted/70' }),
+        FOCUS_RING_INSET
       )}>
       <View className="pt-0.5">
         <Icon

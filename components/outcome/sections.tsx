@@ -1,4 +1,5 @@
 import { WebLink } from '@/components/common/web-link';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -61,7 +62,8 @@ export function LinkList({ links }: { links: LinkItem[] }) {
           className={cn(
             'min-h-12 flex-row items-center gap-3 px-3.5 py-2.5',
             i > 0 && 'border-border border-t',
-            Platform.select({ web: 'hover:bg-muted outline-none focus-visible:bg-accent' })
+            Platform.select({ web: 'hover:bg-muted' }),
+            FOCUS_RING_INSET
           )}>
           <View className="min-w-0 flex-1">
             <Text className="font-sans-medium text-sm" numberOfLines={1}>

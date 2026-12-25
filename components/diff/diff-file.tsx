@@ -1,4 +1,5 @@
 import { plural } from '@/components/game/dates';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { LineRef } from '@/lib/game/types';
@@ -74,7 +75,8 @@ export function DiffFile(props: DiffFileProps) {
         className={cn(
           'bg-muted min-h-11 flex-row items-center gap-2 px-3 py-2',
           open && 'border-border border-b',
-          Platform.select({ web: 'hover:bg-secondary outline-none focus-visible:bg-accent' })
+          Platform.select({ web: 'hover:bg-secondary' }),
+          FOCUS_RING_INSET
         )}>
         <Icon as={open ? ChevronDown : ChevronRight} className="text-muted-foreground size-4" />
         <Text className="min-w-0 flex-1 font-mono text-[13px] leading-5" numberOfLines={1}>
@@ -125,7 +127,8 @@ function RowView({
         style={fullWidth ? { width: fullWidth } : undefined}
         className={cn(
           'bg-diff-hunk/60 min-h-9 flex-row items-center gap-2 px-3',
-          Platform.select({ web: 'hover:bg-diff-hunk outline-none focus-visible:bg-accent' })
+          Platform.select({ web: 'hover:bg-diff-hunk' }),
+          FOCUS_RING_INSET
         )}>
         <Icon as={UnfoldVertical} className="text-accent-foreground size-4" />
         <Text className="text-accent-foreground font-sans-medium text-xs">

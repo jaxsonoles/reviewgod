@@ -10,6 +10,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
@@ -211,7 +212,7 @@ function TransferRows() {
  */
 function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v: ThemePreference) => void }) {
   return (
-    <View role="radiogroup" aria-label="Theme" className="border-input flex-row overflow-hidden rounded-md border">
+    <View role="radiogroup" aria-label="Theme" className="border-input-strong flex-row overflow-hidden rounded-md border">
       {THEMES.map((t, i) => {
         const on = t.value === value;
         return (
@@ -223,9 +224,10 @@ function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v
             onPress={() => onChange(t.value)}
             className={cn(
               'h-11 flex-row items-center justify-center gap-1.5 px-3',
-              i > 0 && 'border-input border-l',
+              i > 0 && 'border-input-strong border-l',
               on ? 'bg-accent' : 'active:bg-muted',
-              Platform.select({ web: cn('outline-none focus-visible:bg-accent', !on && 'hover:bg-muted') })
+              Platform.select({ web: on ? '' : 'hover:bg-muted' }),
+              FOCUS_RING_INSET
             )}>
             <Icon as={t.icon} className={cn('size-4', on ? 'text-accent-foreground' : 'text-muted-foreground')} />
             <Text className={cn('font-sans-medium text-sm', on ? 'text-accent-foreground' : 'text-foreground')}>{t.label}</Text>

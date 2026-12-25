@@ -1,3 +1,4 @@
+import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
@@ -38,10 +39,9 @@ function Switch({ checked, onCheckedChange, disabled, className, ...props }: Swi
       hitSlop={13}
       className={cn(
         'h-[1.15rem] w-8 shrink-0 flex-row items-center rounded-full border border-transparent shadow-sm shadow-black/5',
-        Platform.select({
-          web: 'focus-visible:border-ring focus-visible:ring-ring/50 outline-none transition-all focus-visible:ring-[3px] disabled:cursor-not-allowed',
-        }),
-        checked ? 'bg-primary' : 'bg-input dark:bg-input/80',
+        Platform.select({ web: 'transition-all disabled:cursor-not-allowed' }),
+        FOCUS_RING,
+        checked ? 'bg-primary' : 'bg-input-strong',
         disabled && 'opacity-50',
         className
       )}

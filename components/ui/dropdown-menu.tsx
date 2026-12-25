@@ -1,3 +1,4 @@
+import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { TextClassContext } from '@/components/ui/text';
@@ -51,9 +52,10 @@ function DropdownMenuSubTrigger({
         className={cn(
           'active:bg-accent group flex flex-row items-center justify-between rounded-sm px-2 py-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none [&_svg]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default [&_svg]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           className,
           open && 'bg-accent',
           inset && 'pl-8'
@@ -159,11 +161,12 @@ function DropdownMenuItem({
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm px-2 py-2 sm:py-1.5',
           Platform.select({
             web: cn(
-              'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+              'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
               variant === 'destructive' && 'focus:bg-destructive/10 dark:focus:bg-destructive/20'
             ),
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           variant === 'destructive' && 'active:bg-destructive/10 dark:active:bg-destructive/20',
           props.disabled && 'opacity-50',
           inset && 'pl-8',
@@ -188,9 +191,10 @@ function DropdownMenuCheckboxItem({
         className={cn(
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm py-2 pl-8 pr-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           props.disabled && 'opacity-50',
           className
         )}
@@ -225,9 +229,10 @@ function DropdownMenuRadioItem({
         className={cn(
           'active:bg-accent group relative flex flex-row items-center gap-2 rounded-sm py-2 pl-8 pr-2 sm:py-1.5',
           Platform.select({
-            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
+            web: 'min-h-11 sm:min-h-0 focus:bg-accent focus:text-accent-foreground cursor-default data-[disabled]:pointer-events-none',
             native: 'min-h-11',
           }),
+          FOCUS_RING_INSET,
           props.disabled && 'opacity-50',
           className
         )}

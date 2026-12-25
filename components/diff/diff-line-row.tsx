@@ -66,7 +66,7 @@ export const DiffLineRow = React.memo(function DiffLineRow({
           pointerEvents="none"
           className={cn(
             'absolute inset-0 rounded-[3px] border-2',
-            selected ? 'border-primary' : 'border-ring/70 border-dashed'
+            selected ? 'border-primary dark:border-ring' : 'border-ring'
           )}
         />
       ) : null}

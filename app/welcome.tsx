@@ -1,6 +1,8 @@
 import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { useLayout } from '@/components/hooks/use-layout';
 import { LogoMark } from '@/components/shell/logo-mark';
+import { DayBar } from '@/components/status/day-bar';
+import { DAY_STATE } from '@/components/status/day-state';
 import { markOnboarded } from '@/components/tutorial/leave-tutorial';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -144,6 +146,7 @@ export default function WelcomeScreen() {
 }
 
 const SAMPLE = 'ggggwgggggbgggggggwggggggggggg';
+const SAMPLE_STATE = { g: 'ok', w: 'degraded', b: 'down' } as const;
 
 /** A static taste of the uptime strip the player builds on the home screen. */
 function StripSample() {
@@ -151,10 +154,9 @@ function StripSample() {
     <View className="border-border gap-2.5 rounded-lg border p-4" aria-hidden>
       <View className="h-7 flex-row gap-[3px]">
         {SAMPLE.split('').map((c, i) => (
-          <View
-            key={i}
-            className={cn('flex-1 rounded-[2px]', c === 'g' ? 'bg-good-fill' : c === 'w' ? 'bg-warn-fill' : 'bg-bad-fill')}
-          />
+          <View key={i} className="flex-1">
+            <DayBar shape={DAY_STATE[SAMPLE_STATE[c as keyof typeof SAMPLE_STATE]].bar} />
+          </View>
         ))}
       </View>
       <Text className="text-muted-foreground text-xs leading-4">
