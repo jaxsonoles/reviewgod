@@ -31,8 +31,8 @@ describe('filterMenuMaxHeight (boundaries and properties)', () => {
     expect(filterMenuMaxHeight(737, 0, 0)).toBe(360);
   });
 
-  it('property: always returns an integer in [0, 360] that respects safe area and monotonicity', () => {
-    fc.assert(
+  it('property: always returns an integer in [0, 360] that respects safe area and monotonicity', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 3000 }),
         fc.integer({ min: 0, max: 120 }),

@@ -118,8 +118,8 @@ describe('formatDuration', () => {
     expect(formatDuration(3661)).toBe('61m 1s');
   });
 
-  it('property: formatted duration always parses back to the rounded non-negative seconds without trailing 0s or 60s', () => {
-    fc.assert(
+  it('property: formatted duration always parses back to the rounded non-negative seconds without trailing 0s or 60s', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -100, max: 100_000, noNaN: true }), (seconds) => {
         const text = formatDuration(seconds);
         expect(text).toMatch(/^(?:\d+s|\d+m(?: [1-5]?\ds)?)$/);

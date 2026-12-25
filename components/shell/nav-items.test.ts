@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it, test } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { LUCIDE_ICONS, mockLucideIcons } from '../test-mocks';
 
 mockLucideIcons();
@@ -48,8 +48,11 @@ describe('isActive', () => {
     }
   });
 
-  // Product bug: isActive uses pathname.startsWith(href) without a segment boundary,
-  // so sibling paths that merely share a prefix (e.g. "/youtube" for "/you" or "/practices" for "/practice")
-  // falsely report as active.
-  test.todo('does not match a sibling route that only shares a string prefix (e.g. "/youtube" for "/you")');
+  it('matches whole path segments, so a route that only starts with the same letters is not active', () => {
+    expect(isActive('/youtube', '/you')).toBe(false);
+    expect(isActive('/practices', '/practice')).toBe(false);
+    expect(isActive('/you/settings', '/you')).toBe(true);
+    expect(isActive('/practice/', '/practice')).toBe(true);
+    expect(isActive('/anything', '/')).toBe(false);
+  });
 });

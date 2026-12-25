@@ -248,7 +248,7 @@ describe('hunkRows', () => {
     ]);
   });
 
-  it('property: every changed or pinned line is always visible, line counts are conserved, and expanding all gaps shows every line in order', () => {
+  it('property: every changed or pinned line is always visible, line counts are conserved, and expanding all gaps shows every line in order', async () => {
     const kindArb = fc.constantFrom<'ctx' | 'add' | 'del'>('ctx', 'ctx', 'ctx', 'add', 'del');
     const hunkArb = fc.array(kindArb, { minLength: 0, maxLength: 35 }).chain((kinds) =>
       fc.tuple(
@@ -257,7 +257,7 @@ describe('hunkRows', () => {
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(hunkArb, ([kinds, pins]) => {
         let o = 1;
         let n = 1;

@@ -14,5 +14,6 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export function isActive(pathname: string, href: NavItem['href']) {
-  return href === '/' ? pathname === '/' : pathname.startsWith(href);
+  // A whole path segment: '/you/x' is under '/you', '/youtube' is not.
+  return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
 }

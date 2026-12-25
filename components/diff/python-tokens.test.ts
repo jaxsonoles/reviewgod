@@ -376,7 +376,7 @@ describe('tokenizeLine', () => {
     expect(checked).toBeGreaterThan(500);
   });
 
-  it('property: joining tokens always reproduces the exact input line, never throws, and merges adjacent same-kind tokens', () => {
+  it('property: joining tokens always reproduces the exact input line, never throws, and merges adjacent same-kind tokens', async () => {
     const stateArb: fc.Arbitrary<TokenizerState> = fc.constantFrom(
       { openString: null },
       { openString: '"""' },
@@ -420,7 +420,7 @@ describe('tokenizeLine', () => {
       fc.array(pieceArb, { maxLength: 12 }).map((parts) => parts.join('')),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(lineArb, stateArb, (line, state) => {
         const res = tokenizeLine(line, state);
         expect(joined(res.tokens)).toBe(line);
@@ -436,7 +436,7 @@ describe('tokenizeLine', () => {
     );
   });
 
-  it('property: threading tokenizer state across arbitrary multi-line snippets reproduces every line verbatim', () => {
+  it('property: threading tokenizer state across arbitrary multi-line snippets reproduces every line verbatim', async () => {
     const fragmentArb = fc.array(
       fc.constantFrom('"""', "'''", '"', "'", '\\', '#', 'def ', 'x', '1', '@a', ' ', '\t', '\n'),
       { maxLength: 10 },
@@ -446,7 +446,7 @@ describe('tokenizeLine', () => {
       { maxLength: 12 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(linesArb, (lines) => {
         let state = initialState();
         for (const line of lines) {

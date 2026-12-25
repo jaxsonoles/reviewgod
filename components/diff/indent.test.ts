@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it, test } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import * as fc from 'fast-check';
 import { CHAR_WIDTH, CODE_FONT_SIZE, MAX_WRAP_INDENT_SHARE, wrappedIndentWidth } from './indent';
 
@@ -29,12 +29,14 @@ describe('wrappedIndentWidth (edge cases and properties)', () => {
     expect(wrappedIndentWidth(4, 1.5, Number.POSITIVE_INFINITY)).toBeCloseTo(4 * CHAR_WIDTH * 1.5, 10);
   });
 
-  // Product bug: wrappedIndentWidth(Infinity, 1, 240) computes (cap * Infinity) / (cap + Infinity) = NaN
-  // instead of returning the asymptotic cap (or 0), despite guarding non-finite fontScale and availableWidth.
-  test.todo('returns the asymptotic cap (or 0) instead of NaN when indent is Infinity');
+  it('returns the cap, not NaN, when the indent is endless', () => {
+    expect(wrappedIndentWidth(Infinity, 1, 240)).toBe(240 * MAX_WRAP_INDENT_SHARE);
+    expect(wrappedIndentWidth(Number.MAX_VALUE, 4, 240)).toBe(240 * MAX_WRAP_INDENT_SHARE);
+    expect(wrappedIndentWidth(Infinity, 1, Infinity)).toBe(Infinity);
+  });
 
-  it('property: for all finite positive inputs, stays strictly inside (0, min(raw, cap)) and increases with indent, fontScale, and width', () => {
-    fc.assert(
+  it('property: for all finite positive inputs, stays strictly inside (0, min(raw, cap)) and increases with indent, fontScale, and width', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 200 }),
         fc.double({ min: 0.25, max: 4, noNaN: true }),

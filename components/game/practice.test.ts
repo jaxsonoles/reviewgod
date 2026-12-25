@@ -129,7 +129,7 @@ describe('nextUnreviewed', () => {
     );
   });
 
-  it('property: never returns a reviewed case, a pending shift case, or `after`, and always picks the minimum eligible difficulty', () => {
+  it('property: never returns a reviewed case, a pending shift case, or `after`, and always picks the minimum eligible difficulty', async () => {
     const diffArb = fc.constantFrom<Difficulty>(1, 2, 3);
     const specArb = fc.array(
       fc.record({
@@ -141,7 +141,7 @@ describe('nextUnreviewed', () => {
       { minLength: 0, maxLength: 20 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(specArb, fc.integer({ min: -1, max: 19 }), (specs, afterIdx) => {
         const pool = specs.map((s, i) => makeCase(`case-${i}`, s.difficulty));
         const reviews = specs.flatMap((s, i) => (s.reviewed ? [makeReview(`case-${i}`)] : []));

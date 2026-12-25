@@ -93,9 +93,9 @@ describe('reactionFor', () => {
     }
   });
 
-  it('property: hintGiver and reactionFor are deterministic and valid for any string input', () => {
+  it('property: hintGiver and reactionFor are deterministic and valid for any string input', async () => {
     const verdictArb = fc.constantFrom<Verdict>(...ALL_VERDICTS);
-    fc.assert(
+    await fc.assert(
       fc.property(verdictArb, fc.string({ maxLength: 80 }), (verdict, seed) => {
         const g1 = hintGiver(seed);
         const g2 = hintGiver(seed);
