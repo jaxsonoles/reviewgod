@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
+import { addDays, dailyCases } from '../lib/game/daily';
 import { isGood, type Verdict } from '../lib/game/scoring';
 import type { GameCase } from '@/lib/game/types';
 import {
@@ -11,7 +12,9 @@ import {
   goTo,
   heading,
   LABEL,
+  madeReview,
   openQueue,
+  packOf,
   play,
   readSave,
   row,
@@ -19,6 +22,7 @@ import {
   seed,
   test,
   text,
+  TODAY,
   type Played,
 } from './helpers';
 
@@ -144,4 +148,44 @@ test('on call can be started from Practice too', async ({ page }) => {
   await goTo(page, 'Practice');
   await button(page, 'Take the pager').click();
   await expect(text(page, 'Page 1', true)).toBeVisible();
+});
+
+test('starting on call puts today’s unplayed shift cases last, and continuing an older run skips them', async ({ page }) => {
+  const todayPack = dailyCases(TODAY);
+  const shiftIds = new Set(todayPack.map((c) => c.id));
+  const others = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID && !shiftIds.has(c.id));
+
+  // 1. Starting on call while today's shift is unplayed puts all 5 shift cases at the very end
+  await seed(page, savedGame());
+  await openQueue(page);
+  await button(page, 'Take the pager').click();
+  const order = await runOrder(page);
+  expect(new Set(order.slice(-shiftIds.size).map((c) => c.id))).toEqual(shiftIds);
+  expect(order.slice(0, -shiftIds.size).some((c) => shiftIds.has(c.id))).toBe(false);
+
+  // 2. Continuing an older run from yesterday whose order opens with today's shift cases skips them
+  const yesterday = addDays(TODAY, -1);
+  const carriedOrder = [others[0], todayPack[0], todayPack[1], others[1], others[2], ...todayPack.slice(2), ...others.slice(3)];
+  await seed(
+    page,
+    savedGame({
+      shift: packOf(yesterday),
+      packs: [packOf(yesterday)],
+      reviews: [madeReview(others[0], others[0].kind === 'bug' ? 'caught' : 'clean-approve', { day: yesterday, mode: 'oncall', run: 'run-yesterday' })],
+      onCall: {
+        run: { id: 'run-yesterday', startedAt: 1000, order: carriedOrder.map((c) => c.id) },
+        best: null,
+      },
+    })
+  );
+  await openQueue(page);
+  await button(page, 'Continue the run').click();
+  await expect(text(page, 'Page 2', true)).toBeVisible();
+  await expectReviewing(page, others[1]);
+
+  // Next page also skips today's unplayed shift cases
+  await play(page, answer(others[1], true));
+  await button(page, 'Next page').click();
+  await expect(text(page, 'Page 3', true)).toBeVisible();
+  await expectReviewing(page, others[2]);
 });
