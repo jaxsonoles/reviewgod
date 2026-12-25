@@ -1,5 +1,6 @@
 import { ReviewErrorBoundary } from '@/components/common/error-view';
 import { NotFoundView } from '@/components/common/not-found-view';
+import { useFreshStarts } from '@/components/game/fresh-start';
 import { pendingShiftIds } from '@/components/game/practice';
 import { firstReview, shiftReview, useShift, type ReviewMode } from '@/components/game/progress';
 import { openedRun, rememberRun, runPage } from '@/components/oncall/run-page';
@@ -9,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CASES, getCase } from '@/lib/game/cases';
 import type { Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import * as React from 'react';
 
 export { ReviewErrorBoundary as ErrorBoundary };
@@ -36,13 +37,19 @@ export default function ReviewScreen() {
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
   const shift = useShift();
+  // Taken over only while this screen is on top. Under another one it waits until the player comes back to it.
+  const onTop = useIsFocused();
+  const latest = useFreshStarts((s) => s.count);
+  const [freshStarts, setFreshStarts] = React.useState(latest);
+  if (onTop && freshStarts !== latest) setFreshStarts(latest);
   const item = getCase(String(params.id ?? ''));
   const asked = params.retry === '1';
 
   // Decide the mode once per link. A shift link only stays a shift if the case is in today's shift;
   // an on-call link only if it is a page of the current run. Anything else is practice. A first attempt earns
   // points whatever the link says, so a retry link is a retry only for a case that was reviewed before.
-  const key = `${params.id}|${params.mode}|${asked}`;
+  // A reset, which can come from another tab, takes away what that was decided on, so the page starts over.
+  const key = `${params.id}|${params.mode}|${asked}|${freshStarts}`;
   const [resolved, setResolved] = React.useState<Resolved | null>(null);
 
   // Older versions put the number of the run in the address, and it is still in histories and bookmarks. The entry in

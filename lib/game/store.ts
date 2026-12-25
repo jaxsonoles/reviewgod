@@ -47,8 +47,20 @@ export interface PersistedGameState {
   editedAt: EditTimes;
 }
 
+/**
+ * A "Reset everything". Its mark is a new number each time, kept beside the save and not in it: an import, a repair or
+ * any other change of the save leaves it alone. The mark is empty if there was no reset yet.
+ */
+export interface LastReset {
+  mark: string;
+  /** whether this tab did it, and not another one or an earlier visit */
+  here: boolean;
+}
+
 export interface GameState extends PersistedGameState {
   hydrated: boolean;
+  /** null as long as storage has not told */
+  lastReset: LastReset | null;
   addReview: (review: Review) => void;
   setSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
   openShift: (day: string) => void;
@@ -62,6 +74,8 @@ export interface GameState extends PersistedGameState {
 }
 
 const STORE_NAME = 'got-through-game';
+/** Where the mark of the last reset is. Always written after the save it emptied, and read before the save. */
+const RESET_NAME = `${STORE_NAME}.reset`;
 const STORE_VERSION = 3;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -476,6 +490,12 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
   };
 }
 
+/** Out of a million, so that two resets differ and yet the number is far too common to tell players apart. */
+function newMark(last: LastReset | null): string {
+  const mark = Math.floor(Math.random() * 1e6);
+  return String(String(mark) === last?.mark ? (mark + 1) % 1e6 : mark);
+}
+
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -587,11 +607,14 @@ interface SaveStorageOptions {
 export interface SaveStorage extends PersistStorage<PersistedGameState> {
   /**
    * Call before saving a reset or import: that save replaces what is stored instead of merging with it.
-   * With `forget`, the copies kept of damaged saves are deleted too, and none is made of what it replaces.
+   * With `reset`, the mark of a reset, that is stored after it. The copies kept of damaged saves are deleted too, and
+   * none is made of what it replaces.
    */
-  replaceNext: (options?: { forget?: boolean }) => void;
+  replaceNext: (options?: { reset?: string }) => void;
   /** True until the reset or import is stored. Until then, what is stored is out of date. */
   isReplacing: () => boolean;
+  /** The mark of the last reset as of the last load, empty if there was none, null if it could not be read yet. */
+  readReset: () => string | null;
   /** Set while the page closes: there is no time to wait for other tabs, so what is waiting is written at once. */
   setClosing: (closing: boolean) => void;
 }
@@ -614,8 +637,12 @@ export function createSafePersistStorage(
   // Resets and imports asked for, and how many of them are stored. Times cannot tell: clocks go back.
   let replacements = 0;
   let replaced = 0;
-  /** The number of the last replacement that must also delete the copies of damaged saves, 0 if none. */
-  let forgetFrom = 0;
+  /** The number of the last replacement that is a reset, 0 if none, and its mark. */
+  let resetFrom = 0;
+  let resetMark = '';
+  let knownMark: string | null = null;
+  /** Goes up with each load and with each mark this tab stores. A load that has been overtaken read an old mark. */
+  let markReads = 0;
 
   const read = async (name: string): Promise<SaveRead> => {
     let text: string | null = null;
@@ -653,6 +680,29 @@ export function createSafePersistStorage(
     }
   };
 
+  const storeMark = async (mark: string): Promise<void> => {
+    try {
+      await raw.setItem(RESET_NAME, mark);
+    } catch {
+      // The reset itself is stored, and this tab knows of it. Other tabs load the empty save and keep their notes. The
+      // mark of an earlier reset has to go, or this tab would take that for another one. A missing mark is no reset.
+      try {
+        await raw.removeItem(RESET_NAME);
+      } catch {
+        // Then this tab clears its notes once more on its next load.
+      }
+    }
+  };
+
+  const readMark = async (): Promise<string | null> => {
+    try {
+      const mark = await raw.getItem(RESET_NAME);
+      return mark && /^\d{1,6}$/.test(mark) ? mark : '';
+    } catch {
+      return null;
+    }
+  };
+
   const writeQueued = async (name: string): Promise<void> => {
     const { text, save: stored, problem } = await read(name);
     // Taken after the read, so changes made while it ran are saved in the same write.
@@ -662,12 +712,12 @@ export function createSafePersistStorage(
     // Whether `value` holds a reset or import that is not stored yet: the player chose to give up what is there.
     const replacement = replacements;
     const replaces = replacement > replaced;
-    const forgets = forgetFrom > replaced;
+    const resets = resetFrom > replaced;
     let state = value.state;
     if (problem) {
       // A damaged save may be written over once this tab has loaded a good one, which it still has in memory.
       if (!replaces && (problem === 'unreadable' || !loaded)) return reportSaveProblem(problem);
-      if (text !== null && !forgets) {
+      if (text !== null && !resets) {
         try {
           await backUp(name, text);
         } catch (error) {
@@ -696,8 +746,14 @@ export function createSafePersistStorage(
       reportSaveProblem(null);
     }
     if (replaces) {
+      if (resets) {
+        const mark = resetMark;
+        await storeMark(mark);
+        knownMark = mark;
+        markReads++;
+        await forgetBackups(name);
+      }
       replaced = replacement;
-      if (forgets) await forgetBackups(name);
       if (!isReplacing() && state !== value.state) onReplaced?.(state.replacedAt);
     } else if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) {
       onBehind?.();
@@ -724,7 +780,12 @@ export function createSafePersistStorage(
 
   return {
     getItem: async (name): Promise<StorageValue<PersistedGameState> | null> => {
+      // Before the save. A tab that resets stores the mark last, so whoever finds a new one here finds its save as well.
+      const turn = ++markReads;
+      const mark = await readMark();
       const { save, problem } = await read(name);
+      // Without a save a new mark has to wait: the pages would start over on the old one. The first is safe to know.
+      if (turn === markReads && (!problem || knownMark === null)) knownMark = mark ?? knownMark;
       // Once a save has loaded, a bad read costs nothing yet: progress is in memory and the next write retries.
       if (problem && !loaded) reportSaveProblem(problem);
       return save;
@@ -747,11 +808,14 @@ export function createSafePersistStorage(
         // Ignore storage remove errors.
       }
     },
-    replaceNext: ({ forget = false } = {}) => {
+    replaceNext: ({ reset } = {}) => {
       replacements++;
-      if (forget) forgetFrom = replacements;
+      if (reset === undefined) return;
+      resetFrom = replacements;
+      resetMark = reset;
     },
     isReplacing,
+    readReset: () => knownMark,
     setClosing: (value) => {
       closing = value;
       if (closing) void writeAll(STORE_NAME, now);
@@ -776,13 +840,14 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         const next = change(get());
         if (next !== get()) return write(next);
       };
-      const replace = (change: (state: GameState) => Partial<GameState>, options?: { forget?: boolean }) => {
+      const replace = (change: (state: GameState) => Partial<GameState>, options?: { reset?: string }) => {
         link.storage().replaceNext(options);
         return set(change);
       };
       link.save = () => write({ hydrated: true });
       return {
         hydrated: false,
+        lastReset: null,
         reviews: [],
         settings: { ...DEFAULT_SETTINGS },
         shift: null,
@@ -840,10 +905,12 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             const onCall = withOnCallBest(state.onCall, state.reviews, false);
             return onCall === state.onCall ? state : { onCall };
           }),
-        reset: () =>
-          replace(
+        reset: () => {
+          const mark = newMark(get().lastReset);
+          return replace(
             (state) => ({
               hydrated: state.hydrated,
+              lastReset: { mark, here: true },
               reviews: [],
               settings: { ...DEFAULT_SETTINGS },
               shift: null,
@@ -854,8 +921,9 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
               editedAt: {},
             }),
             // "This deletes every review on this device": the copies of damaged saves hold reviews too.
-            { forget: true },
-          ),
+            { reset: mark },
+          );
+        },
         startNewSave: () => replace((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
         importSave: (save) =>
           replace((state) => ({ ...toSave(save), replacedAt: replacementTime(state), editedAt: {} })),
@@ -869,14 +937,17 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
       migrate: migrateSave,
       merge: (persistedState, currentState): GameState => {
         link.ahead = false;
-        if (persistedState === undefined || persistedState === null || link.storage().isReplacing()) {
-          return { ...currentState, hydrated: true };
-        }
+        const mark = link.storage().readReset();
+        let { lastReset } = currentState;
+        // What this tab replaced is not stored yet, so storage does not know of its reset either.
+        const replacing = link.storage().isReplacing();
+        if (mark !== null && mark !== lastReset?.mark && !(replacing && lastReset)) lastReset = { mark, here: false };
+        if (persistedState === undefined || persistedState === null || replacing) return { ...currentState, lastReset, hydrated: true };
         // A reload can run while this tab has changes that are not written yet, or that another tab wrote over.
         const stored = sanitizePersisted(persistedState);
         const merged = mergeSaves(stored, toSave(currentState));
         link.ahead = JSON.stringify(merged) !== JSON.stringify(stored);
-        return { ...currentState, ...merged, hydrated: true };
+        return { ...currentState, ...merged, lastReset, hydrated: true };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error || !state?.hydrated || link.ahead) {
@@ -910,13 +981,15 @@ export function createGameStore(raw?: KeyedStorage, lock?: TabLock): GameStore {
 }
 
 /**
- * Loads what another tab saved as soon as it is saved. If that lacks something this tab has, because the two
- * wrote at the same moment, one write puts it back. Tabs cannot wake each other forever: after a load a tab
- * has all that was stored, and it writes only if it has more, so every repair brings them closer to the same save.
+ * Loads what another tab saved, or that it did a reset, as soon as that is stored. If what is stored lacks something
+ * this tab has, because the two wrote at the same moment, one write puts it back. Tabs cannot wake each other forever:
+ * after a load a tab has all that was stored, and it writes only if it has more, so every repair brings them closer to
+ * the same save.
  */
 export function syncTabs(store: GameStore, target: Pick<EventTarget, 'addEventListener'>): void {
   target.addEventListener('storage', (event) => {
-    if ((event as StorageEvent).key === STORE_NAME) void store.persist.rehydrate();
+    const { key } = event as StorageEvent;
+    if (key === STORE_NAME || key === RESET_NAME) void store.persist.rehydrate();
   });
 }
 
@@ -930,8 +1003,11 @@ export function saveOnLeave(
   doc: Pick<EventTarget, 'addEventListener'>,
 ): void {
   page.addEventListener('pagehide', () => storageOf(store).setClosing(true));
-  // The page can come back from the browser's back and forward cache.
-  page.addEventListener('pageshow', () => storageOf(store).setClosing(false));
+  // The page can come back from the browser's back and forward cache. In there it did not hear what other tabs stored.
+  page.addEventListener('pageshow', (event) => {
+    storageOf(store).setClosing(false);
+    if ((event as PageTransitionEvent).persisted) void store.persist.rehydrate();
+  });
   doc.addEventListener('visibilitychange', () => {
     if (useSaveStatus.getState().problem) store.setState({});
   });

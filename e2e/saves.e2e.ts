@@ -231,6 +231,8 @@ test.describe('two tabs', () => {
     await other.goto(`/review/${extra[0].item.id}`);
     await expectReviewing(other, extra[0].item);
     await page.goto('/you');
+    // The button is there before the page has loaded and listens to it. The record is not.
+    await expect(text(page, /^\d+ of \d+$/).first()).toBeVisible();
     await button(page, 'Reset').click();
     await button(page, 'Reset everything').click();
     await expect(heading(page, 'First day on the team', 1)).toBeVisible();

@@ -229,6 +229,18 @@ export async function expectSaved(page: Page, reviews: { item: GameCase; verdict
 }
 
 // ---------------------------------------------------------------------------
+// A slow machine
+// ---------------------------------------------------------------------------
+
+/** How many times slower than this machine the browser runs, from `CPU_SLOWDOWN`. For finding tests that race. */
+async function slowDown(page: Page): Promise<void> {
+  const rate = Number(process.env.CPU_SLOWDOWN ?? 1);
+  if (rate === 1) return;
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Emulation.setCPUThrottlingRate', { rate });
+}
+
+// ---------------------------------------------------------------------------
 // The test itself: a fixed clock, a fixed time zone, and no unexpected errors
 // ---------------------------------------------------------------------------
 
@@ -280,6 +292,10 @@ export const test = base.extend<Options & { errors: ErrorLog }>({
     },
     { auto: true },
   ],
+  page: async ({ page }, use) => {
+    await slowDown(page);
+    await use(page);
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -349,7 +365,9 @@ export async function growText(page: Page, percent: number): Promise<void> {
 
 /** One more tab of the same browser, sharing its storage with the others. */
 export async function openTab(context: BrowserContext): Promise<Page> {
-  return context.newPage();
+  const tab = await context.newPage();
+  await slowDown(tab);
+  return tab;
 }
 
 /** Opens the queue and waits until the saved progress is on it. */

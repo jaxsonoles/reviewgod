@@ -1,6 +1,8 @@
 import '@/global.css';
 
 import { AppErrorBoundary } from '@/components/common/error-view';
+// Clears what this tab keeps outside the save when the save is reset, here or in another tab.
+import '@/components/game/fresh-start';
 import { useNoteMoves } from '@/components/hooks/use-title-focus';
 import { FONTS } from '@/components/shell/fonts';
 import { SkipLink } from '@/components/shell/main';

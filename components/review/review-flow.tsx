@@ -1,4 +1,5 @@
 import { DiffView } from '@/components/diff/diff-view';
+import { useFreshStarts } from '@/components/game/fresh-start';
 import { NO_MOMENTS, type Moments, type Recorded } from '@/components/game/moments';
 import { firstReview, savedAnswer, type FlowMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
@@ -21,6 +22,7 @@ import type { Review } from '@/lib/game/stats';
 import { sameReview, useGame } from '@/lib/game/store';
 import type { GameCase, LineRef } from '@/lib/game/types';
 import { cn } from '@/lib/utils';
+import { useIsFocused } from 'expo-router';
 import * as React from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -103,8 +105,9 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   // One undecided attempt at this case. Leaving and coming back keeps its clock and its hint.
   const [attemptKey] = React.useState(() => attemptKeyFor({ mode, caseId: item.id, run, retry, shiftDay }));
   const [carried] = React.useState(() => sink.recall(attemptKey));
-  // Time on the diff, from first sight to the decision, paused while the app or tab is hidden.
-  const readMs = useActiveMs(phase.name === 'review', carried.ms);
+  // Time on the diff, from first sight to the decision, paused while the app or tab is hidden or another screen is on top.
+  const onTop = useIsFocused();
+  const readMs = useActiveMs(phase.name === 'review' && onTop, carried.ms);
   const [selected, setSelected] = React.useState<LineRef | null>(null);
   const [hintUsed, setHintUsed] = React.useState(carried.hintUsed);
   const [comment, setComment] = React.useState('');
@@ -119,9 +122,11 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
 
   // Leaving mid-review keeps the clock. Leaving at the diagnosis question keeps the decision, without the bonus,
   // so the question cannot be read, skipped and answered later.
+  // After a reset, in this tab or another, there is nothing to keep: what was done here belongs to the old progress.
+  const [freshStarts] = React.useState(() => useFreshStarts.getState().count);
   const commitOnLeave = React.useRef<() => void>(() => {});
   commitOnLeave.current = () => {
-    if (recorded.current) return;
+    if (recorded.current || useFreshStarts.getState().count !== freshStarts) return;
     if (phase.name === 'diagnose') record(phase.decision, phase.verdict, null, phase.took);
     else sink.remember(attemptKey, { ms: readMs() });
   };

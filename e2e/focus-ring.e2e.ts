@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { contrast, NON_TEXT_MIN, paint, THEMES, type Rgb, type Rgba, type Theme } from '../components/test-contrast';
 import {
   button,
@@ -151,6 +151,9 @@ async function checkRingsIn(page: Page, theme: Theme, quiet: string[]): Promise<
   return names;
 }
 
+/** Waits until an open dialog has taken the focus, which it does a moment after it is in sight. */
+const expectFocusInside = (dialog: Locator) => expect(dialog.locator(':focus')).toHaveCount(1);
+
 /** One of the exceptions has the focus, and shows no ring. */
 async function expectQuietFocus(page: Page, name: string, level?: number): Promise<void> {
   const target = level ? heading(page, name, level) : text(page, name, true);
@@ -162,6 +165,9 @@ async function expectQuietFocus(page: Page, name: string, level?: number): Promi
 for (const theme of THEMES) {
   test.describe(`in the ${theme} theme`, () => {
     test.slow();
+    // The system has the other theme. So the page has this one only once its scripts run and the save has loaded, and
+    // to wait for the theme is to wait for that.
+    test.beforeEach(({ page }) => page.emulateMedia({ colorScheme: theme === 'light' ? 'dark' : 'light' }));
     const save = (state: Parameters<typeof savedGame>[0] = {}) => savedGame({ ...state, settings: { theme, ...state?.settings } });
     const played = () => save({ reviews: shift, shift: packOf(day), packs: [packOf(day)] });
     const checkRings = (page: Page, quiet: string[] = Object.values(QUIET)) => checkRingsIn(page, theme, quiet);
@@ -172,13 +178,13 @@ for (const theme of THEMES) {
       await page.goto('/welcome');
       await expectTheme(page);
       expect(await checkRings(page)).toEqual(['Skip to content', 'Skip', 'Next']);
-      await button(page, 'Next').click();
-      expect(await checkRings(page)).toContain('Back');
-      for (const _ of [3, 4]) {
+      for (const step of [2, 3, 4]) {
         await button(page, 'Next').click();
+        await expect(text(page, `${step} of 4`, true)).toBeVisible();
         expect(await checkRings(page)).toContain('Back');
       }
       await page.goto('/tutorial');
+      await expectTheme(page);
       await expect(button(page, 'Next')).toBeVisible();
       const title = (await page.getByRole('heading', { level: 1 }).first().innerText()).trim();
       expect(await checkRings(page, [title])).toEqual(expect.arrayContaining(['Skip the tutorial', 'Next']));
@@ -208,6 +214,7 @@ for (const theme of THEMES) {
         ['/no-such-page', 'queue'],
       ]) {
         await page.goto(path);
+        await expectTheme(page);
         await expect(page.getByRole('button').or(page.getByRole('link', { name: item.repo })).filter({ visible: true }).first()).toBeVisible();
         expect((await checkRings(page)).join('\n'), path).toContain(stop);
       }
@@ -228,6 +235,7 @@ for (const theme of THEMES) {
       await button(page, 'Ask a teammate').click();
       await expectQuietFocus(page, QUIET.hint);
       await diffLine(page, item, decision.at).click();
+      await expect(button(page, 'Pick another line')).toBeVisible();
       const stops = await checkRings(page);
       // The panel with the title has no control left once the hint is there, so Tab stops at the panel.
       expect(stops).toContainEqual(expect.stringContaining(QUIET.title.slice(0, 20)));
@@ -237,6 +245,7 @@ for (const theme of THEMES) {
       await expectQuietFocus(page, QUIET.question, 1);
       expect((await checkRings(page)).length).toBeGreaterThanOrEqual(item.diagnosis!.options.length);
       await page.getByRole('radio', { name: item.diagnosis!.options[item.diagnosis!.correct] }).click();
+      await expect(button(page, 'See what happened')).toBeVisible();
       expect(await checkRings(page)).toContain('See what happened');
       await button(page, 'See what happened').click();
       await expectQuietFocus(page, QUIET.verdict, 1);
@@ -256,7 +265,9 @@ for (const theme of THEMES) {
       expect((await checkRings(page)).length).toBeGreaterThan(1);
       await button(page, 'Take the pager').click();
       await expect(button(page, 'Approve')).toBeVisible();
-      const title = (await page.getByRole('heading', { level: 1 }).filter({ visible: true }).innerText()).trim();
+      const first = page.getByRole('heading', { level: 1 }).filter({ visible: true });
+      await expect(first).toBeFocused();
+      const title = (await first.innerText()).trim();
       expect(await checkRings(page, [title])).toContain('Approve');
     });
 
@@ -267,10 +278,11 @@ for (const theme of THEMES) {
       await page.getByRole('button', { name: /^Repository: / }).focus();
       await page.keyboard.press('Enter');
       const items = page.getByRole('menuitemradio');
-      await expect(items.first()).toBeVisible();
-      for (const at of [0, 1]) {
+      await expect(items.first()).toBeFocused();
+      for (const at of [1, 2]) {
         await page.keyboard.press('ArrowDown');
-        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('menuitemradio');
+        // The menu moves the focus in a timer after the key. Until then the item before still has it.
+        await expect(items.nth(at)).toBeFocused();
         const stop = await look(page);
         expect(stop === null || stop === 'again' ? `nothing new at ${at}` : problem(stop)).toBeNull();
       }
@@ -280,13 +292,14 @@ for (const theme of THEMES) {
       await expectTheme(page);
       await button(page, 'Reset').focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectFocusInside(page.getByRole('alertdialog'));
       expect((await checkRings(page)).sort()).toEqual(['Keep my progress', 'Reset everything']);
 
       await page.goto('/licenses');
+      await expectTheme(page);
       await page.getByRole('button', { name: /^View the / }).first().focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expectFocusInside(page.getByRole('dialog'));
       expect(await checkRings(page)).toEqual(expect.arrayContaining(['Licence text', 'Open the original', 'Close']));
     });
 
@@ -304,6 +317,7 @@ for (const theme of THEMES) {
       await page.goto(`/review/${old.id}`);
       await play(page, { item: old, verdict: 'caught', decision: decisionFor(old, 'caught')! });
       await expect(page.getByRole('link', { name: /^Commendation earned: / })).toBeVisible();
+      await expectQuietFocus(page, QUIET.verdict, 1);
       expect(await checkRings(page)).toEqual(expect.arrayContaining([expect.stringMatching(/^Commendation earned: /), 'Dismiss the commendation']));
     });
 
@@ -335,6 +349,8 @@ for (const theme of THEMES) {
       await page.goto(`/review/${item.id}`);
       await expectReviewing(page, item);
       await expectTheme(page);
+      // The page listens to its keys from the moment it moves the focus.
+      await expectQuietFocus(page, QUIET.title, 1);
       await page.keyboard.press('j');
       const frame = page.locator('[id^="dl-"] > div').filter({ visible: true }).and(page.locator('.border-ring'));
       await expect(frame).toHaveCount(1);

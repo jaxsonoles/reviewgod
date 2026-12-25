@@ -1,4 +1,4 @@
-import { session } from '@/components/review/attempt-memory';
+import { clearSession, session } from '@/components/review/attempt-memory';
 import { CASES } from '@/lib/game/cases';
 import { onCallState, runReviewsFor, type OnCallRun } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
@@ -30,6 +30,12 @@ export function rememberRun(caseId: string, runId: string): void {
   } catch {
     // Storage full or blocked. After a reload the page is found if it is the next one of the run.
   }
+}
+
+/** `keepStored` forgets only what this page has in memory, and leaves what the tab has stored. */
+export function clearRuns({ keepStored = false } = {}): void {
+  memory.clear();
+  if (!keepStored) clearSession(PREFIX);
 }
 
 export interface RunPage {
