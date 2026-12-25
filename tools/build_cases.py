@@ -170,6 +170,11 @@ def branch(pr: dict) -> str:
     return "main" if pr["base"] == "master" else pr["base"]
 
 
+def names(text: str, branch_name: str) -> bool:
+    """Whether the text has the branch as a word of its own: "remained" does not name main."""
+    return re.search(rf"(?<![\w.-]){re.escape(branch_name)}(?![\w-])", text) is not None
+
+
 def moment(date: str) -> dt.datetime:
     return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
@@ -250,7 +255,7 @@ def build(a: dict) -> dict:
     need(bool(shown), "fix touches no source file")
     fix_pr = pull(repo, fix)
     if pr and fix_pr and branch(pr) != branch(fix_pr):
-        need(a.get("twoBranches") is True and pr["base"] in a["happened"] and fix_pr["base"] in a["happened"],
+        need(a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
              f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
              'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
              "branches in happened")

@@ -389,9 +389,14 @@ class BugCaseTests(BuildCase):
         case = self.build(bug(twoBranches=True, happened="It was merged into 8.1.x. The fix was merged into main."))
         self.assertEqual((case["pr"]["base"], case["outcome"]["daysLive"]), ("8.1.x", 19))
         self.assertNotIn("twoBranches", case)
-        for told in ("It broke.", "It was merged into 8.1.x.", "The fix was merged into main."):
+        for told in ("It broke.", "It was merged into 8.1.x.", "The fix was merged into main.",
+                     "It was merged into 8.1.x and remained broken.", "Merged into 18.1.x and main.",
+                     "Merged into 8.1.x-dev and main.", "Merged into 8.1.x and main-old."):
             with self.subTest(told=told):
                 self.rejects(bug(twoBranches=True, happened=told), "name both")
+        for told in ("Merged into 8.1.x, then fixed on main.", "Branches: (8.1.x) and `main`", "main got the fix; 8.1.x."):
+            with self.subTest(told=told):
+                self.assertEqual(self.build(bug(twoBranches=True, happened=told))["outcome"]["daysLive"], 19)
 
     def test_a_branch_renamed_from_master_to_main_is_one_branch(self):
         for original, fix in (("master", "main"), ("main", "master"), ("dev", "dev")):
