@@ -101,8 +101,10 @@ def patch_lines(files: list[dict], sign: str, aliases: dict[str, str] | None = N
     for f in files:
         name = aliases.get(f["filename"], f["filename"]) if aliases else f["filename"]
         for line in (f.get("patch") or "").splitlines():
-            if line.startswith(sign) and len(line[1:].strip()) > 3:
-                out.add((name, line[1:].strip()))
+            if line.startswith(sign):
+                text = line[1:].expandtabs(4).strip()
+                if len(text) > 3:
+                    out.add((name, text))
     return out
 
 
@@ -237,6 +239,7 @@ def bugs() -> None:
 
 def clean() -> None:
     """Small logic changes, at least two years old, whose added lines all survive today."""
+    OUT.mkdir(parents=True, exist_ok=True)
     out = []
     names = [r for r in REPOS if r not in ("apache/airflow", "huggingface/transformers")]
     for repo in names:
@@ -259,7 +262,7 @@ def clean() -> None:
                         path: {line.expandtabs(4).strip() for line in gh.raw(repo, head, path).splitlines()}
                         for path in {path for path, _ in adds}
                     }
-                    alive = all(text.expandtabs(4) in current[path] for path, text in adds)
+                    alive = all(text in current[path] for path, text in adds)
                 except (gh.NotFound, UnicodeDecodeError):
                     continue
                 if alive:

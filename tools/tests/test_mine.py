@@ -421,6 +421,58 @@ class CleanTests(unittest.TestCase):
                 else:
                     self.assertEqual(saved, [])
 
+    def test_clean_expands_tabs_before_stripping_on_both_sides(self):
+        lines = [
+            "  if x:\t# note",
+            "    return 0",
+            "  if not y:",
+            "    return 1",
+            "  for z in items:",
+            "    total += z",
+        ]
+        patch = "\n".join("+" + line for line in lines)
+        commit = {
+            "sha": fakes.ORIGINAL,
+            "commit": {"message": "Add helper", "committer": {"date": "2021-01-01T00:00:00Z"}},
+            "parents": [{"sha": fakes.PARENT}],
+            "files": [file(fakes.PATH, patch, additions=6, deletions=0)],
+        }
+        hub = fakes.github()
+        hub.add_commit(commit)
+        hub.files[(fakes.HEAD, fakes.PATH)] = "\n".join(lines) + "\n"
+        seen_first = False
+
+        def api(path, use_cache=True, **params):
+            nonlocal seen_first
+            if path == f"repos/{fakes.REPO}/commits":
+                if not seen_first:
+                    seen_first = True
+                    return [{"sha": fakes.ORIGINAL}]
+                return []
+            return hub.api(path, use_cache=use_cache, **params)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(mine, "OUT", Path(tmp)), \
+                mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                mock.patch.object(gh, "api", api), \
+                mock.patch.object(gh, "raw", hub.raw), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mine.clean()
+            saved = json.loads((Path(tmp) / "clean.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(saved), 1)
+
+    def test_clean_creates_the_candidates_folder_if_it_does_not_exist(self):
+        hub = fakes.github()
+        hub.responses[f"repos/{fakes.REPO}/commits"] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp, "missing", "candidates")
+            with mock.patch.object(mine, "OUT", out_dir), \
+                    mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                    mock.patch.object(gh, "api", hub.api), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mine.clean()
+            self.assertEqual(json.loads((out_dir / "clean.json").read_text(encoding="utf-8")), [])
+
 
 class CliTests(unittest.TestCase):
     SCRIPT = str(Path(__file__).resolve().parent.parent / "mine.py")
