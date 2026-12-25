@@ -67,7 +67,7 @@ export function Page({ title, subtitle, aside, children, width = 'normal', foote
 /** An h2 with optional trailing content, used to split a page into sections. */
 export function SectionTitle({ children, aside }: { children: string; aside?: React.ReactNode }) {
   return (
-    <View className="mb-3 flex-row items-end justify-between gap-3">
+    <View className="mb-3 flex-row flex-wrap items-end justify-between gap-x-3">
       <Text role="heading" aria-level={2} className="font-sans-semibold text-base">
         {children}
       </Text>

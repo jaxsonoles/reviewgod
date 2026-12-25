@@ -45,7 +45,7 @@ export function ShareCard({
           );
         })}
       </View>
-      <View className="flex-row items-end justify-between">
+      <View className="flex-row flex-wrap items-end justify-between gap-x-3">
         <Text className="font-mono-semibold text-3xl leading-9">
           {good}/{reviews.length}
         </Text>

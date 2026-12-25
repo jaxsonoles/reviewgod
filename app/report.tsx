@@ -5,6 +5,7 @@ import { formatDay, plural } from '@/components/game/dates';
 import { reviewHref, useShift } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { useIsClient } from '@/components/hooks/use-is-client';
+import { usePairedButton } from '@/components/hooks/use-large-text';
 import { useLayout } from '@/components/hooks/use-layout';
 import { FOCUS_TARGET } from '@/components/hooks/use-move-focus';
 import { useTitleFocus } from '@/components/hooks/use-title-focus';
@@ -44,6 +45,7 @@ export default function ReportScreen() {
   const packs = useGame((s) => s.packs);
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
+  const paired = usePairedButton();
   const titleRef = useTitleFocus();
 
   const days = React.useMemo(() => shiftDays(reviews, packs), [reviews, packs]);
@@ -91,7 +93,7 @@ export default function ReportScreen() {
             </Text>
             {/* The number still counts up when a screen reader gets to it. */}
             <Spoken>{`${points} points this shift`}</Spoken>
-            <Text className="font-mono-semibold text-5xl leading-[56px] tracking-tight" aria-hidden>
+            <Text className="font-mono-semibold text-5xl leading-14 tracking-tight" aria-hidden>
               {shownPoints.toLocaleString('en-US')}
             </Text>
             <Text className="text-muted-foreground -mt-3 text-sm" aria-hidden>
@@ -143,12 +145,12 @@ export default function ReportScreen() {
           </View>
         ) : null}
 
-        <View className="flex-row gap-2">
-          <Button variant="outline" className="flex-1" onPress={() => router.dismissTo('/')}>
+        <View className="flex-row flex-wrap gap-2">
+          <Button variant="outline" className={cn('flex-1', paired)} onPress={() => router.dismissTo('/')}>
             <Text>Queue</Text>
           </Button>
           <Button
-            className="flex-1"
+            className={cn('flex-1', paired)}
             onPress={() =>
               unfinished
                 ? router.replace(reviewHref(shift.entries[shift.next].case.id, 'shift', { pos: shift.next + 1 }))

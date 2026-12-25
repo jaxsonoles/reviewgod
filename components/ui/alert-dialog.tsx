@@ -2,6 +2,7 @@ import { buttonTextVariants, buttonVariants } from '@/components/ui/button';
 import { DialogHeaderBox, DialogScroll, FIT_SCREEN } from '@/components/ui/dialog-scroll';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { TextClassContext } from '@/components/ui/text';
+import { CONTROL_TEXT_MAX, MaxTextScale } from '@/components/ui/text-scale';
 import { cn } from '@/lib/utils';
 import * as AlertDialogPrimitive from '@rn-primitives/alert-dialog';
 import * as React from 'react';
@@ -124,7 +125,9 @@ function AlertDialogAction({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
   return (
     <TextClassContext.Provider value={buttonTextVariants({ className })}>
-      <AlertDialogPrimitive.Action className={cn(buttonVariants(), className)} {...props} />
+      <MaxTextScale.Provider value={CONTROL_TEXT_MAX}>
+        <AlertDialogPrimitive.Action className={cn(buttonVariants(), className)} {...props} />
+      </MaxTextScale.Provider>
     </TextClassContext.Provider>
   );
 }
@@ -135,10 +138,12 @@ function AlertDialogCancel({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
   return (
     <TextClassContext.Provider value={buttonTextVariants({ className, variant: 'outline' })}>
-      <AlertDialogPrimitive.Cancel
-        className={cn(buttonVariants({ variant: 'outline' }), className)}
-        {...props}
-      />
+      <MaxTextScale.Provider value={CONTROL_TEXT_MAX}>
+        <AlertDialogPrimitive.Cancel
+          className={cn(buttonVariants({ variant: 'outline' }), className)}
+          {...props}
+        />
+      </MaxTextScale.Provider>
     </TextClassContext.Provider>
   );
 }

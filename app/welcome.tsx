@@ -1,4 +1,5 @@
 import { ScreenErrorBoundary } from '@/components/common/error-view';
+import { usePairedButton } from '@/components/hooks/use-large-text';
 import { useLayout } from '@/components/hooks/use-layout';
 import { Main } from '@/components/shell/main';
 import { LogoMark } from '@/components/shell/logo-mark';
@@ -74,6 +75,7 @@ export default function WelcomeScreen() {
   };
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
+  const paired = usePairedButton();
   const beat = BEATS[step];
   const last = step === BEATS.length - 1;
 
@@ -129,13 +131,13 @@ export default function WelcomeScreen() {
                 <View key={b.title} className={cn('h-1 flex-1 rounded-full', i <= step ? 'bg-primary' : 'bg-idle')} />
               ))}
             </View>
-            <View className="flex-row gap-3">
+            <View className="flex-row flex-wrap gap-3">
               {step > 0 ? (
-                <Button variant="outline" size="lg" className="flex-1" onPress={() => go(step - 1)}>
+                <Button variant="outline" size="lg" className={cn('flex-1', paired)} onPress={() => go(step - 1)}>
                   <Text>Back</Text>
                 </Button>
               ) : null}
-              <Button size="lg" className="flex-[2]" onPress={last ? startTutorial : () => go(step + 1)}>
+              <Button size="lg" className={cn('flex-[2]', paired)} onPress={last ? startTutorial : () => go(step + 1)}>
                 <Text>{last ? 'Start' : 'Next'}</Text>
                 <Icon as={ArrowRight} className="text-primary-foreground size-4" />
               </Button>

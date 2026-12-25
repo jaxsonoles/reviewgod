@@ -8,11 +8,11 @@ export function RankLine({ points }: { points: number }) {
   const { rank, next, progress } = rankFor(points);
   return (
     <View className="gap-2">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="font-sans-semibold text-[15px]" numberOfLines={1}>
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <Text className="font-sans-semibold shrink text-[15px]">
           {rank.title}
         </Text>
-        <Text className="text-muted-foreground font-mono text-xs" numberOfLines={1}>
+        <Text className="text-muted-foreground font-mono shrink text-xs">
           {next ? `${points.toLocaleString('en-US')} / ${next.min.toLocaleString('en-US')} pts` : `${points.toLocaleString('en-US')} pts`}
         </Text>
       </View>

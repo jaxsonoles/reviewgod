@@ -2,6 +2,7 @@ import { ScreenLink } from '@/components/common/screen-link';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { TAB_TEXT_MAX } from '@/components/ui/text-scale';
 import { cn } from '@/lib/utils';
 import { router, usePathname } from 'expo-router';
 import { Platform, Pressable, View } from 'react-native';
@@ -36,6 +37,7 @@ export function TabBar() {
             />
             <Text
               numberOfLines={1}
+              maxFontSizeMultiplier={TAB_TEXT_MAX}
               className={cn(
                 'text-[11px] leading-[14px]',
                 active ? 'text-primary dark:text-accent-foreground font-sans-semibold' : 'text-muted-foreground font-sans-medium'

@@ -19,7 +19,7 @@ export function CategoryAccuracy({ rows }: { rows: Stats['byCategory'] }) {
         const ratio = r.seen ? r.caught / r.seen : 0;
         return (
           <View key={r.category} className={i > 0 ? 'border-border gap-2 border-t py-3' : 'gap-2 py-3'}>
-            <View className="flex-row items-baseline justify-between gap-3">
+            <View className="flex-row flex-wrap items-baseline justify-between gap-x-3">
               <Text className="font-sans-medium text-sm">{CATEGORY_LABELS[r.category]}</Text>
               <Text className="text-muted-foreground font-mono text-xs">
                 {r.caught} of {r.seen} caught
