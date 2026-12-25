@@ -160,7 +160,13 @@ describe('linkedDay', () => {
     expect(linkedDay(addDays(today, 2), today, played)).toBe(today);
   });
 
-  it.each(['2026-99-99', '2028-02-30', addDays(LAUNCH_DAY, -1)])('means today for %s, even if a save has it', (asked) => {
+  it('opens a day before launch only if its shift was played, as when launch day was set later', () => {
+    const before = addDays(LAUNCH_DAY, -1);
+    expect(linkedDay(before, today, new Set([before]))).toBe(before);
+    expect(linkedDay(addDays(LAUNCH_DAY, -2), today, new Set([before]))).toBe(today);
+  });
+
+  it.each(['2026-99-99', '2028-02-30', '2027-01-00'])('means today for %s, even if a save has it', (asked) => {
     expect(linkedDay(asked, today, new Set([asked]))).toBe(today);
   });
 });

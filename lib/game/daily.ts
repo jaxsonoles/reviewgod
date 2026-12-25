@@ -57,12 +57,13 @@ export function addDays(key: string, delta: number): string {
 
 /**
  * The day a link asks for, or `today` if that is not a date on the calendar from launch day up to today.
- * A day after today counts too if its shift is in `played`: the local date can go back after a shift, on a
- * flight over the date line or when a clock is put right.
+ * A day outside that range counts too if its shift is in `played`: the local date can go back after a shift,
+ * on a flight over the date line or when a clock is put right, and a shift can have been played before a
+ * launch day that was set later.
  */
 export function linkedDay(asked: unknown, today: string, played?: { has(day: string): boolean }): string {
   if (typeof asked !== 'string' || !DAY_KEY.test(asked) || addDays(asked, 0) !== asked) return today;
-  return asked >= LAUNCH_DAY && (asked <= today || played?.has(asked)) ? asked : today;
+  return (asked >= LAUNCH_DAY && asked <= today) || played?.has(asked) ? asked : today;
 }
 
 const LAUNCH_INDEX = dayIndex(LAUNCH_DAY);
