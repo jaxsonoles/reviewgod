@@ -16,7 +16,7 @@ Keep a bug only if all of these hold:
 - One to four lines are clearly at fault.
 - The diff shown is under about 70 changed lines, ideally under 30.
 
-Keep a clean case only if the change is real logic that a nervous reviewer might wrongly flag, and you have looked for a real bug in it and found none. Check the repo history for later fixes to those lines (`gh api "repos/R/commits?path=P&since=..."`). Docs, typing or trivial renames make boring clean cases.
+Keep a clean case only if the change is real logic that a nervous reviewer might wrongly flag, and you have looked for a real bug in it and found none. Check the repo history for later fixes to those lines: once the annotation passes `--check`, `python tools/build_cases.py --later-fixes content/annotations/ID.json` lists the later commits that changed something the case shows and have fix, revert, regression, bug or CVE in their title. Read each one. It is a list to read and not a verdict. A commit on it can be about something else. The list follows lines that were moved or indented within their file, and where it is not sure where a line went, it lists the later fixes to that file with a note that they could not be compared. A line around the change that was written anew since is watched only at the place where it was. An empty list is no proof that the change held: a fix can have a title that does not say so, or be in another file. So look at the history of the file too (`gh api "repos/R/commits?path=P&since=..."`). Docs, typing or trivial renames make boring clean cases.
 
 Aim for variety in repository, category and difficulty.
 
@@ -43,7 +43,7 @@ Only the fields listed below are allowed, and the same goes for the keys inside 
 - `lesson` (max 220): one transferable habit.
 - `twoBranches`: can be left out. `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
 - `links`: can be left out. A list with the issue or ticket if you opened it and it exists. Each is an object with two keys, both required: `label`, the text the player sees, and `url`, which must start with `https://`.
-- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked. None of `prompt`, `hint`, `happened`, `why` and `lesson` may say what is true now ("today", "currently", "to this day", "is still on the main branch"): the builder refuses those words in a clean case. `why` says why the scary-looking part is right.
+- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked. None of `prompt`, `hint`, `happened`, `why` and `lesson` may say what is true now ("today", "currently", "to this day", "is still on the main branch"): the builder refuses those words in a clean case. It also refuses the case when a line the change added is no longer in the file on the main branch, or when the added lines of more than 10 characters are not in the same order there. `why` says why the scary-looking part is right.
 
 ## Style
 Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".
@@ -55,11 +55,14 @@ Run them from the root of the repository.
 python tools/build_cases.py --show content/annotations/ID.json    # both diffs, with line numbers
 python tools/build_cases.py --check content/annotations/ID.json   # does everything match the real commits?
 python tools/build_cases.py --blind content/annotations/ID.json   # what the player sees, with no answer
+python tools/build_cases.py --later-fixes content/annotations/ID.json   # a clean case: were its lines fixed later?
 python tools/check_bundle.py                                      # does the game have what the annotations say?
 ```
 
-The first three read the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick. If a file in there is damaged, the command stops and names it: delete that file and run the command again.
+The first four read the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick. If a file in there is damaged, the command stops and names it: delete that file and run the command again.
 
-The last one needs no network. It refuses a repeated key, an unknown key, a broken character, a line that is twice in `answer` or in `near`, and a line that is in both, in the words of the builder.
+The last one needs no network. It refuses a repeated key, an unknown key, a broken character, a line that is twice in `answer` or in `near`, a line that is in both, and `answer` or `near` lines in a clean case, in the words of the builder.
 
 `--check` stops at the first thing that is wrong. `--show` and `--blind` still print the diff with line numbers for a draft whose commit can be fetched: `--show` lists any failed checks after it, and `--blind` reports only how many checks failed so it never spoils the answer. The left column is `"side": "old"`, the right column is `"side": "new"`.
+
+`--later-fixes` adds no rule of its own, and no other command runs it. It looks only at a case that passes `--check`: for one that the builder refuses it prints `REJECTED` with the reason, lists no commits and ends with an error. With no files named it looks at every clean case. It tells that a case is clean, so do not run it before you have played the case blind.

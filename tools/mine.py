@@ -13,9 +13,11 @@ from __future__ import annotations
 import concurrent.futures as cf
 import datetime as dt
 import json
+import os
 import random
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import gh
@@ -57,6 +59,10 @@ SHA_REF = re.compile(
 PR_REF = re.compile(
     r"(?:regress(?:ion|ed)?|reverts?|introduced|broken|broke|caused)"
     rf"(?:{LINK}|[^.\n]){{0,40}}?(?:#|/pull/|\bgh-)(\d{{2,6}})\b", re.I)
+
+
+class NotAList(Exception):
+    """The file that the pairs go to has something else in it."""
 
 
 def elsewhere(repo: str, text: str) -> bool:
@@ -189,14 +195,18 @@ def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
             "original": slim(orig, repo), "fix": slim(fix, repo)}
 
 
-def mine_repo(repo: str) -> list[dict]:
+def mine_repo(repo: str, searches: Counter | None = None) -> list[dict]:
+    """The pairs of one project. What became of each search is counted in `searches`: answered, refused or unanswered."""
+    searches = Counter() if searches is None else searches
     jobs = {}
     for phrase in PHRASES:
         for page in (1, 2, 3):
             try:
                 res = gh.search_commits(f"repo:{repo} {phrase}", page)
-            except (gh.NotFound, gh.Unreachable):
+            except (gh.NotFound, gh.Unreachable) as err:
+                searches["refused" if isinstance(err, gh.NotFound) else "unanswered"] += 1
                 break
+            searches["answered"] += 1
             for item in res["items"]:
                 msg = item["commit"]["message"]
                 for m in SHA_REF.finditer(msg):
@@ -227,14 +237,59 @@ def score(c: dict) -> float:
     return s
 
 
-def bugs() -> None:
+def found_earlier(path: Path) -> dict[tuple[str, str], dict]:
+    """The pairs in the file of an earlier run, by their two commits."""
+    if not path.exists():
+        return {}
+    try:
+        pairs = {(c["original"]["sha"], c["fix"]["sha"]): c for c in json.loads(path.read_text(encoding="utf-8"))}
+        for c in pairs.values():
+            score(c)
+    except (ValueError, KeyError, TypeError) as err:
+        raise NotAList(f"{path} is not a list of pairs that this tool wrote. Move it away and run this again. Nothing was written.") from err
+    return pairs
+
+
+def bugs() -> int:
+    """Until every search was answered, the file keeps the pairs of an earlier run that this one did not find: they can be what the
+    missing answers would have had. So a run that loses searches, or is stopped half way, never makes it poorer."""
     OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / "bugs.json"
+    earlier = found_earlier(path)
     allc: list[dict] = []
+    searches: Counter = Counter()
+
+    def write() -> None:
+        # Next to the file first, and then moved into its place: a disk that fills up half way must not cost what was there.
+        new = path.with_name(path.name + ".new")
+        try:
+            new.write_text(json.dumps(sorted([*allc, *earlier.values()], key=score, reverse=True), indent=1), encoding="utf-8")
+            os.replace(new, path)
+        finally:
+            new.unlink(missing_ok=True)
+
     for repo in REPOS:
-        allc += mine_repo(repo)
-        allc.sort(key=score, reverse=True)
-        (OUT / "bugs.json").write_text(json.dumps(allc, indent=1), encoding="utf-8")
-    print("total", len(allc))
+        new = mine_repo(repo, searches)
+        allc += new
+        for c in new:
+            earlier.pop((c["original"]["sha"], c["fix"]["sha"]), None)
+        if searches["answered"]:
+            write()
+    refused, unanswered = searches["refused"], searches["unanswered"]
+    if refused or unanswered:
+        said = f"Of {searches.total()} searches, GitHub refused {refused} and gave no answer to {unanswered}"
+        kept = f" A refusal is kept in {gh.CACHE}, so a later run does not ask again." if refused else ""
+        # The same for a refusal that comes from the cache: this run has nothing to show either way.
+        if not searches["answered"]:
+            print(f"{said}, so it answered none. Nothing was written.{kept}", file=sys.stderr)
+            return 1
+        old = f" {path.name} keeps the pairs of an earlier run that this one did not find: {len(earlier)}." if earlier else ""
+        print(f"{said}, so there can be more to find.{old}{kept}", file=sys.stderr)
+    else:
+        earlier.clear()
+        write()
+    print("total", len(allc) + len(earlier))
+    return 0
 
 
 def clean() -> None:
@@ -286,11 +341,10 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__.strip())
         return 2
     try:
-        commands[args[0]]()
-    except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable) as err:
+        return commands[args[0]]() or 0
+    except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable, NotAList) as err:
         print(err, file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":

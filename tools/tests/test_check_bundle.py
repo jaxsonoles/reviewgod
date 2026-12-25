@@ -271,6 +271,18 @@ class HandEditTests(BundleCase):
             self.assertEqual(self.problems(), [f"click-total-none: {fakes.PATH}:2 (old) is {told}"
                                                for told in ("listed twice in near", "both an answer and a near line")])
 
+    def test_a_clean_annotation_with_answer_or_near_lines_is_found_in_the_words_of_the_builder(self):
+        a, line = self.annotations["click-total-simplify"], self.annotations["click-total-none"]["answer"]
+        for changes, told in (({"answer": line}, ["answer line"]), ({"near": line}, ["near lines"]), ({"answer": None}, ["answer line"]),
+                              ({"near": line * 2}, ["near lines"]), ({"answer": line, "near": line}, ["answer line", "near lines"])):
+            with self.subTest(changes=changes), mock.patch.dict(a, changes):
+                self.assertEqual(self.problems(), [f"click-total-simplify: clean cases have no {words}" for words in told])
+                with self.assertRaises(build_cases.Bad) as refused:
+                    build_cases.build(a)
+                self.assertEqual(f"click-total-simplify: {refused.exception}", self.problems()[0])
+        with mock.patch.dict(a, {"answer": [], "near": []}):
+            self.assertEqual(self.problems(), [])
+
     def test_a_key_that_is_there_twice_in_the_annotation_is_found_in_the_words_of_the_builder(self):
         a = build_cases.read_annotation('{"answer": [], ' + json.dumps(self.annotations["click-total-none"])[1:])
         with mock.patch.dict(self.annotations, {"click-total-none": a}):

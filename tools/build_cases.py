@@ -15,6 +15,8 @@ Naming files checks them and writes nothing, whatever the other options are.
     python tools/build_cases.py --check a.json  # the same (with no files named: validate all of them)
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
+    python tools/build_cases.py --later-fixes a.json  # later commits a curator should read before a clean case is trusted
+                                                # (with no files named: for every clean case)
     python tools/build_cases.py --split         # bug and clean counts of the bundle as it is, without building
 """
 from __future__ import annotations
@@ -30,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -47,6 +50,10 @@ SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 # A clean case tells what was true on the day it was checked. lib/game/cases.test.ts has the same words.
 ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b", re.I | re.A)
+# A line this short, such as "else:", "pass" or "return []", is in almost every file. That it is still there says nothing.
+SHORT_LINE = 10
+# What the title of a commit that repairs something says. Not prefix, suffix, affix, fixture or debug.
+SAYS_FIX = re.compile(r"(?<!pre)(?<!suf)(?<!af)fix(?!ture)|revert|regress|(?<!de)bug|\bCVE", re.I)
 NOT_THIS_PROJECT = ("Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the bundle "
                     "can still be built again with --only")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
@@ -361,6 +368,14 @@ def answer_and_near(x: dict) -> str:
     return f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line"
 
 
+def lines_of_clean(a: dict) -> list[str]:
+    """What is wrong with the answer and near lines of a clean case, which can have none. The only place that looks for them, as
+    with unknown_keys()."""
+    if a.get("kind") != "clean":
+        return []
+    return [f"clean cases have no {words}" for key, words in (("answer", "answer line"), ("near", "near lines")) if a.get(key, []) != []]
+
+
 def unknown_key(key: str, known: set[str], where: str = "") -> str:
     """Message for a key the builder does not know, with the one of the known keys that was probably meant, if there is one.
     Capitals do not count. A known key is close when it has the same letters in another order (qoute), or when more than four in
@@ -401,6 +416,13 @@ def on_main_now(repo: str, head: str, path: str) -> str:
     except gh.NotFound as err:
         raise Bad(f"{path} is no longer on the main branch of {repo}" if not_given(err) == 404
                   else cannot_download(repo, path, err)) from err
+
+
+def out_of_order(added: list[str], now: list[str]) -> str | None:
+    """The first of the added lines that does not come after the ones before it in the file as it is now, or None. Other lines
+    can have come between them. A short line is in so many places that it is not looked at."""
+    rest = iter(now)  # `in` reads on from where the line before was found
+    return next((s for s in added if len(s) > SHORT_LINE and s not in rest), None)
 
 
 class StopAtFirst:
@@ -570,8 +592,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         "near": run.check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"),
     }
     if kind == "clean":
-        run.check(a.get("answer", []) == [], "clean cases have no answer line")
-        run.check(a.get("near", []) == [], "clean cases have no near lines")
+        for why in lines_of_clean(a):
+            run.check(False, why)
     lines: dict[str, list[dict]] = {"answer": [], "near": []}
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
@@ -640,11 +662,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             with run.part():
                 head = held[0] if held else gh.head(repo)
                 for f in files:
-                    now = {x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")}
-                    for h in f["hunks"]:
-                        for l in h["lines"]:
-                            run.check(l["t"] != "add" or l["s"].strip() in now,
-                                      f"no longer on the main branch: {l['s'].strip()!r}")
+                    now = [x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")]
+                    added = [l["s"].strip() for h in f["hunks"] for l in h["lines"] if l["t"] == "add"]
+                    for s in added:
+                        run.check(s in now, f"no longer on the main branch: {s!r}")
+                    moved = out_of_order([s for s in added if s in now], now)
+                    run.check(moved is None, f"no longer on the main branch in the same order: {moved!r} does not come after the "
+                              f"added lines above it in {f['path']}")
         checked = held[1] if held else dt.datetime.now(dt.timezone.utc)
         years = (checked - start).days / 365.25
         run.check(years >= 2, "clean cases must have survived two years")
@@ -695,6 +719,123 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             with run.part():
                 case["outcome"]["files"].append(diff_file(repo, fix_parent, fix["sha"], p))
     return case
+
+
+def changed_between(repo: str, old_sha: str, new_sha: str, path: str) -> list[dict]:
+    """The changed lines of a file between two commits and those around them, or none if it is the same in both."""
+    old, new = (gh.raw(repo, sha, path).replace("\r\n", "\n") for sha in (old_sha, new_sha))
+    return [] if old == new else [l for h in diff_file(repo, old_sha, new_sha, path)["hunks"] for l in h["lines"]]
+
+
+def follow(shown: list[dict], was: list[str], now: list[str]) -> tuple[set[int], list[str]]:
+    """Where the shown lines of a file are in a later version of it, and the texts of those that cannot be followed with
+    certainty. Code can have been moved or indented since, so a line is known by its text and its neighbours, and not by a
+    diff, which calls a moved line removed. Both versions are without the spaces around their lines.
+
+    A line whose text is there once in both is that line, and so is a line next to it with the text it had next to it before.
+    But where the lines above and below do not agree on that, or two lines would be at one place, it is a copy of the text.
+    Any other line is looked for between the nearest two that were found. All that is there now counts as shown, because it can
+    have taken the place of the line."""
+    before, after, number = Counter(was), Counter(now), {text: n for n, text in enumerate(now, 1)}
+    once = {o: number[text] for o, text in enumerate(was, 1) if text and before[text] == 1 == after[text]}
+    down, up = dict(once), dict(once)
+    for way, step in ((down, 1), (up, -1)):
+        for o in range(1, len(was) + 1)[::step]:
+            n = way.get(o - step, -len(now)) + step
+            if o not in way and 0 < n <= len(now) and now[n - 1] == was[o - 1]:
+                way[o] = n
+    at = {o: n for o, n in (down | up).items() if down.get(o, n) == n}
+    taken = Counter(at.values())
+    at = {o: n for o, n in at.items() if taken[n] == 1}
+    at[0], at[len(was) + 1] = 0, len(now) + 1
+    here, lost = set(), []
+
+    def found(o: int, step: int) -> int:
+        while o not in at:
+            o += step
+        return o
+
+    for l in shown:
+        o = l["n"]
+        if o in at:
+            here.add(at[o])
+            continue
+        text, a, b = was[o - 1], found(o, -1), found(o, 1)
+        # A line around the change that is there less often than before was changed or removed, and not moved. Only its place
+        # counts then, which is hard to tell next to a block that was moved: look on both sides of it, and further out.
+        gone = l["t"] == "ctx" and after[text] < before[text]
+        if gone:
+            here |= {at[a] + o - a, at[b] + o - b}
+            while at[a] >= at[b]:
+                a, b = found(a - 1, -1), found(b + 1, 1)
+        here |= set(range(at[a], at[b] + 1))
+        # A short line around the change, such as "else:", is taken to be between its neighbours still. An added line is not:
+        # it is what the case is about.
+        short = l["t"] == "ctx" and len(text) <= SHORT_LINE
+        between = at[a] < at[b] and (short or now[at[a]:at[b] - 1].count(text) >= was[a:b - 1].count(text))
+        if text and not gone and not between:
+            lost.append(text)
+    return here, lost
+
+
+def changed_what_is_shown(repo: str, sha: str, f: dict, c: dict) -> bool:
+    """Whether a later commit changed a line that the case shows of this file, or put one next to it. The lines are first
+    looked up in the file as it was right before that commit. Raises Bad when it cannot be told."""
+    parent, path = c["parents"][0]["sha"], f["path"]
+    was, now = ([x.expandtabs(4).strip() for x in gh.raw(repo, at, path).split("\n")] for at in (sha, parent))
+    here, lost = follow([l for h in f["hunks"] for l in h["lines"] if l["n"]], was, now)
+    last = 0  # the line of the old file that was read last
+    for l in changed_between(repo, parent, c["sha"], path):
+        last = l["o"] or last
+        if l["t"] != "ctx" and (last in here or (l["t"] == "add" and last + 1 in here)):
+            return True
+    need(not lost, f"{path} has lines that cannot be followed: {lost}")
+    return False
+
+
+def later_fixes(a: dict, case: dict) -> tuple[list[str], int, int]:
+    """The commits since the one of a clean case whose title says that they repair something and that changed what the case
+    shows, or may have, for a curator to read. Then how many commits with such a title changed its files, and how many commits did at all.
+    This is no rule: such a commit can be about something else, and a repair can have a title that does not say so. The API is
+    asked for the lists of commits and nothing more: files come from another address, and do not count for its limit."""
+    repo, sha = case["repo"], case["original"]["sha"]
+    # From when it was made, and not merged: a later commit of the same pull request can have repaired it before the merge.
+    since = gh.commit(repo, a["original"])["commit"]["committer"]["date"]
+    seen: set[str] = set()
+    repairs: set[str] = set()
+    found: dict[str, tuple[str, str]] = {}
+    for f in case["files"]:
+        page = 0
+        while True:
+            page += 1
+            # Back from the commit the case was checked against, so that the list does not move while it is read.
+            commits = gh.api(f"repos/{repo}/commits", sha=case["outcome"]["headSha"], path=f["path"], since=since, per_page=100, page=page)
+            for c in commits:
+                title, date, note = c["commit"]["message"].split("\n")[0], c["commit"]["committer"]["date"], ""
+                if c["sha"] == sha:
+                    continue
+                seen.add(c["sha"])
+                if c["sha"] in found or not SAYS_FIX.search(title):
+                    continue
+                repairs.add(c["sha"])
+                try:
+                    if not changed_what_is_shown(repo, sha, f, c):
+                        continue
+                # The lines of the case cannot be followed until then, or the commit added or took away the whole file, for example.
+                except (Bad, gh.NotFound, UnicodeDecodeError, IndexError):
+                    note = f"\n              {f['path']} could not be compared, so look whether this is about the same lines"
+                found[c["sha"]] = date, f"{date[:10]}  {title}\n              https://github.com/{repo}/commit/{c['sha']}{note}"
+            if len(commits) < 100:
+                break
+    return [text for _, text in sorted(found.values())], len(repairs), len(seen)
+
+
+def tell_later_fixes(a: dict, case: dict) -> None:
+    found, repairs, total = later_fixes(a, case)
+    print(f"\n== {case['id']}  {case['repo']}  {case['title']}\nLater commits to the files shown: {total}. With fix, revert, regression, "
+          f"bug or CVE in the title: {repairs}. Of those, that changed something the case shows, or may have: {len(found)}{'. Read them:' if found else ''}")
+    for text in found:
+        print(f"  {text}")
 
 
 def show(case: dict, blind: bool = False) -> None:
@@ -973,7 +1114,7 @@ def main() -> int:
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
     if mode == "--only":
         args = [a for a in args if a != "--only"]
-    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--split") \
+    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--later-fixes", "--split") \
             or (mode == "--only" and (reshuffle or not args or any(a.startswith("-") for a in args))):
         print(__doc__)
         return 2
@@ -998,6 +1139,10 @@ def main() -> int:
                     raise Bad(f"the file cannot be read: {err.strerror}") from err
                 a = read_annotation(text)
                 need(isinstance(a, dict), "annotation must be a JSON object")
+                if mode == "--later-fixes" and a.get("kind") == "bug":
+                    if args:
+                        print(f"{p.name} is a bug case, and only clean cases are looked at")
+                    continue
                 wrong_id = id_problem(a, p.stem, ids)
                 if mode in ("--show", "--blind"):
                     valid_refs = (
@@ -1039,6 +1184,8 @@ def main() -> int:
                     ids.add(a["id"])
                     case = build(a)
                     good.append(case)
+                    if mode == "--later-fixes":
+                        tell_later_fixes(a, case)
             except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
                 bad += 1
                 print(f"REJECTED {p.name}: {type(err).__name__}: {err}")

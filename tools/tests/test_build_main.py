@@ -25,6 +25,10 @@ _REAL_SEASON = build_cases.current_season
 _REAL_OTHERS = build_cases.others
 
 
+def numbered(name, n):
+    return [f"{name}_{i} = {i}" for i in range(n)]
+
+
 class MainTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1199,6 +1203,199 @@ class MainTests(unittest.TestCase):
                     self.assertEqual(self.stderr, f"{damaged} is damaged or cannot be read. Delete it and run this again: it is then asked "
                                                   "from GitHub once more. Nothing was written.\n")
                     self.assertEqual(self.content(), before)
+
+    # The later commits of a clean case, for a curator to read.
+
+    LISTED = f"repos/{fakes.REPO}/commits"
+
+    def history(self, *commits):
+        """Later commits to the file of the clean case, oldest first, each with its title and the lines it leaves the file with, or
+        None for no file. Returns their hashes."""
+        made, newest, shas = [], fakes.ORIGINAL, []
+        for i, (title, lines) in enumerate(commits):
+            sha = f"{i + 1:040}"
+            made.insert(0, fakes.commit(sha, f"{title}\n\nMore words: fix, revert, bug.", f"2021-01-{i % 28 + 1:02}T00:00:00Z", [], [newest]))
+            if lines is not None:
+                self.hub.files[(sha, fakes.PATH)] = "\n".join(lines) + "\n"
+            newest = sha
+            shas.append(sha)
+        made.append(self.hub.responses[f"{self.LISTED}/{fakes.ORIGINAL}"])
+        real, self.lists = self.hub.api, []
+
+        def api(path, /, use_cache=True, trust=None, **params):
+            if path != self.LISTED:
+                return real(path, use_cache, trust, **params)
+            self.lists.append(params)
+            self.assertEqual((params["sha"], params["path"], params["since"]), (fakes.HEAD, fakes.PATH, "2020-01-01T12:00:00Z"))
+            size = params["per_page"]
+            return made[(params["page"] - 1) * size:params["page"] * size]
+
+        patch = mock.patch.object(gh, "api", api)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return shas
+
+    def long_file(self):
+        """A clean case that adds one line between 40 lines above it and 40 below."""
+        top, bottom = numbered("top", 40), numbered("bottom", 40)
+        for sha, lines in ((fakes.PARENT, top + bottom), (fakes.ORIGINAL, top + ["added = min(items)"] + bottom)):
+            self.hub.files[(sha, fakes.PATH)] = "\n".join(lines) + "\n"
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = self.hub.files[(fakes.ORIGINAL, fakes.PATH)]
+        return top, bottom, self.annotate(fakes.clean())
+
+    def test_later_fixes_lists_the_commits_that_say_so_and_changed_what_the_case_shows(self):
+        top, bottom, path = self.long_file()
+        new = numbered("new", 30)
+        added = ["added = min(items)"]
+        moved = new + top + added + bottom                        # the added line was 41 and is 71
+        next_to_it = new + top + added + ["more = 1"] + bottom
+        far = ["new_x = 0" if x == "new_10" else x for x in next_to_it]
+        far[40 - 1] = "other = 0"                                 # line 40 now is top_9. The case shows top_28 and later
+        without = [x for x in far if x != "bottom_11 = 11"]       # the last line it shows
+        below = [x for x in without if x != "bottom_13 = 13"]
+        shas = self.history(("Fix the names at the top", moved), ("Fix the lowest of no items", next_to_it), ("Fix line 40", far),
+                            ("Regression in bottom", without), ("Fix what is right below it", below), ("Rename", new + top + added),
+                            ("Revert everything", None), ("Reverts that", below))
+        code, out = self.run_main("--later-fixes", path)
+        address = f"https://github.com/{fakes.REPO}/commit/"
+        compare = f"              {fakes.PATH} could not be compared, so look whether this is about the same lines\n"
+        self.assertEqual((code, out), (0, f"""
+== click-total-simplify  {fakes.REPO}  Drop a redundant check
+Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in the title: 7. Of those, that changed something the case shows, or may have: 4. Read them:
+  2021-01-02  Fix the lowest of no items
+              {address}{shas[1]}
+  2021-01-04  Regression in bottom
+              {address}{shas[3]}
+  2021-01-07  Revert everything
+              {address}{shas[6]}
+{compare}  2021-01-08  Reverts that
+              {address}{shas[7]}
+{compare}1 ok, 0 rejected
+"""))
+
+    def listed(self, path, *commits):
+        """What --later-fixes lists after these commits: the title of each, with a ? if the file could not be compared."""
+        self.history(*commits)
+        code, out = self.run_main("--later-fixes", path)
+        self.assertEqual(code, 0, out)
+        return [title + " ?" * ("could not be compared" in more) for title, more in re.findall(r"^  20\S+  (.*)\n((?: {14}.*\n)*)", out, re.M)]
+
+    def test_later_fixes_follows_lines_that_were_moved_or_indented(self):
+        top, bottom, path = self.long_file()
+        added, guard = "added = min(items)", "guard = 1"
+        block = [*top[38:], added, *bottom[:2]]
+        for name, before, after in (("moved down", top[:38] + bottom[2:], []), ("moved up", [], top[:38] + bottom[2:]),
+                                    ("in a class", ["class A:"], ["", "", "class B:"])):
+            code = [f"    {x}" for x in top + [added] + bottom] if name == "in a class" else block
+            at = next(i for i, x in enumerate(code) if x.strip() == added)
+            moved = ("Move it", before + code + after)
+            for where, i in (("above", at), ("below", at + 1)):
+                with self.subTest(name, where=where):
+                    self.assertEqual(self.listed(path, moved, ("Fix crash for no items", before + code[:i] + [guard] + code[i:] + after)),
+                                     ["Fix crash for no items"])
+            with self.subTest(name, where="elsewhere"):
+                far = [*moved[1], *numbered("far", 9)]
+                self.assertEqual(self.listed(path, ("Move it", far), ("Fix another place", far + [guard])), [])
+
+    def test_later_fixes_says_so_when_a_line_cannot_be_followed(self):
+        top, bottom, path = self.long_file()
+        added, rest = "added = min(items)", top[1:] + bottom
+        for name, first in (("there twice, away from its neighbours", [added, *rest, added]),
+                            ("not there at all", [*rest, "other = min(items, default=0)"])):
+            with self.subTest(name):
+                self.assertEqual(self.listed(path, ("Move it", first), ("Fix the top", ["top_0 = 1"] + first), ("Tidy", first)), ["Fix the top ?"])
+
+    def test_later_fixes_watches_the_place_of_a_line_around_the_change_that_was_written_anew(self):
+        """The context of a change is often written anew. That is no reason to list every later fix to the file."""
+        top, bottom, path = self.long_file()
+
+        def with_line(text, first="top_0 = 0"):
+            return [first, *top[1:], "added = min(items)", *bottom[:3], text, *bottom[4:]]
+
+        self.assertEqual(self.listed(path, ("Write it anew", with_line("bottom_3 = other()")), ("Fix the other", with_line("bottom_3 = other(1)")),
+                                     ("Fix the top", with_line("bottom_3 = other(1)", "top_0 = 1"))), ["Fix the other"])
+
+    def test_a_copy_of_a_line_is_not_taken_for_the_line(self):
+        a, b, c, d, x, y = (f"some text {i}" for i in "abcdxy")
+        for name, was, now, line, here, lost in (
+            ("one of two went away, and the other is in reach", [a, x, y, x, b], [a, "new text", x, b, y], 2, {2}, []),
+            ("the neighbours do not agree", [a, x, b, x, c], [a, x, d, x, b, x, c], 2, {1, 2, 3, 4, 5}, []),
+            ("its place is taken by the next one", [a, x, x, b, c], [a, x, b, c, d, x], 2, {1, 2, 3}, [x]),
+            ("moved, with a copy where it was not", [a, x, b, c], [x, a, b, x, c], 2, {2, 3}, [x]),
+            ("a short added line that is there twice, moved alone between new lines",
+             [a, "return x", b, c, "return x", d], [a, b, "new 1", "return x", "new 2", c, "return x", d], 2, {1, 2}, ["return x"]),
+        ):
+            with self.subTest(name):
+                found, unknown = build_cases.follow([{"n": line, "t": "add"}], was, now)
+                self.assertLessEqual(here, found)
+                self.assertEqual(unknown, lost)
+
+    def test_a_case_that_the_builder_refuses_is_told_and_its_later_commits_are_not_asked_for(self):
+        path = self.long_file()[2]
+        self.history(("Fix it", ["gone = 1"]))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = "gone = 1\n"
+        self.assertEqual(self.run_main("--later-fixes", path), (1, "REJECTED click-total-simplify.json: Bad: no longer on the main branch: "
+                                                                   "'added = min(items)'\n0 ok, 1 rejected\n"))
+        self.assertEqual(self.lists, [])
+
+    def test_later_fixes_reads_every_page_of_the_list_and_says_when_there_is_nothing(self):
+        top, bottom, path = self.long_file()
+        same = top + ["added = min(items)"] + bottom
+        for n, pages in ((98, [1]), (99, [1, 2]), (100, [1, 2])):  # and the commit of the case itself, which is the last one
+            with self.subTest(n=n):
+                self.history(*[("Fix another file", same)] * n)
+                self.assertEqual(self.run_main("--later-fixes", path), (0, (
+                    f"\n== click-total-simplify  {fakes.REPO}  Drop a redundant check\nLater commits to the files shown: {n}. With fix, "
+                    f"revert, regression, bug or CVE in the title: {n}. Of those, that changed something the case shows, or may have: 0\n1 ok, 0 rejected\n")))
+                self.assertEqual([p["page"] for p in self.lists], pages)
+
+    def test_later_fixes_looks_at_clean_cases_only_and_writes_nothing(self):
+        self.long_file()
+        self.history()
+        self.keep_old_bundle()
+        bug = self.annotate(fakes.bug())
+        self.assertEqual(self.run_main("--later-fixes", bug), (0, "click-total-none.json is a bug case, and only clean cases are looked at\n"
+                                                                  "0 ok, 0 rejected\n"))
+        self.assertEqual(self.hub.asked, [])
+        code, out = self.run_main("--later-fixes")
+        self.assertEqual((code, "click-total-none" in out, out.count("\n== ")), (0, False, 1))
+        self.assert_nothing_written()
+
+    def test_no_other_mode_asks_for_later_commits_or_tells_of_them(self):
+        top, bottom, path = self.long_file()
+        self.history(("Fix the lowest of no items", top + ["added = min(items)", "more = 1"] + bottom))
+        for args in (["--check", path], ["--check"], ["--show", path], ["--blind", path], ["--only", "click-total-simplify"], [],
+                     ["--blind", path, "--later-fixes"], ["--later-fixes", "--blind", path]):
+            with self.subTest(args=args):
+                _, out = self.run_main(*args)
+                if args[:1] == ["--later-fixes"]:  # the mode is the first word, and --blind is then taken for a file
+                    self.assertIn("REJECTED --blind: Bad: there is no such file", out)
+                    continue
+                self.assertEqual(self.lists, [])
+                self.assertNotIn("Fix the lowest", out)
+
+    def test_later_fixes_stops_at_the_limit_of_requests_with_one_line(self):
+        path = self.long_file()[2]
+        self.history()
+        real = gh.api
+
+        def used_up(name, /, *args, **params):
+            if name == self.LISTED:
+                raise gh.TooManyRequests("Stopped after 450 requests to GitHub, the most this run may make.")
+            return real(name, *args, **params)
+
+        with mock.patch.object(gh, "api", used_up):
+            self.assertEqual(self.run_main("--later-fixes", path), (1, ""))
+        self.assertEqual(self.stderr, "Stopped after 450 requests to GitHub, the most this run may make.\n")
+
+    def test_the_titles_that_say_that_something_is_repaired(self):
+        for title in ("Fix total", "Fixed #123 -- total", "bugfix: total", "hotfix", "Revert \"Add total\"", "Reverted total", "A regression in total",
+                      "Regressed in 8.1", "Bug in total", "two bugs", "CVE-2024-1", "fix(redis): total", "Prefix is fixed"):
+            with self.subTest(title):
+                self.assertTrue(build_cases.SAYS_FIX.search(title))
+        for title in ("Add a prefix", "Suffixes", "Test fixtures", "Debug output", "Affix it", "Total", "Receive"):
+            with self.subTest(title):
+                self.assertFalse(build_cases.SAYS_FIX.search(title))
 
     def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
         path = self.annotate(fakes.bug())

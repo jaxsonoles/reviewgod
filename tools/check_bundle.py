@@ -189,14 +189,16 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             shown = [f["path"] for f in c["files"]]
             wrong += differences(shown, a["show"], "the list of files shown")
             wrong += build_cases.repeated_keys(a) + build_cases.unknown_keys(a) + build_cases.broken_texts(c)
-            for key in ("answer", "near"):
-                places = [build_cases.line_of(ref) for ref in a.get(key, [])]
-                wrong += [build_cases.listed_twice(ref, key) for n, ref in enumerate(a.get(key, [])) if places[n] in places[:n]]
-            answers = [build_cases.line_of(ref) for ref in a.get("answer", [])]
-            near = {build_cases.line_of(ref): ref for ref in a.get("near", [])}  # one that is there twice is told once
+            wrong += build_cases.lines_of_clean(a)
+            lines = {key: a.get(key, []) if a["kind"] == "bug" else [] for key in ("answer", "near")}
+            for key, refs in lines.items():
+                places = [build_cases.line_of(ref) for ref in refs]
+                wrong += [build_cases.listed_twice(ref, key) for n, ref in enumerate(refs) if places[n] in places[:n]]
+            answers = [build_cases.line_of(ref) for ref in lines["answer"]]
+            near = {build_cases.line_of(ref): ref for ref in lines["near"]}  # one that is there twice is told once
             wrong += [build_cases.answer_and_near(ref) for place, ref in near.items() if place in answers]
             if not wrong:
-                for ref in [*a.get("answer", []), *a.get("near", [])]:
+                for ref in [*lines["answer"], *lines["near"]]:
                     build_cases.find(c["files"], ref)
             if a["kind"] == "clean":
                 # It can be older: --only builds one case and leaves the others as they were. See against_base.

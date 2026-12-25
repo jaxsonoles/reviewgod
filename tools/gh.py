@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -31,6 +32,7 @@ _search_lock = threading.Lock()
 _cache_lock = threading.Lock()
 _last_search = 0.0
 _requests = 0
+_not_kept = False  # whether this run has said that an answer cannot be put in the cache
 _REFUSED = re.compile(rb"__(404|422|451)__")
 
 
@@ -80,22 +82,28 @@ class DamagedCache(Exception):
         super().__init__(f"{path} is damaged or cannot be read. Delete it and run this again: it is then asked from GitHub once more.")
 
 
+def _said(err: urllib.error.HTTPError) -> bytes:
+    """The text of a refusal, in small letters."""
+    if not hasattr(err, "said"):  # it can be read only once
+        try:
+            err.said = err.read().lower()
+        except (OSError, http.client.HTTPException):
+            err.said = b""
+    return err.said
+
+
 def _limited(err: urllib.error.HTTPError) -> bool:
     """Whether a refusal says that it is about the number of requests, and not about who asks. The limit on many requests at
     once can come without either header, and then only the text says so."""
     if err.headers.get("Retry-After") or err.headers.get("X-RateLimit-Remaining") == "0":
         return True
-    if not hasattr(err, "said"):  # it can be read only once
-        try:
-            err.said = err.read()
-        except (OSError, http.client.HTTPException):
-            err.said = b""
-    return b"rate limit" in err.said.lower()
+    return b"rate limit" in _said(err)
 
 
 def _asked_wait(err: urllib.error.HTTPError) -> int:
     """For how many seconds GitHub asks to wait, or 0 if it does not say so in a way that can be read. Retry-After is a number of
-    seconds or a date."""
+    seconds or a date. For the limit on many requests at once, which can come without a header, its documentation asks for a
+    minute at least."""
     now = int(time.time())
     wait = 0
     after = err.headers.get("Retry-After") or ""
@@ -109,6 +117,8 @@ def _asked_wait(err: urllib.error.HTTPError) -> int:
     if err.headers.get("X-RateLimit-Remaining") == "0":
         with contextlib.suppress(ValueError):
             wait = max(wait, int(err.headers.get("X-RateLimit-Reset") or 0) - now + 2)
+    if not wait and err.code in (403, 429) and b"secondary rate limit" in _said(err):
+        wait = 60
     return wait
 
 
@@ -142,15 +152,23 @@ def _cache_path(key: str) -> Path:
 
 def _keep(path: Path, data: bytes) -> None:
     """Put an answer in the cache: all of it, or nothing. It is written next to its place under a name that no other thread or
-    run uses, and moved there when it is whole."""
-    CACHE.mkdir(exist_ok=True)
+    run uses, and moved there when it is whole. The answer is in hand, and the cache only saves asking for it again, so a disk
+    that is full does not stop the run: that is said once, in words that are safe to print under --blind."""
+    global _not_kept
     new = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.new")
     try:
+        CACHE.mkdir(exist_ok=True)
         new.write_bytes(gzip.compress(data))
         # Windows does not move a file onto one that is open. The lock keeps the threads of this run apart. If another program
-        # has the file open, what was there stays: the answer is in hand, and the cache only saves asking for it again.
+        # has the file open, what was there stays.
         with _cache_lock, contextlib.suppress(PermissionError):
             os.replace(new, path)
+    except OSError as err:
+        with _cache_lock:
+            told, _not_kept = _not_kept, True
+        if not told:
+            print(f"Answers from GitHub cannot be kept in {CACHE} ({err.strerror or type(err).__name__}). "
+                  "This run goes on without that, and the next one asks for them again.", file=sys.stderr)
     finally:
         with contextlib.suppress(OSError):
             new.unlink(missing_ok=True)

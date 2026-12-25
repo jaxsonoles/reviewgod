@@ -838,6 +838,37 @@ class CleanCaseTests(BuildCase):
         self.hub.files[(HEAD, PATH)] = "def total(items):\n    return fsum(items)\n"
         self.rejects(clean(), "no longer on the main branch: 'return sum\\(items or \\(\\)\\)'")
 
+    def test_the_added_lines_must_still_be_in_the_same_order(self):
+        first, second, end = "    lowest = min(items)\n", "    highest = max(items)\n", "    return 0\n"
+        self.hub.files[(ORIGINAL, PATH)] = fakes.BROKEN + first + second + first + end
+        for name, now, late in (
+            ("as they were", first + second + first + end, None),
+            ("with others between them", "a = 1\n" + first + "b = 2\n" + second + "\n" + first + "c = 3\n" + end, None),
+            ("the second one first", second + first + first + end, second),
+            ("one of two alike is gone", first + second + end, first),
+        ):
+            self.hub.files[(HEAD, PATH)] = now
+            with self.subTest(name):
+                if late:
+                    self.rejects(clean(), f"^no longer on the main branch in the same order: {re.escape(repr(late.strip()))} does not come "
+                                          f"after the added lines above it in {re.escape(PATH)}$")
+                else:
+                    self.assertEqual(self.build(clean())["outcome"]["type"], "held")
+
+    def test_a_short_line_can_be_anywhere_but_must_be_there(self):
+        """It is in so many places that its order says nothing. One that is in no place at all was changed."""
+        for line, held in (("a = b(123)", True), ("a = b(1234)", False)):  # 10 characters, and 11
+            self.hub.files[(ORIGINAL, PATH)] = f"{fakes.BROKEN}lowest = min(items)\n{line}\n"
+            self.hub.files[(HEAD, PATH)] = f"{line}\nlowest = min(items)\n"
+            with self.subTest(line):
+                if held:
+                    self.assertEqual(self.build(clean())["outcome"]["type"], "held")
+                else:
+                    self.rejects(clean(), "in the same order")
+            self.hub.files[(HEAD, PATH)] = "lowest = min(items)\n"
+            with self.subTest(line, gone=True):
+                self.rejects(clean(), f"^no longer on the main branch: {re.escape(repr(line))}$")
+
     def test_an_added_line_may_have_moved_or_been_indented_since(self):
         self.hub.files[(HEAD, PATH)] = "import x\nclass A:\n\tdef total(items):\n\t\treturn sum(items or ())\n"
         self.assertEqual(self.build(clean())["outcome"]["type"], "held")
