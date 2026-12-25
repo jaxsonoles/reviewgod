@@ -211,6 +211,43 @@ test('the hidden words of a line are kept out of a copy in Safari too', async ({
   expect(rules.join(';').split(';')).toContain('-webkit-user-select:none');
 });
 
+// A name on an element and the same words in it are both handed over, and a screen reader may read both.
+test('nothing but a control says its name and then the same words again', async ({ page }) => {
+  test.slow();
+  // A screen reader takes these as one thing and reads the name alone.
+  const WHOLE = new Set(['button', 'link', 'radio', 'switch', 'checkbox', 'menuitemradio', 'heading', 'textbox', 'RootWebArea']);
+  const twice = async () => {
+    const browser = await page.context().newCDPSession(page);
+    const { nodes } = await browser.send('Accessibility.getFullAXTree');
+    await browser.detach();
+    const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    const texts = (id: string): string[] => {
+      const node = byId.get(id);
+      if (!node) return [];
+      const own = !node.ignored && node.role?.value === 'StaticText' ? [String(node.name?.value ?? '').trim()] : [];
+      return [...own, ...(node.childIds ?? []).flatMap(texts)];
+    };
+    return nodes
+      .filter((n) => !n.ignored && n.name?.value && !WHOLE.has(String(n.role?.value)) && !/^(?:StaticText|InlineTextBox)$/.test(String(n.role?.value)))
+      .flatMap((n) => (n.childIds ?? []).flatMap(texts).filter((t) => t.length > 1 && String(n.name!.value).includes(t)).map((t) => `${n.role!.value} "${n.name!.value}" and in it "${t}"`));
+  };
+  await page.goto('/welcome');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await twice(), 'welcome').toEqual([]);
+  const { day, plan } = dayWith(['caught']);
+  const reviews = plan.map((p) => madeReview(p.item, p.verdict, { day }));
+  await seed(page, savedGame({ reviews, shift: packOf(day), packs: [packOf(day)] }));
+  for (const path of ['/', '/practice', '/postmortems', '/you', '/oncall', `/report?day=${day}`, '/licenses', '/about', `/review/${item.id}`]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    expect(await twice(), path).toEqual([]);
+  }
+  await decide(page, item, decisionFor(item, 'wrong-line')!);
+  await expect(page.locator('[id^="dl-o"]').first()).toBeVisible();
+  expect(await twice(), 'outcome').toEqual([]);
+});
+
 test('the introduction says which step of how many this is', async ({ page }) => {
   await page.goto('/welcome');
   for (const step of [1, 2, 3, 4]) {

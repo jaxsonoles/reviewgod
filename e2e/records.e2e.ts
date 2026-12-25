@@ -93,7 +93,18 @@ test('a medal is announced when it is earned, and is dated on the You page', asy
   await medal.click();
   await expect(heading(page, 'Performance review', 1)).toBeVisible();
   const date = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  await expect(page.getByLabel(`${title}. Earned ${date}.`)).toBeVisible();
+  // Read out in this order, and nothing twice: the date alone is only for the eye.
+  const earned = page.getByRole('listitem').filter({ hasText: `Earned ${date}.` });
+  await expect(earned).toBeVisible();
+  await expect(earned.getByText(date, { exact: true })).toBeVisible();
+  const told = await earned.evaluate((el) => {
+    const parts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const out: string[] = [];
+    while (parts.nextNode()) if (!parts.currentNode.parentElement!.closest('[aria-hidden="true"]')) out.push(parts.currentNode.nodeValue!);
+    return out;
+  });
+  expect(told).toEqual([title, `Earned ${date}.`, expect.stringMatching(/\w/)]);
+  await expect(earned).not.toHaveAttribute('aria-label');
 });
 
 test('crossing a rank is celebrated once, with a dialog that can be closed', async ({ page }) => {
