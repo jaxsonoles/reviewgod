@@ -6,49 +6,76 @@ These are rules for everyone who changes the game, not advice. A pull request th
 
 ## What the game does today
 
-It has no account, no server of its own, no ads and no analytics. Nothing about a player's reviews or settings leaves the device unless the player shares or exports it.
+It has no account, no server of its own, no ads and no analytics. The game never sends its save anywhere by itself. It leaves the device when the player exports it on a phone or moves an exported file. A backup that the phone itself makes may also include it.
 
-What does leave the device, when, and to whom:
+### What leaves the device
 
-| When | What | To whom |
+Every request to a website carries the network address of the device, the kind of browser and the address that is wanted.
+
+**To the company that hosts the website**, from the browser version only. The phone app carries its files with it.
+
+- **Page loads.** Each time the player opens or reloads a page, the browser asks the host for it, with the full address. This is so even when an offline copy is stored: the copy is used only if the host does not answer within three seconds, cannot be reached or reports an error of its own. Moving from screen to screen inside the game loads no page, except when the player leaves the error screen after some crashes.
+- **The offline copy.** On the first visit, and again after each new version, the browser downloads all files of the game to store them.
+- **Other files.** Scripts, fonts and images come from the offline copy once it is stored. A file that is missing from it is asked from the host. A browser that cannot store the copy gets all files from the host or from its own file cache. A request for a file also names the page that needs it.
+- **The check for a new version.** The browser asks for `sw.js` from time to time, mostly after a page load.
+
+The game puts these things in the address of a page, and nothing else:
+
+| Address | What it says |
+|---|---|
+| `/`, `/practice`, `/postmortems`, `/you`, `/oncall`, `/about`, `/licenses`, `/welcome`, `/tutorial` | the screen |
+| `/review/<case>` | the case |
+| `?mode=` on a review | `shift`, `practice` or `oncall` |
+| `&pos=` on a shift review | its place in the shift, from 1 to 5 |
+| `&retry=1` on a review | the player asked to try the case again |
+| `&run=` on an on-call review | the number of the run: `run-` and the time it started, in milliseconds |
+| `/report?day=` | the day of the shift report |
+
+Addresses also stay in the browser's history. Anyone who gets a copied address can read what it holds.
+
+**To other sites**, only when the player presses something:
+
+| The player presses | What is sent | To whom |
 |---|---|---|
-| A page of the website is opened | The usual request for the site's own files. Its address can name the screen and the case. Once the offline copy is stored, most visits need no request. | The company that hosts the site |
-| The player presses a link to a source or a licence | The usual request for that page | GitHub, or Django's issue tracker for some Django cases |
-| The player presses "Report a problem" on the You screen | A request to GitHub's new-issue page. Its address holds the app version and the platform. | GitHub |
-| The player presses "Report on GitHub" after a crash | The same, and its address also holds the details of the error listed below. | GitHub |
-| The player presses Share, or exports progress on a phone | The result as text, or the exported progress | The app that the player picks. Share also puts the text on the clipboard. |
+| A source of a case | a request for that page | GitHub, or Django's issue tracker for some Django cases |
+| "Open the original" on the Licences screen | a request for that page. The browser version also names the game's own site as the page the visit came from. | GitHub |
+| "Report a problem" on the You screen | a request for GitHub's new-issue page, with the app version and the platform in its address | GitHub |
+| "Report on GitHub" after a crash | the same, with the details of the error added to the address. The browser version also names the game's own site as the page the visit came from. | GitHub |
+| "Share" on a result | the result as text. It is put on the clipboard, and handed to the app the player picks if the device has a share menu. | that app |
+| "Export" on a phone | the save as text | the app the player picks |
 
-A usual request is what a browser sends to any site: the network address of the device, the kind of browser and the page that is wanted.
+"Export" in a browser saves a file on the device and sends nothing. "Import" reads a file, or the clipboard on a phone, and sends nothing.
 
 **GitHub receives what is in the address as soon as the link is pressed**, even if the player closes the page straight away. Nothing is published until the player submits the form on GitHub. `lib/report.ts` builds these addresses. They hold:
 
 - for both reports: the app version, and the platform, which is `web`, or `ios` or `android` with the version of the system
 - after a crash only:
   - the kind of error and the start of its message, up to the first word that could hold something private
-  - the address of the screen inside the game, and the case that was open
-  - up to eight calls from the error, each with a function name, a file name of the app and a line number
+  - the screen it happened on and the case that was open, without the part of the address after the `?`
+  - up to eight calls from the error, each with a function name, a file name, a line and a column
 
-They never hold reviews, points or settings. "Copy details" on the error screen puts the same details on the clipboard and sends nothing.
+The game adds no review, points or setting to them. "Copy details" on the error screen puts the same details of the error on the clipboard and sends nothing.
 
-What the game keeps on the player's own device:
+### What stays on the device
 
 | What | Where | Until |
 |---|---|---|
-| Progress: reviews (case, day, time, answer, seconds, points), the shifts dealt, the on-call run and best score, commendations and settings | local storage, or the app's storage on a phone: `got-through-game` | "Reset progress" empties it. Clearing the site or app data removes it. |
-| Copies of a save that was damaged and could not be read, which may hold reviews | the same place: `got-through-game.corrupt-<time>` | "Reset progress" deletes them, and so does clearing the site or app data |
+| The save: reviews (case, day, time, kind of play, on-call run, answer, result, hint used, seconds, points), the shifts dealt, the current on-call run and the best one, commendations, settings, and the times of the last reset or import and of the last changes to the settings and today's shift | local storage, or the app's storage on a phone: `got-through-game` | "Reset progress" replaces it with an empty one. Clearing the site or app data removes it. |
+| A copy of a save that was damaged, made before the game writes over it. It may hold reviews. | the same place: `got-through-game.corrupt-<time>` | "Reset progress" deletes them, and so does clearing the site or app data |
 | A test value, `1`, to find out whether saving works | the same place: `got-through-game.check` | it is removed at once |
-| The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and the review. On a phone, only in memory. | the review is done, or the tab or app is closed |
-| The website's own files, so it works offline | the browser's cache: `got-through-` and a version | a newer version replaces them, or the site data is cleared |
+| The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and a name made of the kind of play, the case, the on-call run and the day. On a phone, only in memory. | the review is done, or the tab or app is closed |
+| The website's own files, for the offline copy | the browser's cache: `got-through-` and a version | a newer version replaces them, or the site data is cleared |
 
-None of it holds a name or a contact detail. An on-call run has a random number, to tell one run from the next. It never leaves the device, except inside progress that the player exports. "Export progress" on the website saves a file on the device.
+The game sets no cookie and puts no name or contact detail in any of this.
 
 ## Never
 
 1. **Never ask who the player is.** No field for a name, age, birthday, email address, phone number, school, photo or location, not even an optional one.
-2. **Never recognise a player.** No tracking cookies, advertising IDs, device IDs, fingerprints or random visitor IDs. Nothing that links two visits, two devices or two sites.
+2. **Never recognise a player.** No tracking cookies, advertising IDs, device IDs, fingerprints or visitor IDs. The game adds nothing to a request that links one page load to another.
+   **Known exception, to be removed:** the number of an on-call run is in the address of its review pages. It stays the same for the whole run, so the host can see that page loads with the same number belong together. A new run gets a new number. [Issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) takes it out of the address. Do not add another one.
 3. **Never load anything from another company.** No ads, social media embeds, tracking pixels, or fonts, scripts, images or videos from another site.
 4. **Never send reports in the background.** No analytics, session recording or crash reporting service.
-5. **Never send free text anywhere on its own.** What a player types in the review comment box is shown back to them after the review. It is not saved or sent.
+5. **Never send free text anywhere on its own.** What a player types in the review comment box is at most shown back to them after the review. It is not saved or sent.
 6. **Never use personal data to get someone to play more**, and never ask a player to invite others by giving their contact details.
 
 ## Allowed
@@ -56,7 +83,7 @@ None of it holds a name or a contact detail. An on-call run has a random number,
 - Progress and settings on the player's own device, when the game needs them to work. A new value goes in the table above, in the same pull request.
 - Links that the player presses, to pages that show something about the case or the project.
 - Sharing that the player starts, with text that they can read before they send it. It must not hold anything that identifies them.
-- The host's ordinary request logs, which any website has. Do not add to them, and do not use them to follow a person.
+- The host's ordinary request logs, which any website has. Do not use them to follow a person, and do not put anything new in an address: the host sees it. If a change needs to, add it to the table of addresses above.
 
 ## Needs a decision first
 
@@ -69,22 +96,29 @@ Open an issue and get a maintainer's agreement before writing code for any of th
 
 ## How this is checked
 
-`tools/privacy_rules.test.ts` runs with `bun run test`. It reads the source in `app/`, `components/`, `lib/` and `public/`, and fails if it finds:
+`tools/privacy_rules.test.ts` runs with `bun run test`. It reads:
 
-- the name of a browser feature that sends requests or sets cookies, such as `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `cookie`, in code or in a script kept as text
-- an address of another site in any text in the code, whatever it is used for. The only one allowed is this project's page on GitHub, which opens when the player presses a link. A new link goes on the list in the test.
-- an address of another site in a style sheet, HTML, SVG or JSON file
-- an element that shows another page inside the game, such as `<iframe>` or a web view
-- a package in `package.json` whose name is known for analytics, ads, crash reports, device details or requests
-- an update server in `app.json`
+- code: the `.ts`, `.tsx`, `.js`, `.jsx` and `.mjs` files in `app/`, `components/`, `lib/` and `public/`, except tests (`*.test.ts`, `*.test.tsx`), `test-mocks.ts` and `fixtures/` folders
+- other files: `.html`, `.css`, `.svg`, `.json` and `.webmanifest` in the same folders, and the style sheets in the root
+- the `dependencies` in `package.json`, and `app.json`
+
+It fails if it finds:
+
+- one of these names in code: `fetch`, `XMLHttpRequest`, `WebSocket`, `WebTransport`, `EventSource`, `RTCPeerConnection`, `sendBeacon`, `cookie`, `cookieStore`. It also looks for the common ones in scripts kept as text, between `<script>` tags and in the other files.
+- an outside address in a text in code, between `<style>` or `<script>` tags, or in one of the other files, whatever it is used for. That is anything that starts with `http://`, `https://`, `ws://` or `wss://`, or with `//` and a host name such as `example.com`. The only one allowed is this project's page on GitHub, which opens when the player presses a link. A new link goes on the list in the test.
+- `<iframe>`, `<embed>`, `<object>` or `<WebView>` in code
+- a package whose name is known for analytics, ads, crash reports, device details or requests
+- an `updates` section in `app.json`, which could make the phone app ask an update server
+
+Comments in code do not count. Comments in the other files do, so write an address there without `https://`. Addresses that only name a format are allowed: XML namespaces, the DOCTYPE, and `$schema` in JSON.
 
 It cannot find:
 
-- an address put together while the game runs, or one that comes from data. The links of a case come from `content/cases.json`, which the test does not read.
-- a forbidden feature reached through a name that is worked out while the game runs
+- an address put together while the game runs, or one that comes from data. The links of a case come from `content/cases.json` and those of a licence from `content/licenses.json`, which the test does not read.
+- a forbidden name that is worked out while the game runs
 - what a package does by itself, or a package whose name it does not know
 - requests made by the service worker and the other scripts in `tools/`
-- a new form field, a new value or identifier stored on the device, or new details in a report or a shared text
+- a new form field, a new value stored on the device, or something new in a page address, a report or a shared text
 
 So the pull request template also asks whether a change adds a network request or stores anything new, and reviewers check the second list by hand.
 
@@ -100,8 +134,10 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 >
 > Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared.
 >
-> Links in the game open other websites, such as GitHub. A site you open receives what any site receives from a visit, such as your network address and the kind of browser you use. It has its own rules and may ask for a minimum age.
+> When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the kind of browser you use and the address of the page.
 >
-> "Report a problem" opens a form on GitHub. When you press it, GitHub also receives the version of the game and the kind of device. After a crash, "Report on GitHub" adds the error and the screen it happened on. Nothing is published until you submit the form. What you submit is public, so do not include your name, your school or anything else about yourself.
+> Links in the game open other websites, such as GitHub. A site you open receives the same kind of information. It has its own rules and may ask for a minimum age.
+>
+> "Report a problem" opens a form on GitHub. When you press it, GitHub also receives the version of the game and whether you play in a browser or on a phone, with the version of the phone's system. After a crash, "Report on GitHub" adds the error and the screen it happened on. Nothing is published until you submit the form. What you submit is public, so do not include your name, your school or anything else about yourself.
 
-The page must also say what the web host logs and for how long, for visitors of every age.
+The page must also say what the web host logs and for how long, for visitors of every age. The host receives the page addresses in the table above, with the number of an on-call run as long as [issue #219](https://github.com/jaxsonoles/reviewgod/issues/219) is open.

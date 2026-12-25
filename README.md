@@ -6,7 +6,7 @@ A game about code review, played with real changes from open-source projects.
 
 You see a merged change from a Python project. Some were later reverted or fixed, some were fine. Tap the line you would block on, or approve. Then you see what actually happened.
 
-It works offline, needs no account and collects nothing about you. The answers come from git history.
+It works offline after the first visit, needs no account and has no ads or analytics. The answers come from git history.
 
 <p>
   <img src="docs/images/queue.png" width="250" alt="The queue on a phone: today's shift of five pull requests, with a Start review button.">

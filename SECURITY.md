@@ -16,7 +16,7 @@ The game has no account and no server, and it keeps progress on the player's own
 
 - a way to run code in the game through a link, a saved game or an imported file
 - a way to read or change a player's progress from another site
-- anything that sends data about a player off their device without a tap from them
+- anything that sends a player's progress off their device without a tap from them
 - the offline copy (service worker) serving something that is not ours
 - a secret in the repository, in its history or in the published site
 - a way for a pull request to misuse the GitHub Actions workflows
