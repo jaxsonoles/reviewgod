@@ -3,10 +3,11 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { extname, join, normalize, posix, resolve, sep } from 'node:path';
+import { extname, join, normalize, posix, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { headersFor, parseHeaders } from './headers.mjs';
+import { toAddress } from './sw_manifest.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -53,16 +54,35 @@ export function headerPath(pathname) {
 }
 
 /**
+ * Where Cloudflare Pages sends a decoded URL path that is not the clean address of its page, or null when it
+ * answers at once: /about.html and /about/ go to /about, and /index.html goes to /.
+ * @param {string} dist absolute path of the export
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+export function redirectFor(dist, pathname) {
+  // resolveFile() does not find about.html for /about/, but the host does.
+  const file = resolveFile(dist, pathname) ?? (pathname.endsWith('/') ? resolveFile(dist, pathname.slice(0, -1)) : null);
+  if (!file?.endsWith('.html')) return null;
+  const address = toAddress(relative(dist, file).split(sep).join('/'));
+  return decodeURIComponent(address) === pathname ? null : address;
+}
+
+/**
  * @param {string} distDir
- * @param {{ open?: (file: string) => import('node:fs').ReadStream }} [options] `open` is replaced in tests
+ * @param {{ open?: (file: string) => import('node:fs').ReadStream; cleanUrls?: boolean }} [options] Used in tests:
+ *   `open` replaces how a file is read, `cleanUrls` answers /about.html with a redirect to /about as the host does.
  * @returns {import('node:http').RequestListener}
  */
-export function createHandler(distDir, { open = createReadStream } = {}) {
+export function createHandler(distDir, { open = createReadStream, cleanUrls = false } = {}) {
   const dist = resolve(distDir);
   return (req, res) => {
     let pathname;
+    let search;
     try {
-      pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+      const url = new URL(req.url ?? '/', 'http://x');
+      pathname = decodeURIComponent(url.pathname);
+      search = url.search;
     } catch {
       res.writeHead(400).end();
       return;
@@ -77,6 +97,11 @@ export function createHandler(distDir, { open = createReadStream } = {}) {
     } catch {
       // Without its policy the game would seem to work here and then break where it is hosted.
       res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end('dist/_headers is missing or wrong. Run: bun run build:web');
+      return;
+    }
+    const address = cleanUrls ? redirectFor(dist, pathname) : null;
+    if (address !== null) {
+      res.writeHead(308, { ...headers, location: address + search }).end();
       return;
     }
     const stream = open(file);
