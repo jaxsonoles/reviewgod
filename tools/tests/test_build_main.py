@@ -426,6 +426,16 @@ class MainTests(unittest.TestCase):
         licence = {flask: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}}
         self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25)), [f"{flask}: {said}"])
 
+    def test_a_full_build_refuses_a_licence_or_notice_without_text_in_the_words_of_the_check(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        for name, part in (("LICENSE.txt", "text"), ("NOTICE", "notice")):
+            with self.subTest(name=name), mock.patch.dict(self.hub.files, {(fakes.HEAD, name): " \n"}):
+                code, out = self.run_main()
+                self.assertEqual(code, 1)
+                self.assertIn(f"NOT WRITTEN: the bundle would not be right:\n  - {fakes.REPO}: {part} has no text in it\n", out)
+                self.assert_nothing_written()
+
     def test_a_licence_file_that_is_gone_since_the_last_build_stops_a_full_build_by_name(self):
         self.library()
         self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE

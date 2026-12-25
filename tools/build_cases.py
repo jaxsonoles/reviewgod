@@ -746,7 +746,7 @@ def replace_only(good: list[dict]) -> int:
         new_texts = dict(sorted({**kept, **added}.items()))
         problems = check_bundle.licence_problems(new_texts, bundle)
     if problems:
-        print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
+        not_written(problems)
         print("If you changed the annotation of another case too, name it as well: --only ID ID")
         return 1
     path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -757,6 +757,10 @@ def replace_only(good: list[dict]) -> int:
         licence_path.write_text(written, encoding="utf-8")
         print("wrote content/licenses.json, because the list of projects or their order changed")
     return 0
+
+
+def not_written(problems: list[str]) -> None:
+    print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
 
 
 def main() -> int:
@@ -857,6 +861,11 @@ def main() -> int:
                 texts = licences([c["repo"] for c in good])
             except Bad as err:
                 print(f"NOT WRITTEN: {err}")
+                return 1
+            import check_bundle  # here, because it imports this module
+            problems = check_bundle.licence_problems(texts, bundle)
+            if problems:
+                not_written(problems)
                 return 1
             path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
             (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
