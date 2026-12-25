@@ -250,7 +250,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     <View className="gap-6">
       <PrHeader item={item} titleRef={titleRef} />
       <Description text={item.prompt} />
-      <TeammateHint caseId={item.id} hint={item.hint} used={hintUsed} onAsk={askTeammate} />
+      <TeammateHint caseId={item.id} hint={item.hint} used={hintUsed} selected={selected} onAsk={askTeammate} />
     </View>
   );
 

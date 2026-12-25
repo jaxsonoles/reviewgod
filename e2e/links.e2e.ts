@@ -41,10 +41,11 @@ test('the sources of a case are real links that open in a new tab', async ({ pag
   const sources = page.getByRole('link', { name: /, opens in your browser$/ });
   await expect(sources.first()).toBeVisible();
   const fix = item.outcome.type === 'held' ? [] : [item.outcome.fix.url];
-  const wanted = [item.pr!.url, item.original.url, ...fix].map((url) => `A ${url}`);
-  expect((await addresses(sources)).slice(0, wanted.length)).toEqual(wanted);
+  // Not every source is on GitHub, and an address that is in the case twice is shown once.
+  const wanted = [...new Set([item.pr!.url, item.original.url, ...fix, ...item.links.map((l) => l.url)])];
+  expect(await addresses(sources)).toEqual(wanted.map((url) => `A ${url}`));
   for (const el of await sources.all()) {
-    await expect(el).toHaveAttribute('href', /^https:\/\/github\.com\//);
+    await expect(el).toHaveAttribute('href', /^https:\/\/[^/]+\//);
     await expect(el).toHaveAttribute('target', '_blank');
     await expect(el).toHaveAttribute('rel', 'noopener noreferrer');
   }

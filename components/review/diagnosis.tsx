@@ -10,8 +10,6 @@ import { Platform, Pressable, View } from 'react-native';
 
 type Diagnosis = NonNullable<GameCase['diagnosis']>;
 
-const PRAISE = 'Good spot. One more question for 50 bonus points.';
-
 /** One question after a hit: what actually breaks. Feedback is immediate, and the answer is final. */
 export function DiagnosisStep({
   diagnosis,
@@ -26,7 +24,9 @@ export function DiagnosisStep({
   onPick: (correct: boolean) => void;
   onDone: () => void;
 }) {
-  const questionRef = useMoveFocus({ say: PRAISE });
+  // Shown above the question, and spoken by phones, as the focus skips it.
+  const praise = 'Good spot. One more question for 50 bonus points.';
+  const questionRef = useMoveFocus({ say: praise });
   const [picked, setPicked] = React.useState<number | null>(null);
   const pick = (i: number) => {
     if (picked !== null) return;
@@ -47,7 +47,7 @@ export function DiagnosisStep({
         </View>
       ) : null}
       <View className="gap-1.5">
-        <Text className="text-muted-foreground text-xs">{PRAISE}</Text>
+        <Text className="text-muted-foreground text-xs">{praise}</Text>
         <Text
           ref={questionRef}
           {...FOCUS_TARGET}

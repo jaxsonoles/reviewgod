@@ -18,6 +18,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+/** How the title comes in, in ms. `titleRef` has to wait for it. */
+const TITLE_IN = { delay: 120, duration: 280 };
+export const TITLE_ENTRANCE_MS = TITLE_IN.delay + TITLE_IN.duration;
+
 interface VerdictHeroProps {
   verdict: Verdict;
   points: number;
@@ -63,7 +67,7 @@ export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh, t
       <Animated.View style={landing} className={cn('size-14 items-center justify-center rounded-2xl', TONE_BG[meta.tone])}>
         <Icon as={meta.icon} className={cn('size-7', TONE_TEXT[meta.tone])} />
       </Animated.View>
-      <Animated.View entering={FadeInDown.delay(120).duration(280).reduceMotion(ReduceMotion.System)} className="gap-2">
+      <Animated.View entering={FadeInDown.delay(TITLE_IN.delay).duration(TITLE_IN.duration).reduceMotion(ReduceMotion.System)} className="gap-2">
         <Text
           ref={titleRef}
           {...FOCUS_TARGET}

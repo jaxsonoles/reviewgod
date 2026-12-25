@@ -23,7 +23,7 @@ beforeEach(() => {
 // What a browser does is tested in e2e/focus.e2e.ts.
 describe('focusOnPhone', () => {
   it('moves the screen reader to the text, then says the rest without cutting it off', () => {
-    focusOnPhone(() => title, 'It got through.');
+    focusOnPhone(() => title, { say: 'It got through.' });
     expect(done).toEqual([]);
     jest.runAllTimers();
     expect(done).toEqual([
@@ -39,9 +39,35 @@ describe('focusOnPhone', () => {
   });
 
   it('does nothing once the player has left the step', () => {
-    focusOnPhone(() => title, 'It got through.')();
+    focusOnPhone(() => title, { say: 'It got through.' })();
     jest.runAllTimers();
     expect(done).toEqual([]);
+  });
+
+  it('waits until the entrance animation of the text is over', () => {
+    focusOnPhone(() => title, { entrance: 400, say: 'It got through.' });
+    jest.advanceTimersByTime(400);
+    expect(done).toEqual([]);
+    jest.advanceTimersByTime(100);
+    expect(done).toEqual([
+      ['focus', title],
+      ['It got through.', { queue: true }],
+    ]);
+  });
+
+  it('leaves a player alone who has gone on, also when that was during the wait', () => {
+    let goneOn = false;
+    focusOnPhone(() => title, { entrance: 220, polite: () => goneOn, say: 'Look at the lock.' });
+    jest.advanceTimersByTime(200);
+    goneOn = true;
+    jest.runAllTimers();
+    expect(done).toEqual([]);
+  });
+
+  it('is polite only to a player who has gone on', () => {
+    focusOnPhone(() => title, { polite: () => false });
+    jest.runAllTimers();
+    expect(done).toEqual([['focus', title]]);
   });
 
   it('copes with a text that is gone', () => {

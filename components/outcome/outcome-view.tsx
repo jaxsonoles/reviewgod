@@ -15,6 +15,7 @@ import type { Review } from '@/lib/game/stats';
 import type { GameCase } from '@/lib/game/types';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { CommendationNotice } from './commendation-notice';
 import { caseLinks, caseTimeline } from './history';
 import { PagerAlert } from './pager-alert';
@@ -23,7 +24,7 @@ import { RankUpDialog } from './rank-up-dialog';
 import { FixQuote, Lesson, LinkList, Prose, Section } from './sections';
 import { historyDays, TimeVsHistory } from './time-vs-history';
 import { Timeline } from './timeline';
-import { VerdictHero } from './verdict-hero';
+import { TITLE_ENTRANCE_MS, VerdictHero } from './verdict-hero';
 
 interface OutcomeViewProps {
   item: GameCase;
@@ -67,7 +68,11 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, comme
   const haptic = useHaptics();
   const meta = VERDICT[review.verdict];
   // Called here and not in the hero, which is drawn anew when a window gets wide or narrow.
-  const titleRef = useMoveFocus({ say: fresh ? `${meta.title}. ${meta.line}` : undefined });
+  const reduced = useReducedMotion();
+  const titleRef = useMoveFocus({
+    entrance: reduced ? 0 : TITLE_ENTRANCE_MS,
+    say: fresh ? `${meta.title}. ${meta.line}` : undefined,
+  });
 
   React.useEffect(() => {
     if (!fresh) return;

@@ -69,9 +69,19 @@ test('a hint that is already there does not take the focus', async ({ page }) =>
   await button(page, 'Ask a teammate').click();
   await expect(text(page, item.hint)).toBeVisible();
   await page.getByRole('button', { name: /^Back to / }).click();
+  await expect(first).toBeVisible();
+  // The title gets the focus last in any case. A screen reader would still start on the hint, so every stop counts.
+  await page.evaluate(() => {
+    const stops: string[] = [];
+    document.addEventListener('focusin', (e) => stops.push((e.target as HTMLElement).innerText));
+    Object.assign(window, { stops });
+  });
   await first.click();
   await expect(text(page, item.hint)).toBeVisible();
   await expect(heading(page, plainTitle(item.title), 1)).toBeFocused();
+  const stops = await page.evaluate(() => (window as unknown as { stops: string[] }).stops);
+  expect(stops).toContain(plainTitle(item.title));
+  expect(stops).not.toContain(item.hint);
 });
 
 test.describe('while the teammate is typing', () => {
@@ -92,6 +102,36 @@ test.describe('while the teammate is typing', () => {
     await page.waitForTimeout(1200);
     await expect(comment).toBeFocused();
   });
+
+  // Picking a line leaves the focus on nothing, so it does not show that the player has gone on.
+  for (const way of ['a click', 'the keyboard'] as const) {
+    test(`the hint leaves a player alone who has picked a line with ${way}`, async ({ page, isMobile }) => {
+      test.skip(isMobile && way === 'the keyboard', 'Phones have no keyboard to play with');
+      if (decision.type !== 'request-changes') throw new Error('Expected a line to block');
+      await seed(page, savedGame());
+      await page.goto(`/review/${item.id}`);
+      await expectReviewing(page, item);
+      // The teammate goes on typing until the line is picked, however slow this machine is.
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+      await button(page, 'Ask a teammate').click();
+      await expect(text(page, 'is typing')).toBeVisible();
+      if (way === 'a click') await diffLine(page, item, decision.at).click();
+      else {
+        await page.keyboard.press('j');
+        await page.keyboard.press('Enter');
+      }
+      const comment = page.getByLabel('Comment for the author, optional');
+      await expect(comment).toBeVisible();
+      await expect(text(page, 'is typing')).toBeVisible();
+      await page.clock.resume();
+      await expect(text(page, item.hint)).toBeVisible();
+      // Longer than a hint keeps trying to take the focus.
+      await page.waitForTimeout(1500);
+      await expect(text(page, item.hint, true)).not.toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(comment).toBeFocused();
+    });
+  }
 });
 
 test('a window that gets narrow or wide leaves the focus where it was', async ({ page, isMobile }) => {
