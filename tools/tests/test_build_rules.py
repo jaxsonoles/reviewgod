@@ -308,12 +308,17 @@ class BugCaseTests(BuildCase):
         self.assertIn(OTHER, self.printed.getvalue())
 
     def test_a_bug_has_one_to_four_answer_lines(self):
-        line = bug()["answer"][0]
+        four = [
+            {"path": PATH, "side": "new", "line": 1, "code": "def total(items):"},
+            {"path": PATH, "side": "old", "line": 2, "code": "if items is None:"},
+            {"path": PATH, "side": "old", "line": 3, "code": "return 0"},
+            {"path": PATH, "side": "new", "line": 2, "code": "return sum(items)"},
+        ]
         for count in (1, 4):
-            self.assertEqual(len(self.build(bug(answer=[line] * count))["answer"]), count)
+            self.assertEqual(len(self.build(bug(answer=four[:count], near=[]))["answer"]), count)
         for count in (0, 5):
             with self.subTest(count=count):
-                self.rejects(bug(answer=[line] * count), "one to four answer lines")
+                self.rejects(bug(answer=four[:1] * count), "one to four answer lines")
 
     def test_answer_and_near_lines_must_match_the_diff(self):
         wrong = {"path": PATH, "side": "old", "line": 2, "code": "if items:"}
@@ -484,7 +489,11 @@ class BugCaseTests(BuildCase):
                 self.assertEqual(self.hub.asked, [])
 
     def test_more_than_eight_near_lines_are_rejected(self):
-        self.assertEqual(len(self.build(bug(near=bug()["near"] * 8))["near"]), 8)
+        extra = "".join(f"    x{i} = {i}\n" for i in range(8))
+        self.hub.files[(PARENT, PATH)] = fakes.BEFORE + extra
+        self.hub.files[(ORIGINAL, PATH)] = fakes.BROKEN + extra
+        eight = [{"path": PATH, "side": "new", "line": 3 + i, "code": f"x{i} = {i}"} for i in range(8)]
+        self.assertEqual(len(self.build(bug(near=eight))["near"]), 8)
         self.rejects(bug(near=bug()["near"] * 9), "at most eight near lines")
 
     def test_a_quote_of_nothing_but_spaces_is_rejected(self):
@@ -527,6 +536,15 @@ class BugCaseTests(BuildCase):
             self.rejects(bug(near=[*bug()["near"], {**bug()["answer"][0], "code": code}]),
                          rf"^{re.escape(PATH)}:2 \(old\) is both an answer and a near line$")
             self.assertEqual(self.hub.asked, [])
+
+    def test_a_line_is_not_listed_twice_in_answer_or_near(self):
+        for field, line in (("answer", bug()["answer"][0]), ("near", bug()["near"][0])):
+            for code in (line["code"], f"  {line['code']}"):
+                with self.subTest(field=field, code=code):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: [line, {**line, "code": code}]}),
+                                 rf"^{re.escape(line['path'])}:{line['line']} \({line['side']}\) is listed twice in {field}$")
+                    self.assertEqual(self.hub.asked, [])
 
     def test_no_text_has_an_em_dash_and_nothing_is_asked_for_before_that_is_known(self):
         for field in build_cases.LIMITS:
