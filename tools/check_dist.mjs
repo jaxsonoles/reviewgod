@@ -93,12 +93,15 @@ export function parseHeaders(text) {
     if (!/^\s/.test(line)) {
       need(trimmed.startsWith('/'), `_headers line ${num} path must start with /: ${trimmed}`);
       need((trimmed.match(/\*/g) ?? []).length <= 1, `_headers line ${num} has more than one *: ${trimmed}`);
+      // Cloudflare Pages keeps only the last block of a repeated path, so the earlier headers are lost.
+      need(!rules.some((r) => r.pattern === trimmed), `_headers line ${num} repeats the path ${trimmed}`);
       rules.push({ pattern: trimmed, entries: [] });
     } else {
       need(rules.length > 0, `_headers line ${num} has a header before any path`);
       const current = rules[rules.length - 1];
       if (trimmed.startsWith('!')) {
-        need(/^!\s+\S/.test(trimmed), `_headers line ${num} must put a space after !: ${trimmed}`);
+        // Exactly one: Cloudflare Pages reads "!  Name" as a header called " Name", which is not a valid name.
+        need(/^! \S/.test(trimmed), `_headers line ${num} must put one space after !: ${trimmed}`);
         const name = trimmed.slice(1).trim();
         need(!name.includes(':'), `_headers line ${num} detach must name a header only: ${trimmed}`);
         current.entries.push({ kind: 'detach', name: name.toLowerCase() });

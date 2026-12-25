@@ -77,7 +77,7 @@ describe('finding the file for a path', () => {
   });
 
   it('finds nothing for a missing page, _headers, or a folder without an index page', () => {
-    for (const path of ['/nope', '/_headers', '/_HEADERS', '/review', '/review/', '/review/other', '/assets']) expect(found(path)).toBeNull();
+    for (const path of ['/nope', '/_headers', '/_HEADERS', '/_headers/', '/_headers//', '/_headers\\', '/review', '/review/', '/review/other', '/assets']) expect(found(path)).toBeNull();
   });
 
   it('never leaves the export, however the way out is written', () => {
