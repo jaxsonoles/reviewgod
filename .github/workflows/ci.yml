@@ -68,6 +68,24 @@ jobs:
           python-version: '3.13'
       - run: python -m unittest discover -s tools/tests -v
 
+  schedule:
+    name: Dealt shifts stay the same
+    # Fails when a change re-deals a shift of the current season or an earlier one. Also runs on
+    # master, because a season may have begun between the last run on a pull request and its merge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A pull request is checked out as a merge commit, and its first parent is the tip of the
+      # base branch. On master the first parent is master before the merge. Depth 2 has both.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # The script and the schedule code import no packages, so there is nothing to install.
+      - run: bun run check:schedule HEAD^1
+
   build:
     name: Web build
     runs-on: ubuntu-latest

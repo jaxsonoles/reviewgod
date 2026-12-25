@@ -27,6 +27,7 @@ bun run typecheck        # TypeScript
 bun run test             # unit tests for lib/, components/ and tools/
 bun run test:coverage    # the same, with a coverage table
 bun run test:tools       # Python tests for the case tools (standard library only)
+bun run check:schedule   # fails if your branch changes shifts players may already have been dealt
 bun run build:web        # the browser tests need a build
 bun run check:dist       # checks the build: pages, offline file list, size, nothing private
 bunx playwright install chromium   # once
@@ -34,6 +35,8 @@ bun run test:e2e         # plays the built game in a browser, desktop and phone
 ```
 
 Every pull request runs all of these on GitHub Actions (`.github/workflows/ci.yml`). Browser tests live in `e2e/` and are named `*.e2e.ts`. Unit tests sit next to the code they test and are named `*.test.ts`.
+
+`check:schedule` deals every day from `LAUNCH_DAY` to the end of the current season, before and after your change, and names the days that differ. A season counts as begun three days before it starts in the earliest time zone. It compares your files with the point where your branch left `origin/master`. To compare with another commit, name it: `bun run check:schedule <commit>`. While `LAUNCH_DAY` is more than three days away, no shift is protected.
 
 ## How cases are made
 
