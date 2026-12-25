@@ -69,9 +69,16 @@ test('every unreviewed row of the library is announced in the same words, bug or
   }
 });
 
-test('the pages the server sends for a review are the same for every case', async ({ request }) => {
+test('the pages the server sends for a review are the same for every case but for the title of the change', async ({ request }) => {
+  const TITLE = /<title[^>]*>([^<]*)<\/title>/;
+  const signs: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'" };
   const pages = await Promise.all(
-    cases.map(async ({ id }) => (await (await request.get(`/review/${id}`)).text()).replaceAll(id, 'the-case'))
+    cases.map(async ({ id, title }) => {
+      const html = await (await request.get(`/review/${id}`)).text();
+      const sent = html.match(TITLE)?.[1].replace(/&[^;]+;/g, (sign) => signs[sign] ?? sign);
+      expect(sent).toBe(`Review: ${plainTitle(title)} - Got Through`);
+      return html.replace(TITLE, '').replaceAll(id, 'the-case');
+    })
   );
   expect(new Set(pages).size).toBe(1);
 });
