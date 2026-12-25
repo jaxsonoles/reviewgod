@@ -361,6 +361,14 @@ def answer_and_near(x: dict) -> str:
     return f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line"
 
 
+def lines_of_clean(a: dict) -> list[str]:
+    """What is wrong with the answer and near lines of a clean case, which can have none. The only place that looks for them, as
+    with unknown_keys()."""
+    if a.get("kind") != "clean":
+        return []
+    return [f"clean cases have no {words}" for key, words in (("answer", "answer line"), ("near", "near lines")) if a.get(key, []) != []]
+
+
 def unknown_key(key: str, known: set[str], where: str = "") -> str:
     """Message for a key the builder does not know, with the one of the known keys that was probably meant, if there is one.
     Capitals do not count. A known key is close when it has the same letters in another order (qoute), or when more than four in
@@ -570,8 +578,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         "near": run.check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"),
     }
     if kind == "clean":
-        run.check(a.get("answer", []) == [], "clean cases have no answer line")
-        run.check(a.get("near", []) == [], "clean cases have no near lines")
+        for why in lines_of_clean(a):
+            run.check(False, why)
     lines: dict[str, list[dict]] = {"answer": [], "near": []}
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
