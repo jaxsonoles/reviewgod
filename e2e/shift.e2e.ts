@@ -153,6 +153,8 @@ test('a shift left half way goes on with the next page after a reload', async ({
 });
 
 test.describe('scoring', () => {
+  test.skip(({ isMobile }) => isMobile, 'The rules are the same on every screen');
+
   /** Opens a case in Practice as a first attempt, which counts like a shift review. */
   async function open(page: Page, item: Planned['item']): Promise<void> {
     await seed(page, savedGame());

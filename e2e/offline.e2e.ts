@@ -20,6 +20,7 @@ import {
 
 const { plan } = dayWith(['caught', 'got-through', 'false-alarm']);
 
+test.skip(({ isMobile }) => !isMobile, 'The same service worker serves every screen, and phones are where the network goes away');
 test.use({ serviceWorkers: 'allow' });
 
 /** One visit with a connection, long enough for the game to be stored, then none. */

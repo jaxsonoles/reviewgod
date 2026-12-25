@@ -20,6 +20,8 @@ import {
   zonedTime,
 } from './helpers';
 
+test.skip(({ isMobile }) => isMobile, 'Nothing here depends on the size of the screen');
+
 const { day, plan } = dayWith(['caught', 'got-through', 'false-alarm']);
 const tomorrow = addDays(day, 1);
 

@@ -14,6 +14,8 @@ import {
   text,
 } from './helpers';
 
+test.skip(({ isMobile }) => isMobile, 'Nothing here depends on the size of the screen');
+
 const { day } = dayWith(['caught', 'got-through', 'false-alarm']);
 const clean = caseWith(['clean-approve']);
 
