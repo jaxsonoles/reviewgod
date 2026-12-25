@@ -28,7 +28,7 @@
   ],
   "correct": 0
  },
- "happened": "Chunked uploads were broken on the main branch for 21 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
+ "happened": "Chunked uploads were broken on the main branch for 23 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
  "why": "In HTTPAdapter.send, conn is a urllib3 connection pool and low_conn is the individual HTTP connection checked out from it. Calling conn.getresponse() fails with AttributeError because pools do not have a getresponse method; only low_conn does.",
  "quote": "Fix breakage introduced by 8f591682",
  "lesson": "When refactoring a single line into a try/except block, double-check that every variable name stayed the same as the original line.",

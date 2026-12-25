@@ -27,7 +27,7 @@
   ],
   "correct": 2
  },
- "happened": "After 102 days, a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. Requests merged PR #4052 to give no_proxy a default of None in get_environ_proxies.",
+ "happened": "The change merged on 10 February 2017. On 24 May a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. On 27 May Requests merged PR #4052, which gives no_proxy a default of None in get_environ_proxies.",
  "why": "get_environ_proxies used to take only (url), and the body already treated no_proxy=None as falling back to the environment variable. Adding no_proxy without a default value turned an optional parameter into a required one, breaking every existing one-argument caller.",
  "quote": "The added optional parameter changes API and should default to None",
  "lesson": "When adding an optional parameter to an existing function, give it a default value so existing callers keep working.",

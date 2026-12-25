@@ -53,7 +53,7 @@ export default function ReviewScreen() {
       const runReviews = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
       const doneAt = runReviews.findIndex((r) => r.caseId === item.id);
       const state = onCallState(run, reviews);
-      if (doneAt >= 0 || state.nextId === item.id) {
+      if (doneAt >= 0 || (!state.over && run.order.includes(item.id))) {
         const pos = doneAt >= 0 ? doneAt + 1 : state.handled + 1;
         setResolved({ key, mode: 'oncall', pos, total: 0, shiftDay: null, run: run.id, retry, existing: doneAt >= 0 ? runReviews[doneAt] : null });
         return;

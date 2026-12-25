@@ -2,8 +2,8 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { TUTORIAL_CASE_ID } from './cases';
-import { hostileReviews, makeCase, pool, reviewOf, runs } from './fixtures/arbitraries';
-import { ERROR_BUDGET, newRun, onCallState } from './oncall';
+import { day, hostileReviews, makeCase, pool, reviewOf, runs } from './fixtures/arbitraries';
+import { ERROR_BUDGET, newRun, onCallState, unplayedShiftIds } from './oncall';
 import { isGood } from './scoring';
 import type { Review } from './stats';
 
@@ -33,6 +33,36 @@ describe('the order of a new run', () => {
         expect(newRun(n, reviews, shuffled)).toEqual(run);
       }),
       runs(100),
+    );
+  });
+
+  it('puts every deferred case after every non-deferred case, keeps every case once, and ignores order of defer', async () => {
+    const poolWithDefer = anyPool.chain((all) =>
+      fc.tuple(
+        fc.constant(all),
+        fc.subarray(all.map((c) => c.id)),
+        fc.subarray(['gone', TUTORIAL_CASE_ID, '__proto__', 'constructor']),
+      ),
+    );
+    await fc.assert(
+      fc.property(seed, poolWithDefer, hostileReviews, (n, [all, chosen, noise], reviews) => {
+        const defer = new Set([...chosen, ...noise]);
+        const reversed = new Set([...defer].reverse());
+        const withTutorial = [makeCase(TUTORIAL_CASE_ID, 'bug'), ...all];
+        const run = newRun(n, reviews, withTutorial, defer);
+
+        expect(run).toEqual(newRun(n, reviews, withTutorial, reversed));
+        expect(run.order.slice().sort()).toEqual(all.map((c) => c.id).sort());
+
+        const split = all.filter((c) => !defer.has(c.id)).length;
+        expect(run.order.slice(0, split).every((id) => !defer.has(id))).toBe(true);
+        expect(run.order.slice(split).every((id) => defer.has(id))).toBe(true);
+
+        if (chosen.length === 0) {
+          expect(run).toEqual(newRun(n, reviews, withTutorial));
+        }
+      }),
+      runs(150),
     );
   });
 });
@@ -67,6 +97,37 @@ describe('a run played to the end', () => {
         expect(state.cleared).toBe(misses < ERROR_BUDGET && all.length > 0);
         // the page that ended it was the one that spent the budget
         if (misses === ERROR_BUDGET) expect(isGood(reviews[reviews.length - 1].verdict)).toBe(false);
+      }),
+      runs(150),
+    );
+  });
+
+  it('defers specified cases on an existing run until all non-deferred cases are handled', async () => {
+    const poolWithDefer = anyPool.chain((all) => fc.tuple(fc.constant(all), fc.subarray(all.map((c) => c.id))));
+    await fc.assert(
+      fc.property(seed, poolWithDefer, picks, (n, [all, chosen], choices) => {
+        // Older run started without knowing about `defer`
+        const run = newRun(n, [], all);
+        const defer = new Set(chosen);
+        const reviews: Review[] = [];
+        let state = onCallState(run, reviews, all, defer);
+        const played: string[] = [];
+
+        while (!state.over) {
+          const id = state.nextId!;
+          expect(played).not.toContain(id);
+          const nonDeferredLeft = all.some((c) => !defer.has(c.id) && !played.includes(c.id));
+          if (nonDeferredLeft) expect(defer.has(id)).toBe(false);
+          played.push(id);
+          const c = all.find((x) => x.id === id)!;
+          const review = reviewOf(c, { pick: choices[reviews.length], hintUsed: false, diagnosisCorrect: false, wait: 1 }, reviews.length + 1, { day: '2026-12-16', mode: 'oncall', run: run.id });
+          reviews.push(review);
+          state = onCallState(run, reviews, all, defer);
+        }
+
+        const misses = reviews.filter((r) => !isGood(r.verdict)).length;
+        expect(state.nextId).toBeNull();
+        expect(state.cleared).toBe(misses < ERROR_BUDGET && all.length > 0);
       }),
       runs(150),
     );
@@ -107,6 +168,42 @@ describe('the state of a run, for any list of reviews', () => {
         expect(mixed).toBeLessThanOrEqual(alone);
       }),
       runs(150),
+    );
+  });
+
+  it('changes only nextId when defer changes, never budget, counts, points, over, or cleared', async () => {
+    const deferArb = fc.subarray([...ids, 'bug-2']).map((list) => new Set(list));
+    await fc.assert(
+      fc.property(hostileReviews, deferArb, (reviews, defer) => {
+        const { nextId: _plainNext, ...plain } = onCallState(run, reviews, library);
+        const { nextId: deferredNext, ...withDefer } = onCallState(run, reviews, library, defer);
+        expect(withDefer).toEqual(plain);
+        expect(deferredNext === null).toBe(plain.over);
+      }),
+      runs(150),
+    );
+  });
+});
+
+describe('unplayed shift ids', () => {
+  it('never includes a case reviewed in that day’s shift, and is empty once the shift is finished', async () => {
+    const nonEmptyPool = pool({ min: 3, max: 12 }, { min: 2, max: 6 });
+    await fc.assert(
+      fc.property(day, nonEmptyPool, hostileReviews, (today, all, reviews) => {
+        const pending = unplayedShiftIds(today, reviews, null, [], all);
+        const doneToday = new Set(reviews.filter((r) => r.mode === 'shift' && r.day === today).map((r) => r.caseId));
+        for (const id of pending) {
+          expect(doneToday.has(id)).toBe(false);
+        }
+        const finished = [
+          ...reviews,
+          ...[...pending].map((id, i) =>
+            reviewOf(all.find((c) => c.id === id)!, { pick: 'right', hintUsed: false, diagnosisCorrect: false, wait: 1 }, i + 1, { day: today, mode: 'shift' }),
+          ),
+        ];
+        expect(unplayedShiftIds(today, finished, null, [], all).size).toBe(0);
+      }),
+      runs(100),
     );
   });
 });

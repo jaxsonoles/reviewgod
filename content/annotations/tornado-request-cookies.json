@@ -30,7 +30,7 @@
   ],
   "correct": 0
  },
- "happened": "Ten days later Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months after the change, a fix commit noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). It set the cookies to an empty dict instead of None.",
+ "happened": "The day the change merged, Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months later a fix merged. Its commit message noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). The fix set the cookies to an empty dict instead of None.",
  "why": "When self._cookies.load() raises, the new code sets self._cookies to None. The attribute now exists, so later reads return None without trying again. get_cookie() then runs 'name in None' and clear_all_cookies() calls None.iterkeys(), and both raise. Separately, deleting RequestHandler.cookies broke any handler that still read self.cookies, which is why the property came back.",
  "quote": "The bug results in a 'NoneType is not iterable' error when calling RequestHandler.get_cookie() after a cookie parsing exception.",
  "lesson": "When a property promises a mapping, return an empty one on error, not None. And before moving a public attribute, keep the old name working for code that already uses it.",

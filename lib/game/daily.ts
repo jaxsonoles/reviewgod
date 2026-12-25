@@ -589,6 +589,23 @@ export function resolveShift(
 }
 
 /**
+ * The saved pack for `day`: the open `shift` when it is for `day`, else the kept entry in
+ * `packs`, else (for a save from before `packs` existed) the cases already reviewed in `day`'s
+ * shift so they stay in its pack.
+ */
+export function savedShiftFor(
+  day: string,
+  shift: SavedShift | null,
+  packs: readonly SavedShift[],
+  done: ReadonlySet<string>,
+): SavedShift | null {
+  if (shift?.day === day) return shift;
+  const kept = packs.find((p) => p.day === day);
+  if (kept) return kept;
+  return done.size > 0 ? { day, ids: [...done] } : null;
+}
+
+/**
  * The ids of a day's shift, as saved. Like `resolveShift`, but a removed case that was already reviewed
  * that day (`done`) keeps its slot, so an update cannot add a page to the shift or reopen a finished one.
  */

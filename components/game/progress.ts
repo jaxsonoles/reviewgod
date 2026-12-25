@@ -1,5 +1,5 @@
 import { getCase } from '@/lib/game/cases';
-import { dayKey, shiftIds, type SavedShift } from '@/lib/game/daily';
+import { dayKey, savedShiftFor, shiftIds, type SavedShift } from '@/lib/game/daily';
 import { isGood } from '@/lib/game/scoring';
 import { shiftDone, type Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
@@ -47,8 +47,14 @@ export function shiftReview(reviews: readonly Review[], caseId: string, day: str
 }
 
 /** Today's pack comes from the saved shift, so a content update cannot swap cases mid-day. */
-export function shiftFor(reviews: readonly Review[], saved: SavedShift | null, day: string = dayKey()): Shift {
-  const ids = shiftIds(day, saved, shiftDone(reviews, day));
+export function shiftFor(
+  reviews: readonly Review[],
+  saved: SavedShift | null,
+  day: string = dayKey(),
+  packs: readonly SavedShift[] = [],
+): Shift {
+  const done = shiftDone(reviews, day);
+  const ids = shiftIds(day, savedShiftFor(day, saved, packs, done), done);
   const entries = ids.flatMap((id): ShiftEntry[] => {
     const c = getCase(id);
     return c ? [{ case: c, review: shiftReview(reviews, id, day) }] : [];
@@ -63,14 +69,14 @@ export function shiftFor(reviews: readonly Review[], saved: SavedShift | null, d
 export function useShift(): Shift {
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
+  const shift = useGame((s) => s.shift);
+  const packs = useGame((s) => s.packs);
   const openShift = useGame((s) => s.openShift);
   const today = useToday();
-  // A day that was opened before has its pack at once, not only after openShift has run.
-  const saved = useGame((s) => (s.shift?.day === today ? s.shift : (s.packs.find((p) => p.day === today) ?? null)));
   React.useEffect(() => {
     if (hydrated) openShift(today);
   }, [hydrated, openShift, today]);
-  return React.useMemo(() => shiftFor(reviews, saved, today), [reviews, saved, today]);
+  return React.useMemo(() => shiftFor(reviews, shift, today, packs), [reviews, shift, today, packs]);
 }
 
 export type ReviewMode = Review['mode'];
