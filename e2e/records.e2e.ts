@@ -151,3 +151,20 @@ test('the theme and haptics are remembered', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'Haptics' })).not.toBeChecked();
   await expect.poll(paper).toBe(dark);
 });
+
+test('the chosen theme, and no other, has a mark that does not depend on colour', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto('/you');
+  const themes = page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio');
+  await expect(themes).toHaveCount(3);
+  const marks = new Set<string>();
+  for (let chosen = 0; chosen < 3; chosen++) {
+    await themes.nth(chosen).click();
+    await expect(themes.nth(chosen)).toBeChecked();
+    const drawn = await themes.evaluateAll((all) => all.map((el) => el.querySelector('svg')!.innerHTML));
+    expect(new Set(drawn).size).toBe(3);
+    marks.add(drawn[chosen]);
+  }
+  // The same mark on each of them.
+  expect(marks.size).toBe(1);
+});

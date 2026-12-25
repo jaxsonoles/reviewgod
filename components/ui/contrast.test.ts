@@ -127,6 +127,17 @@ for (const theme of THEMES) {
       });
     });
 
+    describe('shows which theme is chosen', () => {
+      const picker = source('components/you/settings-panel.tsx').match(/<Icon as=\{on \? Check : t\.icon\} className=\{cn\('size-4', on \? '([^']*)'/);
+      // The fills of the chosen one and the others are nearly the same, so a check mark has to do it.
+      it('with a check mark in place of its icon', () => expect(picker).not.toBeNull());
+      it('which stands out from the fill it is on', () => {
+        const [, check] = picker?.[1].match(/^text-([\w-]+)$/) ?? [];
+        expect(check).toBeString();
+        expect(ratio(theme, check, 'accent')).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+      });
+    });
+
     describe('shows every bar of the uptime strip', () => {
       for (const [state, bar] of [...Object.entries(DAY_STATE).map(([s, d]) => [s, d.bar] as const), ['today, not started', TODAY_OPEN] as const]) {
         // The fill of an open day is quiet and pulses, so there the frame has to do it.

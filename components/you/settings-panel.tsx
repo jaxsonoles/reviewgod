@@ -18,7 +18,7 @@ import { useSaveStatus } from '@/lib/game/save-status';
 import { exportSave, readExport, useGame, type PersistedGameState, type ThemePreference } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
-import { Download, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react-native';
+import { Check, Download, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react-native';
 import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { giveSave, takeSave } from './save-file';
@@ -208,7 +208,8 @@ function TransferRows() {
 
 /**
  * Three-way theme choice as one segmented control. Built on Pressable: the toggle-group primitive
- * loses its classes on web, which stacked the options and left the middle one unstyled.
+ * loses its classes on web, which stacked the options and left the middle one unstyled. The fill of the chosen
+ * one is hard to tell from the others, so a check mark takes the place of its icon.
  */
 function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v: ThemePreference) => void }) {
   return (
@@ -229,7 +230,7 @@ function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v
               Platform.select({ web: on ? '' : 'hover:bg-muted' }),
               FOCUS_RING_INSET
             )}>
-            <Icon as={t.icon} className={cn('size-4', on ? 'text-accent-foreground' : 'text-muted-foreground')} />
+            <Icon as={on ? Check : t.icon} className={cn('size-4', on ? 'text-accent-foreground' : 'text-muted-foreground')} />
             <Text className={cn('font-sans-medium text-sm', on ? 'text-accent-foreground' : 'text-foreground')}>{t.label}</Text>
           </Pressable>
         );
