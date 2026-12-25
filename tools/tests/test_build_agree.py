@@ -119,6 +119,8 @@ BROKEN = {
     "clean with near lines that are null": (clean(near=None),),
     "clean with a category": (clean(category="edge-case"),),
     "clean and changed since": (clean(), lambda hub: hub.files.update({(ORIGINAL, PATH): "def total(items):\n    return 0\n"})),
+    "clean and a long line is gone since": (clean(), lambda hub: hub.files.update(
+        {(ORIGINAL, PATH): fakes.BROKEN + LOW + HIGH, (HEAD, PATH): fakes.BROKEN + LOW})),
     "clean and in another order since": (clean(), lambda hub: hub.files.update(
         {(ORIGINAL, PATH): fakes.BROKEN + LOW + HIGH, (HEAD, PATH): fakes.BROKEN + HIGH + LOW})),
     "clean and deleted since": (clean(), lambda hub: hub.files.pop((HEAD, PATH))),
