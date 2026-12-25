@@ -1,15 +1,19 @@
-"""Check that content/cases.json is what the annotations build.
+"""Check that content/cases.json is what the annotations build, and content/licenses.json what the projects say.
 
-The game ships that file, but it is committed, so it can be edited by hand or forgotten.
+The game ships both files, but they are committed, so they can be edited by hand or forgotten.
 
     python tools/check_bundle.py                 # what comes from the annotations. Needs no network
     python tools/check_bundle.py --base COMMIT   # also build the cases that differ from COMMIT's bundle again
-    python tools/check_bundle.py --all           # also build every case again (about 610 requests with an empty cache)
+    python tools/check_bundle.py --all           # also build every case again (about 700 requests with an empty cache)
 
 What comes from GitHub (code, titles, dates, pull requests) needs the second or third form. Three values are not
 compared with a new build, because they are different every day: `builtAt`, and `checked` and `headSha` of a clean
 case. A clean case is built against the commit it names, which must have been the newest commit of the project's main
 branch on the day it was checked. That is not asked again for cases that are the same as in COMMIT's bundle.
+
+A licence that differs from COMMIT's must be the one its project has now, or had at most 14 days ago. One that does not
+differ is only looked at with --all, and may also be an older one: a project that changes its licence file must not fail
+the checks of a change that has nothing to do with it. The next full build brings the new text in.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ from mine import REPOS
 
 ROOT = Path(__file__).parent.parent
 BUNDLE = "content/cases.json"
+LICENCES = "content/licenses.json"
 SHA = re.compile(r"[0-9a-f]{40}")
 # Everything the builder writes, object by object. Anything else was put there by hand. None is a single value, and a
 # list has any number of what is in it. lib/game/types.ts has the same keys.
@@ -42,12 +47,16 @@ CASE = {**dict.fromkeys(("id", "kind", "since", "repo", "license", "title", "hid
         "links": [{"label": None, "url": None}]}
 OUTCOME = {"bug": {"type": None, "fix": COMMIT, "daysLive": None, "quote": None, "files": [FILE]},
            "clean": {"type": None, "checked": None, "headSha": None}}
+LICENCE = dict.fromkeys(("spdx", "url", "text", "notice"))
 RETIRED = dict.fromkeys(("id", "repo", "kind", "category", "difficulty", "daysLive"))
 CAN_BE_NULL = ("pr", "diagnosis")
+# The licence file of a project on the site of GitHub. Nothing that a browser or GitHub would read as another place.
+FILE_URL = r"https://github\.com/{repo}/blob/(?:(?!\.\.?/)[A-Za-z0-9_.-]+/)+(?!\.\.?$)[A-Za-z0-9_.-]+"
 
 # GitHub gives the whole repository 1,000 requests an hour, shared by all its pull requests, so no bundle may make this
-# check ask for much. A full check of 67 cases needs about 315, some 5 for each case: raise the first number when there
-# are 90 cases, and keep it under 500, because "Check changed cases" in CI may make as many.
+# check ask for much. A full check of 67 cases needs about 315, some 5 for each case. A licence that is new or changed
+# needs 2, any other none. Raise the first number when there are 90 cases, and keep it under 500, because "Check changed
+# cases" in CI may make as many.
 MOST_REQUESTS = 450
 # How long ago a clean case may have been checked, when that is new in a pull request. A rebuild sets it to today, so this
 # is the time a pull request has before it needs another one. The busiest project on the list (home-assistant/core, about
@@ -61,7 +70,8 @@ WHAT_TO_DO = f"""
   3. Run: python tools/build_cases.py
   4. Commit your annotation and {BUNDLE} together.
 If the builder rejects a case you did not touch, leave the bundle alone and say so in the pull request: a
-maintainer rebuilds it. See "Correct a case that is already in the game" in CONTRIBUTING.md."""
+maintainer rebuilds it. See "Correct a case that is already in the game" in CONTRIBUTING.md.
+{LICENCES} is made by the same tool. It has one licence for each project that has a case."""
 
 
 def same(a: object, b: object) -> bool:
@@ -179,6 +189,31 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
     return out, sorted(set(annotations) - active)
 
 
+def licence_problems(licences: dict, bundle: dict) -> list[str]:
+    """What is wrong with the licences next to this bundle. Reads no clock and no network."""
+    out = misshapen(licences, dict)
+    if out:
+        return [f"the licences {w.strip()}" for w in out]
+    repos = {c["repo"] for c in bundle["cases"]}
+    out = [f"{r}: has cases, but no licence" for r in sorted(repos - set(licences))]
+    if list(licences) != sorted(licences):
+        out.append("the licences are not in the order of the names of their projects")
+    for repo, have in licences.items():
+        wrong = [w.strip() for w in misshapen(have, LICENCE)]
+        if repo not in repos:
+            wrong.append("has a licence, but no cases")
+        if not wrong:
+            if not same(have["spdx"], REPOS.get(repo)):
+                wrong.append(f"spdx is {have['spdx']!r}, but should be {REPOS.get(repo)!r}")
+            if not (isinstance(have["url"], str) and re.fullmatch(FILE_URL.format(repo=re.escape(repo)), have["url"])):
+                wrong.append(f"url is {have['url']!r}, but should be a file on https://github.com/{repo}/blob/")
+            for part in ("text", "notice"):
+                if not (isinstance(have[part], str) and have[part].strip()) and not (part == "notice" and have[part] is None):
+                    wrong.append(f"{part} has no text in it")
+        out += [f"{repo}: {w}" for w in wrong]
+    return out
+
+
 def against_base(bundle: dict, base: dict, annotations: dict[str, dict]) -> tuple[list[str], list[dict]]:
     """What went missing since the base commit, and the cases that are not the same as there."""
     before = {c["id"]: c for c in base["cases"]}
@@ -275,11 +310,66 @@ def online(cases: list[dict], annotations: dict[str, dict], today: dt.date, know
     return out
 
 
-def bundle_of(commit: str) -> dict:
-    res = subprocess.run(["git", "show", f"{commit}:{BUNDLE}"], cwd=ROOT, capture_output=True)
+def was_there(repo: str, paths: tuple[str, ...], text: str, since: dt.datetime | None) -> bool:
+    """Whether one of these files had this text on the main branch at some moment since then, or ever."""
+    for path in paths:
+        # Every commit of the main branch that changed the file, newest first.
+        for c in gh.api(f"repos/{repo}/commits", use_cache=False, path=path, per_page=100):
+            if build_cases.text_at(repo, c["sha"], path) == text:
+                return True
+            # What is older than this commit was there until it reached the main branch, which can be long after it was made.
+            if since and build_cases.moment(build_cases.ref(repo, c, build_cases.pull(repo, c))["date"]) < since:
+                break
+    return False
+
+
+def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset()) -> list[str]:
+    """Compare each licence with the files of its project. The projects in `known` have the same one as in the base, where
+    it was compared when it came in, so they may have an older text and cost no request to the API as long as it is the newest."""
+    since = dt.datetime.combine(today - dt.timedelta(days=MOST_DAYS), dt.time(), dt.timezone.utc)
+    out = []
+    for repo, have in licences.items():
+        path = have["url"].split("/", 7)[7]
+        old = repo in known
+        wrong = []
+        try:
+            if old:
+                now = {"text": build_cases.text_at(repo, "HEAD", path, use_cache=False),
+                       "notice": build_cases.notice_at(repo, "HEAD", use_cache=False)}
+            else:
+                now = build_cases.licences([repo])[repo]
+                if have["url"] != now["url"]:
+                    wrong.append(f"url is {have['url']!r}, but should be {now['url']!r}")
+            for part, paths in (("text", (path,)), ("notice", build_cases.NOTICES)):
+                if have[part] == now[part]:
+                    continue
+                # Without a notice there is nothing to look for. The project can have added its first one since.
+                if old if have[part] is None else was_there(repo, paths, have[part], None if old else since):
+                    print(f"{repo} has changed its {'licence' if part == 'text' else 'notice'}. The next full build brings the new one in.")
+                else:
+                    wrong.append(f"{part} is not what {repo} has{' or ever had' if old else f' or had in the last {MOST_DAYS} days'}: "
+                                 f"{short(have[part], now[part])}, but should be {short(now[part], have[part])}")
+        except gh.NotFound as err:
+            wrong.append(f"GitHub does not have {err}")
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as err:
+            wrong.append(f"{type(err).__name__}: {err}")
+        out += [f"{repo}: {w}" for w in wrong]
+    return out
+
+
+def json_of(commit: str, path: str) -> dict:
+    res = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=ROOT, capture_output=True)
     if res.returncode:
-        raise SystemExit(f"cannot read {BUNDLE} of {commit}: {res.stderr.decode('utf-8', 'replace').strip()}")
+        raise SystemExit(f"cannot read {path} of {commit}: {res.stderr.decode('utf-8', 'replace').strip()}")
     return json.loads(res.stdout.decode("utf-8"))
+
+
+def bundle_of(commit: str) -> dict:
+    return json_of(commit, BUNDLE)
+
+
+def licences_of(commit: str) -> dict:
+    return json_of(commit, LICENCES)
 
 
 def read() -> tuple[dict, dict[str, dict]]:
@@ -293,8 +383,12 @@ def read() -> tuple[dict, dict[str, dict]]:
     return json.loads((ROOT / BUNDLE).read_text(encoding="utf-8")), annotations
 
 
+def read_licences() -> dict:
+    return json.loads((ROOT / LICENCES).read_text(encoding="utf-8"))
+
+
 def report(problems: list[str]) -> str:
-    return "\n".join([f"{BUNDLE} is not what the annotations build:", *(f"  - {p}" for p in problems), WHAT_TO_DO])
+    return "\n".join([f"{BUNDLE} or {LICENCES} is not what the annotations build:", *(f"  - {p}" for p in problems), WHAT_TO_DO])
 
 
 def main() -> int:
@@ -307,16 +401,26 @@ def main() -> int:
     today = dt.datetime.now(dt.timezone.utc).date()
     bundle, annotations = read()
     problems, waiting = offline(bundle, annotations)
+    licences = read_licences()
+    texts: dict[str, dict] = {}
+    known_texts: set[str] = set()
+    if not problems:
+        problems = licence_problems(licences, bundle)
     again: list[dict] = []
     known: set[str] = set()
     if args.base and not problems:
         more, again = against_base(bundle, bundle_of(args.base), annotations)
         problems += more
         known = {c["id"] for c in bundle["cases"]} - {c["id"] for c in again}
+        old = licences_of(args.base)
+        texts = {r: x for r, x in licences.items() if not same(x, old.get(r))}
+        known_texts = set(licences) - set(texts)
     if args.all:
         again = bundle["cases"]
+        texts = licences
         if not args.base and not problems:
             # Without a base there is nothing that says when these came in. They are still built again.
+            known_texts = set(licences)
             known = {c["id"] for c in again if c["kind"] == "clean" and too_old(c, today)}
             if known:
                 print(f"headSha not looked up, because they were checked more than {MOST_DAYS} days ago: {', '.join(sorted(known))}")
@@ -324,10 +428,11 @@ def main() -> int:
         # Not an error: the guide asks contributors of a new case to leave the bundle alone.
         print("::notice::" * ("GITHUB_ACTIONS" in os.environ)
               + f"Not in the game yet, until a maintainer rebuilds {BUNDLE}: {', '.join(waiting)}")
-    if not problems and again:
-        print(f"Building {len(again)} of {len(bundle['cases'])} cases again from their commits")
+    if not problems and (again or texts):
+        print(f"Building {len(again)} of {len(bundle['cases'])} cases again from their commits, "
+              f"and comparing {len(texts)} of {len(licences)} licences with their projects")
         try:
-            problems = online(again, annotations, today, known)
+            problems = online(again, annotations, today, known) + online_licences(texts, today, known_texts)
         except gh.TooManyRequests as err:
             print(f"{err}\nThe bundle could not be checked. It asks for more than a full check should need: see MOST_REQUESTS "
                   "in tools/check_bundle.py.")
@@ -338,7 +443,8 @@ def main() -> int:
     if problems:
         print(report(problems))
         return 1
-    print(f"{BUNDLE} matches its annotations ({len(bundle['cases'])} cases, {len(again)} compared with GitHub)")
+    print(f"{BUNDLE} matches its annotations ({len(bundle['cases'])} cases, {len(again)} compared with GitHub), "
+          f"and {LICENCES} its projects ({len(licences)}, {len(texts)} compared)")
     return 0
 
 

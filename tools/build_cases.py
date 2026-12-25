@@ -37,6 +37,7 @@ CATEGORIES = {"none-handling", "edge-case", "wrong-condition", "type-mismatch", 
               "error-handling", "api-contract", "concurrency", "performance", "encoding-parsing"}
 CONTEXT = 12
 LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220}
+NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
 
@@ -495,25 +496,32 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """The file with plain line endings, or None if there was none. One that is there but blocked is an error."""
+    try:
+        return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
+    except gh.NotFound as err:
+        if getattr(err.__cause__, "code", 404) != 404:
+            raise
+        return None
+
+
+def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
+    texts = (text_at(repo, sha, name, use_cache) for name in NOTICES)
+    return next((t for t in texts if t is not None), None)
+
+
 def licences(repos: list[str]) -> dict:
     out = {}
     for repo in sorted(set(repos)):
-        res = gh.api(f"repos/{repo}/license")
+        # Not from the cache: the file can have been moved, or the branch in its address renamed, since the last build.
+        res = gh.api(f"repos/{repo}/license", use_cache=False)
         sha = gh.head(repo)
-        text = gh.raw(repo, sha, res["path"])
-        notice = None
-        for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
-            try:
-                notice = gh.raw(repo, sha, name).replace("\r\n", "\n")
-                break
-            except gh.NotFound as err:
-                if getattr(err.__cause__, "code", 404) != 404:
-                    raise
         out[repo] = {
             "spdx": REPOS[repo],
             "url": res["html_url"],
-            "text": text.replace("\r\n", "\n"),
-            "notice": notice,
+            "text": gh.raw(repo, sha, res["path"]).replace("\r\n", "\n"),
+            "notice": notice_at(repo, sha),
         }
     return out
 

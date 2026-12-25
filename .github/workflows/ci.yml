@@ -174,10 +174,11 @@ jobs:
   cases:
     name: Changed cases match their sources
     # Cases are checked against the real commits on GitHub, so only what a pull request changes is checked:
-    # its annotation files, and the cases that differ in content/cases.json. A pull request that changes the
-    # tools that make or check the bundle has every case built again (about 610 requests, 315 of them to
-    # the API). A pull request that touches none of this asks GitHub nothing. Whether the bundle has what the
-    # annotations say is also a unit test in "Tool tests", which needs no network.
+    # its annotation files, the cases that differ in content/cases.json and the licences that differ in
+    # content/licenses.json. A pull request that changes the tools that make or check the bundle has every
+    # case built again and every licence compared (about 700 requests, 315 of them to the API). A pull request
+    # that touches none of this asks GitHub nothing. Whether the bundle has what the annotations say, and a
+    # licence for each project, is also a unit test in "Tool tests", which needs no network.
     #
     # GitHub runs the workflow, tools and tests of the pull request itself. When it changes those, a green
     # job proves nothing until a maintainer has read the changes: see "For maintainers" in CONTRIBUTING.md.

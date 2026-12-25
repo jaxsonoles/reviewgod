@@ -123,7 +123,7 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
     return data
 
 
-def api(path: str, use_cache: bool = True, **params) -> dict | list:
+def api(path: str, /, use_cache: bool = True, **params) -> dict | list:
     url = API + path.lstrip("/")
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -152,7 +152,7 @@ def head(repo: str) -> str:
     return api(f"repos/{repo}/commits/HEAD", use_cache=False)["sha"]
 
 
-def raw(repo: str, sha: str, path: str) -> str:
-    """The file exactly as it was at that commit."""
+def raw(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
+    """The file exactly as it was at that commit. For a branch or HEAD, turn the cache off: the file can change."""
     url = f"https://raw.githubusercontent.com/{repo}/{sha}/{urllib.parse.quote(path)}"
-    return _fetch(url, "text/plain", True).decode("utf-8")
+    return _fetch(url, "text/plain", use_cache).decode("utf-8")

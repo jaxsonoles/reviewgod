@@ -28,7 +28,7 @@ Run every command in this guide from that folder, the root of the repository. If
 ## How the pieces fit
 
 1. A person writes a **case**: one JSON file in `content/annotations/`. It names two real commits, points at the faulty lines and explains them.
-2. `tools/build_cases.py` fetches the code, dates and messages of those commits from GitHub and rejects a case that does not match them. It writes `content/cases.json` and `content/licenses.json`, which are never edited by hand. GitHub Actions compares `content/cases.json` with the annotations and the real commits, and fails when it is not what this tool writes.
+2. `tools/build_cases.py` fetches the code, dates and messages of those commits from GitHub and rejects a case that does not match them. It writes `content/cases.json` and `content/licenses.json`, which are never edited by hand. GitHub Actions compares them with the annotations, the real commits and the licence files of the projects, and fails when they are not what this tool writes.
 3. `lib/game/` is the engine: it deals the daily shift, judges answers, counts points and saves progress.
 4. `app/` holds the screens and `components/` the parts they are made of. They read the bundle from step 2 and need no server.
 5. `bun run build:web` turns all of it into a static site in `dist/` that also works offline.

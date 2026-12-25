@@ -46,16 +46,20 @@ class FakeGitHub:
         """How a branch differs from a commit: it is "ahead" of a commit in its history, and has "diverged" from any other."""
         self.responses[f"repos/{repo}/compare/{sha}...{branch}"] = {"status": status}
 
-    def api(self, path: str, use_cache: bool = True, **params) -> object:
+    def api(self, path: str, /, use_cache: bool = True, **params) -> object:
         self.asked.append(path)
-        if path.endswith("/commits/HEAD") and use_cache:
-            raise AssertionError("a cached HEAD can be days old")
+        if path.endswith(("/commits/HEAD", "/license")) and use_cache:
+            raise AssertionError("a cached HEAD or licence can be days old")
         if path not in self.responses:
             raise gh.NotFound(path)
         return copy.deepcopy(self.responses[path])
 
-    def raw(self, repo: str, sha: str, path: str) -> str:
+    def raw(self, repo: str, sha: str, path: str, use_cache: bool = True) -> str:
         self.asked.append(f"{repo}@{sha}:{path}")
+        if sha == "HEAD":
+            if use_cache:
+                raise AssertionError("a cached HEAD can be days old")
+            sha = self.responses[f"repos/{repo}/commits/HEAD"]["sha"]
         if (sha, path) not in self.files:
             raise gh.NotFound(path)
         return self.files[(sha, path)]

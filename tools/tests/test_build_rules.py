@@ -558,10 +558,10 @@ class LicenceTests(BuildCase):
                 del self.hub.files[(HEAD, name)]
 
     def test_a_notice_that_exists_but_cannot_be_read_stops_the_build(self):
-        def blocked(repo, sha, path):
+        def blocked(repo, sha, path, use_cache=True):
             if path == "NOTICE":
                 raise gh.NotFound(path) from urllib.error.HTTPError(path, 451, "Unavailable", {}, None)
-            return self.hub.raw(repo, sha, path)
+            return self.hub.raw(repo, sha, path, use_cache)
 
         with mock.patch.object(gh, "raw", blocked), self.assertRaises(gh.NotFound):
             build_cases.licences([REPO])
