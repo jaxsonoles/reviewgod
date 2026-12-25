@@ -1,4 +1,5 @@
 """gh.py: the cached GitHub client. The network, the GitHub CLI and the clock are all pretend."""
+import email.utils
 import gzip
 import http.client
 import io
@@ -6,6 +7,8 @@ import json
 import re
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 from email.message import Message
@@ -24,11 +27,11 @@ def reply(body):
     return io.BytesIO(body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode())
 
 
-def error(code, **headers):
+def error(code, body=None, **headers):
     h = Message()
     for name, value in headers.items():
         h[name.replace("_", "-")] = str(value)
-    return urllib.error.HTTPError(URL, code, "nope", h, None)
+    return urllib.error.HTTPError(URL, code, "nope", h, None if body is None else io.BytesIO(body))
 
 
 class GhCase(unittest.TestCase):
@@ -207,6 +210,109 @@ class CacheTests(GhCase):
             gh.API + "repos/a/b/commits/abc", "https://raw.githubusercontent.com/a/b/abc/dir%20name/x%231.py"])
 
 
+class CacheWriteTests(GhCase):
+    def kept(self):
+        return {p.name: gzip.decompress(p.read_bytes()) for p in self.cache.iterdir()} if self.cache.exists() else {}
+
+    def test_a_write_that_fails_half_way_leaves_the_cache_as_it_was(self):
+        def half(path, data):
+            with open(path, "wb") as f:
+                f.write(data[:len(data) // 2])
+            raise OSError(28, "No space left on device")
+
+        def write_fails():
+            for answer in (reply({"n": 2}), error(404)):
+                self.replies = [answer]
+                with mock.patch.object(Path, "write_bytes", half), self.assertRaisesRegex(OSError, "No space left"):
+                    gh.api("repos/a/b", use_cache=False)
+
+        write_fails()
+        self.assertEqual([p.name for p in self.cache.iterdir()], [])
+        self.replies = [reply({"n": 1})]
+        gh.api("repos/a/b")
+        before = self.kept()
+        self.assertEqual(list(before.values()), [b'{"n": 1}'])
+        write_fails()
+        self.assertEqual(self.kept(), before)
+
+    def test_a_file_that_another_program_has_open_stays_and_the_answer_is_still_given(self):
+        """Windows refuses to move a file onto one that is open."""
+        self.replies = [reply({"n": 1}), reply({"n": 2}), error(404), reply({"n": 3})]
+        gh.api("repos/a/b")
+        before = self.kept()
+        with mock.patch("os.replace", side_effect=PermissionError(13, "Access is denied")) as replace:
+            self.assertEqual(gh.api("repos/a/b", use_cache=False), {"n": 2})
+            with self.assertRaises(gh.NotFound):
+                gh.api("repos/a/b", use_cache=False)
+            self.assertEqual(gh.api("repos/a/c"), {"n": 3})
+        self.assertEqual(replace.call_count, 3)
+        self.assertEqual(self.kept(), before)
+
+    def test_two_threads_can_write_the_same_file_at_once(self):
+        write, both_written, answers = Path.write_bytes, threading.Barrier(2, timeout=30), []
+        self.replies = [reply({"n": 1}), reply({"n": 1})]
+
+        def together(path, data):
+            write(path, data)
+            both_written.wait()  # neither file is moved before both are there
+
+        threads = [threading.Thread(target=lambda: answers.append(gh.api("repos/a/b", use_cache=False))) for _ in range(2)]
+        with mock.patch.object(Path, "write_bytes", together):
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(answers, [{"n": 1}] * 2)
+        self.assertEqual(list(self.kept().values()), [b'{"n": 1}'])
+
+    def test_no_thread_reads_a_file_while_another_moves_one_into_place(self):
+        """On Windows each of the two can fail while the other is at it, and a file that cannot be read is told as damaged."""
+        held = []
+
+        def watched(name, real):
+            def call(*args):
+                held.append((name, gh._cache_lock.locked()))
+                return real(*args)
+            return call
+
+        self.replies = [reply({"n": 1})]
+        with mock.patch("os.replace", watched("move", gh.os.replace)), mock.patch.object(Path, "read_bytes", watched("read", Path.read_bytes)):
+            self.assertEqual([gh.api("repos/a/b"), gh.api("repos/a/b")], [{"n": 1}] * 2)
+        self.assertEqual(held, [("move", True), ("read", True)])
+
+
+class OtherRunTests(GhCase):
+    """Two runs can share one cache. On Windows a file cannot be read in the instant in which the other run moves a new one into
+    its place."""
+
+    def refused(self, times):
+        read, left = Path.read_bytes, [PermissionError(13, "Access is denied")] * times
+
+        def busy(path):
+            if left:
+                raise left.pop()
+            return read(path)
+        return mock.patch.object(Path, "read_bytes", busy)
+
+    def test_a_file_that_another_run_is_just_replacing_is_read_a_moment_later(self):
+        self.replies = [reply({"n": 1})]
+        gh.api("repos/a/b")
+        for times in (1, 3):
+            self.slept.clear()
+            with self.subTest(times=times), self.refused(times):
+                self.assertEqual(gh.api("repos/a/b"), {"n": 1})
+                self.assertEqual(len(self.slept), times)
+                self.assertLess(sum(self.slept), 1)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_a_file_that_stays_refused_is_told_as_damaged(self):
+        self.replies = [reply({"n": 1})]
+        gh.api("repos/a/b")
+        with self.refused(4), self.assertRaises(gh.DamagedCache):
+            gh.api("repos/a/b")
+        self.assertEqual(len(self.requests), 1)
+
+
 class DamagedCacheTests(GhCase):
     whole = gzip.compress(b'{"n": 1, "text": "long enough to be cut in the middle"}')
     damaged = {"empty": b"", "cut off": whole[:-12], "cut off in its first bytes": whole[:5], "not gzip": b'{"n": 1}',
@@ -287,7 +393,7 @@ class NotFoundTests(GhCase):
 
 class RetryTests(GhCase):
     def test_errors_that_pass_are_retried_until_an_answer_comes(self):
-        passing = (error(500), error(503), error(429), error(403), urllib.error.URLError("reset"), TimeoutError(), ConnectionResetError())
+        passing = (error(500), error(503), error(429), error(403, Retry_After=1), urllib.error.URLError("reset"), TimeoutError(), ConnectionResetError())
         for i, failure in enumerate(passing):
             self.replies = [failure, reply({"n": i})]
             with self.subTest(failure=repr(failure)):
@@ -300,6 +406,15 @@ class RetryTests(GhCase):
             gh.api("repos/a/b")
         self.assertEqual(len(self.requests), 6)
         self.assertEqual(self.slept, sorted(set(self.slept)))
+        self.assertEqual(len(self.slept), 5, "there is nothing to wait for after the last try")
+
+    def test_the_last_try_is_not_waited_after_whatever_went_wrong(self):
+        for failure in (error(429, Retry_After=86400), urllib.error.URLError("reset"), TimeoutError()):
+            self.slept.clear()
+            self.replies = [failure] * 6
+            with self.subTest(failure=repr(failure)), self.assertRaises(gh.Unreachable):
+                gh.api("repos/a/b")
+            self.assertEqual(len(self.slept), 5)
         self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
 
     def test_an_error_that_will_not_pass_is_raised_at_once(self):
@@ -312,7 +427,7 @@ class RetryTests(GhCase):
     def test_the_last_failure_is_the_one_that_is_told(self):
         for last, words in ((error(502), "GitHub answered with status 502 after 6 tries"),
                             (TimeoutError(), "GitHub could not be reached after 6 tries")):
-            self.replies = [error(403), OSError("no route")] * 2 + [error(500), last]
+            self.replies = [error(429), OSError("no route")] * 2 + [error(500), last]
             with self.subTest(words), self.assertRaises(gh.Unreachable) as caught:
                 gh.api("repos/a/b")
             self.assertEqual(caught.exception.what, words)
@@ -328,12 +443,12 @@ class RetryTests(GhCase):
             self.assertEqual(str(caught.exception), f"GitHub could not be reached after 6 tries ({reason}, asked for {URL})")
 
     def test_only_a_refusal_that_can_be_about_the_token_says_so(self):
-        about_the_token = "GitHub answered with status 403 after 6 tries, so it may not accept the token for this"
+        about_the_token = "GitHub answered with status 403 after 1 try, so it may not accept the token for this"
         plain = "GitHub answered with status 403 after 6 tries"
         for headers, ask, words in (({}, lambda: gh.api("repos/a/b"), about_the_token),
                                     ({"Retry_After": 5}, lambda: gh.api("repos/a/b"), plain),
                                     ({"X_RateLimit_Remaining": 0, "X_RateLimit_Reset": 0}, lambda: gh.api("repos/a/b"), plain),
-                                    ({}, lambda: gh.raw("a/b", "abc", "x.py"), plain)):
+                                    ({}, lambda: gh.raw("a/b", "abc", "x.py"), "GitHub answered with status 403 after 1 try")):
             self.replies = [error(403, **headers)] * 6
             with self.subTest(headers=headers), self.assertRaises(gh.Unreachable) as caught:
                 ask()
@@ -349,6 +464,68 @@ class RetryTests(GhCase):
         gh.api("repos/a/b")
         self.assertEqual(self.slept, [60])
 
+    def away_from_utc(self):
+        """Where the computer's own time is UTC, as on CI, a date read in the computer's time is the same as one read in UTC, and
+        the test below could not tell them apart. Windows has no way to change it for one program: there the computer has to
+        be set to another time, as most are."""
+        if hasattr(time, "tzset"):
+            patch = mock.patch.dict("os.environ", {"TZ": "EST5"})
+            patch.start()
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.addCleanup(patch.stop)
+
+    def test_retry_after_can_be_a_date(self):
+        self.away_from_utc()
+        for after, slept in ((email.utils.formatdate(self.now + 60, usegmt=True), 60),
+                             (email.utils.formatdate(self.now + 120), 60),  # without a time zone, which is UTC too
+                             (email.utils.formatdate(self.now - 600, usegmt=True), 3)):
+            self.slept.clear()
+            self.replies = [error(429, Retry_After=after), reply({})]
+            with self.subTest(after):
+                gh.api("repos/a/b", use_cache=False)
+                self.assertEqual(self.slept, [slept])
+
+    def test_a_run_with_a_longest_wait_stops_at_a_date_that_is_later(self):
+        gh.os.environ["CASES_MAX_WAIT"] = "120"
+        self.replies = [error(403, Retry_After=email.utils.formatdate(self.now + 1800, usegmt=True))]
+        with self.assertRaisesRegex(gh.RateLimited, "limit is used up. It is lifted in about 31 minutes"):
+            gh.api("repos/a/b")
+        self.assertEqual(self.slept, [])
+
+    def test_a_time_that_cannot_be_read_is_waited_for_like_any_other_error(self):
+        for headers in ({"Retry_After": "soon"}, {"Retry_After": "Mon, 99 Jan 2026 00:00:00 GMT"}, {"Retry_After": "9" * 5000},
+                        {"Retry_After": "Mon, 05 Jan 2026 00:00:00 +" + "9" * 20},
+                        {"X_RateLimit_Remaining": 0}, {"X_RateLimit_Remaining": 0, "X_RateLimit_Reset": "soon"}):
+            self.slept.clear()
+            self.replies = [error(403, **headers), reply({})]
+            with self.subTest(headers=str(headers)[:60]):
+                gh.api("repos/a/b", use_cache=False)
+                self.assertEqual(self.slept, [3])
+
+    def test_a_403_that_is_not_about_a_limit_is_raised_at_once(self):
+        cut_off = error(403)
+        cut_off.read = mock.Mock(side_effect=ConnectionResetError())
+        for refusal in (error(403), error(403, b'{"message": "Resource not accessible by personal access token"}'), cut_off,
+                        error(403, X_RateLimit_Remaining=12, X_RateLimit_Reset=int(self.now) + 300)):
+            self.replies = [refusal]
+            with self.subTest(refusal=refusal), self.assertRaisesRegex(gh.Unreachable, "403 after 1 try, so it may not accept the token"):
+                gh.api("repos/a/b")
+        self.assertEqual(self.slept, [])
+        self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
+
+    def test_a_403_that_only_names_the_limit_in_its_text_is_asked_again(self):
+        """The limit on many requests at once can come without Retry-After, and with requests left."""
+        def limit():
+            return error(403, b'{"message": "You have exceeded a secondary rate limit."}', X_RateLimit_Remaining=12)
+
+        self.replies = [limit(), reply({"n": 1})]
+        self.assertEqual(gh.api("repos/a/b"), {"n": 1})
+        self.replies = [limit() for _ in range(6)]
+        with self.assertRaises(gh.Unreachable) as caught:
+            gh.api("repos/a/c")
+        self.assertEqual(caught.exception.what, "GitHub answered with status 403 after 6 tries")
+
     def test_a_used_up_rate_limit_waits_until_just_after_it_resets(self):
         self.replies = [error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) + 300), reply({})]
         reset = self.now + 300
@@ -358,7 +535,7 @@ class RetryTests(GhCase):
         self.assertLess(self.now, reset + 10)
 
     def test_a_limit_that_is_not_used_up_does_not_wait_for_the_reset(self):
-        self.replies = [error(403, X_RateLimit_Remaining=12, X_RateLimit_Reset=int(self.now) + 300), reply({})]
+        self.replies = [error(429, X_RateLimit_Remaining=12, X_RateLimit_Reset=int(self.now) + 300), reply({})]
         gh.api("repos/a/b")
         self.assertLess(self.slept[0], 10)
 

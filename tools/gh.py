@@ -5,6 +5,9 @@ Every response is cached under tools/.cache so reruns are free and repeatable.
 """
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
+import email.utils
 import gzip
 import hashlib
 import http.client
@@ -25,6 +28,7 @@ CACHE = Path(__file__).parent / ".cache"
 API = "https://api.github.com/"
 _token: str | None = None
 _search_lock = threading.Lock()
+_cache_lock = threading.Lock()
 _last_search = 0.0
 _requests = 0
 _REFUSED = re.compile(rb"__(404|422|451)__")
@@ -35,11 +39,11 @@ class NotFound(Exception):
 
 
 class BadToken(Exception):
-    """Not a RuntimeError: the miner takes that for one failed search and goes on to the next repository."""
+    """Not an Unreachable: the miner takes that for one failed search and goes on to the next repository."""
 
 
 class RateLimited(Exception):
-    """GitHub asks for a longer wait than CASES_MAX_WAIT allows. Not a RuntimeError, for the same reason."""
+    """GitHub asks for a longer wait than CASES_MAX_WAIT allows. Not an Unreachable, for the same reason."""
 
 
 class TooManyRequests(RateLimited):
@@ -47,8 +51,8 @@ class TooManyRequests(RateLimited):
 
 
 class Unreachable(RuntimeError):
-    """The network or GitHub gave no answer to use. Still a RuntimeError, so the miner goes on to the next repository, but the
-    builder and the bundle check catch only this class: a RuntimeError of another kind is a fault in the code and stays loud.
+    """The network or GitHub gave no answer to use. The miner takes that for one failed search and goes on to the next repository.
+    The tools catch only this class: a RuntimeError of another kind is a fault in the code and stays loud.
     `what` is safe to print under --blind. The whole text also has the address, which can name the commit."""
 
     def __init__(self, url: str, tries: int, err: Exception) -> None:
@@ -69,7 +73,7 @@ class Unreachable(RuntimeError):
 
 
 class DamagedCache(Exception):
-    """A file in the cache is not what was put there: it was cut off, for example because the disk was full. Not a RuntimeError,
+    """A file in the cache is not what was put there: it was cut off, for example because the disk was full. Not an Unreachable,
     for the same reason as BadToken. The name of the file is made from a hash, so the text is safe to print under --blind."""
 
     def __init__(self, path: Path) -> None:
@@ -77,8 +81,35 @@ class DamagedCache(Exception):
 
 
 def _limited(err: urllib.error.HTTPError) -> bool:
-    """Whether a refusal says that it is about the number of requests, and not about who asks."""
-    return bool(err.headers.get("Retry-After")) or err.headers.get("X-RateLimit-Remaining") == "0"
+    """Whether a refusal says that it is about the number of requests, and not about who asks. The limit on many requests at
+    once can come without either header, and then only the text says so."""
+    if err.headers.get("Retry-After") or err.headers.get("X-RateLimit-Remaining") == "0":
+        return True
+    if not hasattr(err, "said"):  # it can be read only once
+        try:
+            err.said = err.read()
+        except (OSError, http.client.HTTPException):
+            err.said = b""
+    return b"rate limit" in err.said.lower()
+
+
+def _asked_wait(err: urllib.error.HTTPError) -> int:
+    """For how many seconds GitHub asks to wait, or 0 if it does not say so in a way that can be read. Retry-After is a number of
+    seconds or a date."""
+    now = int(time.time())
+    wait = 0
+    after = err.headers.get("Retry-After") or ""
+    try:
+        wait = int(after)
+    except ValueError:
+        with contextlib.suppress(ValueError, OverflowError):
+            date = email.utils.parsedate_to_datetime(after)
+            # A date without a time zone is in UTC, and not in the time of this computer.
+            wait = int((date if date.tzinfo else date.replace(tzinfo=dt.timezone.utc)).timestamp()) - now
+    if err.headers.get("X-RateLimit-Remaining") == "0":
+        with contextlib.suppress(ValueError):
+            wait = max(wait, int(err.headers.get("X-RateLimit-Reset") or 0) - now + 2)
+    return wait
 
 
 _NO_TOKEN = "No working GitHub token. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
@@ -102,8 +133,41 @@ def token() -> str:
     return _token
 
 
+TRIES = 6
+
+
 def _cache_path(key: str) -> Path:
     return CACHE / (hashlib.sha256(key.encode()).hexdigest()[:40] + ".gz")
+
+
+def _keep(path: Path, data: bytes) -> None:
+    """Put an answer in the cache: all of it, or nothing. It is written next to its place under a name that no other thread or
+    run uses, and moved there when it is whole."""
+    CACHE.mkdir(exist_ok=True)
+    new = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.new")
+    try:
+        new.write_bytes(gzip.compress(data))
+        # Windows does not move a file onto one that is open. The lock keeps the threads of this run apart. If another program
+        # has the file open, what was there stays: the answer is in hand, and the cache only saves asking for it again.
+        with _cache_lock, contextlib.suppress(PermissionError):
+            os.replace(new, path)
+    finally:
+        with contextlib.suppress(OSError):
+            new.unlink(missing_ok=True)
+
+
+def _kept(path: Path) -> bytes:
+    """What is in a cache file. Another run with the same cache can be moving a new answer into its place at this very moment,
+    which Windows answers with a refusal. That is over in an instant, so it is no damage unless it lasts."""
+    for pause in (0.02, 0.1, 0.5, None):
+        try:
+            with _cache_lock:
+                return path.read_bytes()
+        except PermissionError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+    raise AssertionError("not reached")
 
 
 def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool] | None = None) -> bytes:
@@ -111,7 +175,7 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
         try:
-            packed = path.read_bytes()
+            packed = _kept(path)
             data = gzip.decompress(packed)
         except (OSError, EOFError, zlib.error) as err:
             raise DamagedCache(path) from err
@@ -133,7 +197,7 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
         req.add_header("Authorization", f"Bearer {token()}")
     # CI sets this, so that one pull request cannot use up the requests of all the others. Tries count too.
     most = os.environ.get("CASES_MAX_REQUESTS")
-    for attempt in range(6):
+    for attempt in range(TRIES):
         if url.startswith(API):
             if most and _requests >= int(most):
                 raise TooManyRequests(f"Stopped after {_requests} requests to GitHub, the most this run may make.")
@@ -146,19 +210,18 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
             if err.code == 401:
                 raise BadToken(_NO_TOKEN) from None
             if err.code in (404, 422, 451):
-                CACHE.mkdir(exist_ok=True)
-                path.write_bytes(gzip.compress(b"__%d__" % err.code))
+                _keep(path, b"__%d__" % err.code)
                 raise NotFound(url) from err
-            if err.code in (403, 429) or err.code >= 500:
-                wait = int(err.headers.get("Retry-After") or 0)
-                if err.headers.get("X-RateLimit-Remaining") == "0":
-                    wait = max(wait, int(err.headers["X-RateLimit-Reset"]) - int(time.time()) + 2)
+            # A 403 that is not about a limit is the same however often it is asked.
+            if err.code == 429 or err.code >= 500 or (err.code == 403 and _limited(err)):
+                wait = _asked_wait(err)
                 # CI sets this: a job that sleeps until its time is up is stopped without a word of explanation.
                 longest = os.environ.get("CASES_MAX_WAIT")
                 if longest and wait > int(longest):
                     raise RateLimited(f"GitHub's request limit is used up. It is lifted in about {wait // 60 + 1} minutes.") from None
                 last = err
-                time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
+                if attempt < TRIES - 1:  # there is nothing to wait for after the last one
+                    time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
             raise Unreachable(url, attempt + 1, err) from err
         except http.client.InvalidURL:
@@ -167,11 +230,11 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
             # URLError is only what goes wrong before the answer comes. A connection lost while it is read is a plain OSError, or an
             # HTTPException when what did come is no whole answer.
             last = err
-            time.sleep(2 * (attempt + 1))
+            if attempt < TRIES - 1:
+                time.sleep(2 * (attempt + 1))
     else:
         raise Unreachable(url, attempt + 1, last) from last
-    CACHE.mkdir(exist_ok=True)
-    path.write_bytes(gzip.compress(data))
+    _keep(path, data)
     return data
 
 

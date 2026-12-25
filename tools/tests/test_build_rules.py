@@ -821,6 +821,16 @@ class CleanCaseTests(BuildCase):
         self.assertEqual(case["outcome"], {"type": "held", "checked": "2026-12-20", "headSha": HEAD})
         self.assertEqual((case["answer"], case["near"], case["diagnosis"], case["category"]), ([], [], None, None))
 
+    def test_a_clean_case_built_again_on_another_day_is_checked_against_the_newest_commit_of_that_day(self):
+        self.build(clean())
+        self.at("2027-01-08T09:00:00")
+        newer = "f6" * 20
+        self.hub.responses[f"repos/{REPO}/commits/HEAD"] = {"sha": newer}
+        self.hub.files[(newer, PATH)] = SHORTER
+        self.assertEqual(self.build(clean())["outcome"], {"type": "held", "checked": "2027-01-08", "headSha": newer})
+        self.hub.files[(newer, PATH)] = "nothing is left of it\n"
+        self.rejects(clean(), "no longer on the main branch")
+
     def test_a_clean_case_has_no_answer_line(self):
         self.rejects(clean(answer=bug()["answer"]), "clean cases have no answer line")
 

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
@@ -230,6 +231,40 @@ class StopTests(unittest.TestCase):
                 mock.patch.object(mine, "bugs", lambda: mine.mine_repo("a/b")), contextlib.redirect_stderr(err):
             self.assertEqual(mine.main(["bugs"]), 1)
         self.assertEqual(err.getvalue(), f"{gh.DamagedCache(path)}\n")
+
+
+    def test_a_search_that_github_does_not_answer_is_passed_over_and_a_fault_in_the_code_is_not(self):
+        for error in (gh.NotFound("x"), gh.Unreachable(gh.API + "search/commits", 6, TimeoutError())):
+            with self.subTest(error=repr(error)), mock.patch.object(gh, "search_commits", mock.Mock(side_effect=error)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mine.mine_repo("a/b"), [])
+        for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep"), NotImplementedError()):
+            with self.subTest(error=repr(error)), mock.patch.object(gh, "search_commits", mock.Mock(side_effect=error)), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(type(error)) as caught:
+                mine.mine_repo("a/b")
+            self.assertIs(caught.exception, error)
+
+    def test_a_refusal_after_the_search_stops_the_miner_with_one_line(self):
+        found = {"items": [{"sha": FULL, "commit": {"message": f"This reverts commit {fakes.ORIGINAL}"}}]}
+        used_up, until = Message(), Message()
+        used_up["X-RateLimit-Remaining"], used_up["X-RateLimit-Reset"] = "0", "2800"
+        until["Retry-After"] = "Thu, 01 Jan 1970 00:46:40 GMT"
+        url = f"{gh.API}repos/a/b/commits/{FULL}"
+        for name, headers, told in (
+            ("no limit", Message(), f"GitHub answered with status 403 after 1 try, so it may not accept the token for this (asked for {url})"),
+            ("used up", used_up, "GitHub's request limit is used up. It is lifted in about 31 minutes."),
+            ("until a date", until, "GitHub's request limit is used up. It is lifted in about 31 minutes."),
+        ):
+            err = io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
+                    mock.patch.object(gh, "_token", "ghp_pretend"), mock.patch.dict("os.environ", {"CASES_MAX_WAIT": "120"}), \
+                    mock.patch.object(gh, "search_commits", lambda query, page: found), mock.patch("time.sleep"), \
+                    mock.patch("time.time", lambda: 1000.0), \
+                    mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError(url, 403, "no", headers, None)), \
+                    mock.patch.object(mine, "REPOS", {"a/b": "MIT"}), mock.patch.object(mine, "OUT", Path(tmp, "out")), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mine.main(["bugs"]), 1)
+                self.assertEqual(err.getvalue(), f"{told}\n")
 
 
 class PairTests(unittest.TestCase):

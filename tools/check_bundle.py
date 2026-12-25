@@ -192,6 +192,9 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             for key in ("answer", "near"):
                 places = [build_cases.line_of(ref) for ref in a.get(key, [])]
                 wrong += [build_cases.listed_twice(ref, key) for n, ref in enumerate(a.get(key, [])) if places[n] in places[:n]]
+            answers = [build_cases.line_of(ref) for ref in a.get("answer", [])]
+            near = {build_cases.line_of(ref): ref for ref in a.get("near", [])}  # one that is there twice is told once
+            wrong += [build_cases.answer_and_near(ref) for place, ref in near.items() if place in answers]
             if not wrong:
                 for ref in [*a.get("answer", []), *a.get("near", [])]:
                     build_cases.find(c["files"], ref)

@@ -60,6 +60,6 @@ python tools/check_bundle.py                                      # does the gam
 
 The first three read the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick. If a file in there is damaged, the command stops and names it: delete that file and run the command again.
 
-The last one needs no network. It refuses a repeated key, an unknown key, a broken character and a line that is twice in `answer` or in `near` in the words of the builder.
+The last one needs no network. It refuses a repeated key, an unknown key, a broken character, a line that is twice in `answer` or in `near`, and a line that is in both, in the words of the builder.
 
 `--check` stops at the first thing that is wrong. `--show` and `--blind` still print the diff with line numbers for a draft whose commit can be fetched: `--show` lists any failed checks after it, and `--blind` reports only how many checks failed so it never spoils the answer. The left column is `"side": "old"`, the right column is `"side": "new"`.

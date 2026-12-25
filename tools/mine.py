@@ -195,7 +195,7 @@ def mine_repo(repo: str) -> list[dict]:
         for page in (1, 2, 3):
             try:
                 res = gh.search_commits(f"repo:{repo} {phrase}", page)
-            except (gh.NotFound, RuntimeError):
+            except (gh.NotFound, gh.Unreachable):
                 break
             for item in res["items"]:
                 msg = item["commit"]["message"]
@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         commands[args[0]]()
-    except (gh.BadToken, gh.DamagedCache) as err:
+    except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable) as err:
         print(err, file=sys.stderr)
         return 1
     return 0

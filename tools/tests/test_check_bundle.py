@@ -259,6 +259,18 @@ class HandEditTests(BundleCase):
                 self.assertRegex(str(refused.exception), rf"^{fakes.PATH}:2 \((old|new)\) is listed twice in {key}$")
                 self.assertEqual(set(self.problems()), {f"click-total-none: {refused.exception}"})
 
+    def test_a_line_that_is_both_answer_and_near_is_found_in_the_words_of_the_builder(self):
+        a = self.annotations["click-total-none"]
+        with mock.patch.dict(a, {"near": a["near"] + a["answer"]}), mock.patch.dict(self.bug, {"near": self.bug["near"] + self.bug["answer"]}):
+            with self.assertRaises(build_cases.Bad) as refused:
+                build_cases.build(a)
+            self.assertEqual(str(refused.exception), f"{fakes.PATH}:2 (old) is both an answer and a near line")
+            self.assertEqual(self.problems(), [f"click-total-none: {refused.exception}"])
+            self.assertEqual(self.online(self.bug), self.problems())
+        with mock.patch.dict(a, {"near": a["answer"] * 2}), mock.patch.dict(self.bug, {"near": self.bug["answer"] * 2}):
+            self.assertEqual(self.problems(), [f"click-total-none: {fakes.PATH}:2 (old) is {told}"
+                                               for told in ("listed twice in near", "both an answer and a near line")])
+
     def test_a_key_that_is_there_twice_in_the_annotation_is_found_in_the_words_of_the_builder(self):
         a = build_cases.read_annotation('{"answer": [], ' + json.dumps(self.annotations["click-total-none"])[1:])
         with mock.patch.dict(self.annotations, {"click-total-none": a}):
