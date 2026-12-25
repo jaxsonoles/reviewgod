@@ -94,19 +94,23 @@ const buttonTextVariants = cva(
 
 type ButtonProps = React.ComponentProps<typeof Pressable> &
   React.RefAttributes<typeof Pressable> &
-  VariantProps<typeof buttonVariants>;
+  VariantProps<typeof buttonVariants> & {
+    /** web only: the ids of texts that describe the button, separated by spaces */
+    'aria-describedby'?: string;
+  };
 
 /** An `accessibilityHint` also works on web here, unlike on a plain `Pressable`. */
 function Button({ className, variant, size, ...props }: ButtonProps) {
   const hintId = React.useId();
   const hint = Platform.OS === 'web' ? props.accessibilityHint : undefined;
+  const describedBy = [props['aria-describedby'], hint && hintId].filter(Boolean).join(' ');
   return (
     <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
       <Pressable
         className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
         role="button"
-        {...(hint ? { 'aria-describedby': hintId } : {})}
         {...props}
+        aria-describedby={describedBy || undefined}
       />
       {hint ? <WebHint id={hintId}>{hint}</WebHint> : null}
     </TextClassContext.Provider>
