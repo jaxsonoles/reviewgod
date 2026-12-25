@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
-import { hashInlineContent, renderHeaders } from './headers.mjs';
+import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
 import { createHandler, resolveFile } from './play.mjs';
 
 const FOREVER = 'public, max-age=31536000, immutable';
@@ -172,40 +172,30 @@ describe('answering a request', () => {
     }
   });
 
-  it('sends the CSP and security headers from _headers on pages, assets, and 404 responses', async () => {
+  it('sends every header Cloudflare Pages would send, on pages, files and the 404 page', async () => {
     const port = await start();
-    for (const [path, status] of [['/', 200], [`/${ENTRY}`, 200], ['/nope', 404]] as const) {
+    for (const [path, as] of [['/', '/'], ['/practice', '/practice'], [`/${ENTRY}`, `/${ENTRY}`], ['/nope', '/404.html']]) {
+      const wanted = headersFor(parseHeaders(renderHeaders()), as);
+      expect(Object.keys(wanted)).toContain('content-security-policy');
       const res = await fetch(`http://127.0.0.1:${port}${path}`);
-      expect(res.status).toBe(status);
-      expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-      expect(res.headers.get('strict-transport-security')).toContain('max-age=31536000');
-      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(res.headers.get('x-frame-options')).toBe('DENY');
-      expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
-      expect(res.headers.get('permissions-policy')).toContain('camera=()');
-      expect(res.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+      expect({ path, headers: Object.fromEntries(res.headers) }).toMatchObject({ path, headers: wanted });
       await res.text();
     }
   });
 
-  it('picks up updated _headers when the export is rebuilt', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'got-through-play-headers-'));
-    try {
-      writeFileSync(join(dir, 'index.html'), '<html>ok</html>');
-      writeFileSync(join(dir, '404.html'), '<html>404</html>');
-      writeFileSync(join(dir, '_headers'), renderHeaders());
-      const port = await start(undefined, dir);
-      const first = await fetch(`http://127.0.0.1:${port}/`);
-      const hash = hashInlineContent('globalThis.__EXPO_ROUTER_HYDRATE__=true;');
-      expect(first.headers.get('content-security-policy')).not.toContain(hash);
-      await first.text();
-
-      writeFileSync(join(dir, '_headers'), renderHeaders([hash]));
-      const second = await fetch(`http://127.0.0.1:${port}/`);
-      expect(second.headers.get('content-security-policy')).toContain(hash);
-      await second.text();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  it('follows a rebuilt _headers, and serves nothing without a good one', async () => {
+    const folder = join(root, 'rebuilt');
+    for (const f of ['index.html', '404.html']) write(`rebuilt/${f}`);
+    const port = await start(undefined, folder);
+    const visit = () => fetch(`http://127.0.0.1:${port}/`);
+    expect((await visit()).status).toBe(503);
+    write('rebuilt/_headers', 'not a rule');
+    expect((await visit()).status).toBe(503);
+    for (const script of ['one();', 'two();']) {
+      write('rebuilt/_headers', renderHeaders([hashOf(script)]));
+      const res = await visit();
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-security-policy')).toContain(hashOf(script));
     }
   });
 

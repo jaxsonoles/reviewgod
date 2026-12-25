@@ -1,20 +1,10 @@
-// Shared Cloudflare Pages _headers rules, CSP generation, inline HTML inspection,
-// and header evaluation. Used by prepare_dist.mjs (writes dist/_headers),
-// check_dist.mjs (validates dist/_headers), and play.mjs (serves dist/_headers locally).
+// The headers the hosted game sends: prepare_dist.mjs writes them to dist/_headers for Cloudflare Pages,
+// check_dist.mjs checks that file, and play.mjs sends what it says, so the browser tests run under it.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const FOREVER = 'public, max-age=31536000, immutable';
-
-export const SECURITY_HEADERS = {
-  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
-  'Cross-Origin-Opener-Policy': 'same-origin',
-};
 
 /** @param {unknown} ok @param {string} problem @returns {asserts ok} */
 function need(ok, problem) {
@@ -22,30 +12,21 @@ function need(ok, problem) {
 }
 
 /**
- * Computes a CSP SHA-256 source expression (including quotes) for inline script or style text.
- * Normalizes CRLF/CR to LF to match HTML parser newline preprocessing.
- * @param {string} text
- * @returns {string}
+ * The text of dist/_headers. Cloudflare Pages applies matching rules top to bottom and joins duplicate
+ * header names with commas, so narrower cache rules must detach Cache-Control before replacing it.
+ *
+ * - style-src needs 'unsafe-inline': opening a dialog adds a <style> with the measured width of the
+ *   scrollbar in it (react-remove-scroll-bar), so its hash cannot be known when the game is built.
+ * - Strict-Transport-Security leaves out includeSubDomains: other sites on the same domain are not ours to
+ *   promise for. Previews send it too, which is harmless: their pages.dev addresses only answer over HTTPS.
+ * @param {string[]} [scriptHashes] from inlineScriptHashes()
  */
-export function hashInlineContent(text) {
-  const normalized = text.replace(/\r\n?/g, '\n');
-  return `'sha256-${createHash('sha256').update(normalized, 'utf8').digest('base64')}'`;
-}
-
-/**
- * Builds the strict Content-Security-Policy header value.
- * Script hashes are computed from the built HTML pages so script-src never needs 'unsafe-inline'.
- * @param {Iterable<string>} [scriptHashes]
- * @returns {string}
- */
-export function buildContentSecurityPolicy(scriptHashes = []) {
-  const hashes = [...new Set(scriptHashes)].sort();
-  const scriptSrc = ["'self'", ...hashes].join(' ');
-  return [
+export function renderHeaders(scriptHashes = []) {
+  const policy = [
     "default-src 'self'",
-    `script-src ${scriptSrc}`,
+    ["script-src 'self'", ...scriptHashes].join(' '),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self'",
     "font-src 'self'",
     "connect-src 'self'",
     "manifest-src 'self'",
@@ -55,27 +36,16 @@ export function buildContentSecurityPolicy(scriptHashes = []) {
     "form-action 'none'",
     "object-src 'none'",
   ].join('; ');
-}
-
-/**
- * Renders the Cloudflare Pages `_headers` file for a built export.
- * Cloudflare Pages applies matching rules top to bottom and joins duplicate header names
- * with commas, so narrower cache rules must detach Cache-Control before replacing it.
- * @param {Iterable<string>} [scriptHashes]
- * @returns {string}
- */
-export function renderHeaders(scriptHashes = []) {
-  const csp = buildContentSecurityPolicy(scriptHashes);
-  const securityLines = Object.entries(SECURITY_HEADERS)
-    .map(([name, value]) => `  ${name}: ${value}`)
-    .join('\n');
-
-  return `# Every page, the service worker and the manifest revalidate on each load,
-# and every response carries the security headers.
+  return `# Every page, the service worker and the manifest revalidate on each load.
 /*
   Cache-Control: no-cache
-  Content-Security-Policy: ${csp}
-${securityLines}
+  Content-Security-Policy: ${policy}
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
 
 # Hashed bundles and assets never change at a given address.
 /_expo/*
@@ -88,161 +58,40 @@ ${securityLines}
 `;
 }
 
-const JS_MIME = /^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:$|[;\s])|^text\/(?:javascript1\.[0-5]|jscript|livescript)(?:$|[;\s])/i;
-
-/** @param {string | null} type */
-function isExecutableScriptType(type) {
-  if (type === null) return true;
-  const trimmed = type.trim().toLowerCase();
-  return (
-    trimmed === '' ||
-    trimmed === 'module' ||
-    trimmed === 'importmap' ||
-    trimmed === 'speculationrules' ||
-    JS_MIME.test(trimmed)
-  );
-}
-
-const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+const ATTRIBUTES = `(?:"[^"]*"|'[^']*'|[^'">])*`;
+const TAG = new RegExp(`<!--[\\s\\S]*?-->|<(script|style)\\b(${ATTRIBUTES})>([\\s\\S]*?)</\\1\\s*>|<[a-z](${ATTRIBUTES})>`, 'gi');
+const ATTRIBUTE = /([^\s=/"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"']+))?/g;
 
 /**
- * Parses HTML in a single O(N) pass and extracts inline scripts, inline styles,
- * inline style attributes, inline event handlers, and javascript: URLs.
+ * The code written inside a page: its inline scripts, and the attributes that hold code (onclick="…",
+ * href="javascript:…"), which no hash can allow. For pages React wrote, which always quote and escape.
  * @param {string} html
- * @returns {{
- *   inlineScripts: { body: string; hash: string }[];
- *   inlineStyles: { body: string; hash: string }[];
- *   hasStyleAttr: boolean;
- *   eventHandlers: string[];
- *   javascriptUrls: string[];
- * }}
  */
-export function inspectHtmlInline(html) {
-  /** @type {{ body: string; hash: string }[]} */
-  const inlineScripts = [];
-  /** @type {{ body: string; hash: string }[]} */
-  const inlineStyles = [];
-  let hasStyleAttr = false;
-  /** @type {string[]} */
-  const eventHandlers = [];
-  /** @type {string[]} */
-  const javascriptUrls = [];
-
-  const len = html.length;
-  let i = 0;
-
-  while (i < len) {
-    const lt = html.indexOf('<', i);
-    if (lt === -1) break;
-    i = lt;
-
-    if (html.startsWith('<!--', i)) {
-      const end = html.indexOf('-->', i + 4);
-      i = end === -1 ? len : end + 3;
-      continue;
+export function inlineCode(html) {
+  /** @type {{ scripts: string[]; attributes: string[] }} */
+  const found = { scripts: [], attributes: [] };
+  for (const [, element, ownAttributes, body, otherAttributes] of html.matchAll(TAG)) {
+    const attributes = [...(ownAttributes ?? otherAttributes ?? '').matchAll(ATTRIBUTE)];
+    for (const [text, name, value = ''] of attributes) {
+      if (/^on/i.test(name) || /^["']?\s*javascript:/i.test(value)) found.attributes.push(text);
     }
-
-    const next = html[i + 1];
-    if (next === '!' || next === '?' || next === '/') {
-      const end = html.indexOf('>', i + 2);
-      i = end === -1 ? len : end + 1;
-      continue;
-    }
-
-    // Parse opening tag name.
-    let p = i + 1;
-    if (p >= len || !/[a-zA-Z]/.test(html[p])) {
-      i += 1;
-      continue;
-    }
-    while (p < len && /[a-zA-Z0-9:-]/.test(html[p])) p++;
-    const tag = html.slice(i + 1, p).toLowerCase();
-
-    // Parse attributes up to the closing '>'.
-    /** @type {Map<string, string>} */
-    const attrs = new Map();
-    while (p < len) {
-      while (p < len && /[\s/]/.test(html[p])) p++;
-      if (p >= len || html[p] === '>') break;
-      const nameStart = p;
-      while (p < len && !/[\s=/>]/.test(html[p])) p++;
-      const name = html.slice(nameStart, p).toLowerCase();
-      while (p < len && /\s/.test(html[p])) p++;
-      let value = '';
-      if (html[p] === '=') {
-        p++;
-        while (p < len && /\s/.test(html[p])) p++;
-        if (html[p] === '"' || html[p] === "'") {
-          const quote = html[p++];
-          const valStart = p;
-          const valEnd = html.indexOf(quote, p);
-          if (valEnd === -1) {
-            value = html.slice(valStart);
-            p = len;
-          } else {
-            value = html.slice(valStart, valEnd);
-            p = valEnd + 1;
-          }
-        } else {
-          const valStart = p;
-          while (p < len && !/[\s>]/.test(html[p])) p++;
-          value = html.slice(valStart, p);
-        }
-      }
-      if (name && !attrs.has(name)) attrs.set(name, value);
-    }
-
-    if (p >= len) break;
-    const tagEnd = p + 1;
-
-    for (const [name, value] of attrs) {
-      if (/^on[a-z]+$/.test(name)) eventHandlers.push(`${tag}[${name}]`);
-      if (name === 'style') hasStyleAttr = true;
-      if (URL_ATTRS.has(name)) {
-        const cleaned = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-        if (cleaned.startsWith('javascript:')) javascriptUrls.push(`${tag}[${name}]`);
-      }
-    }
-
-    if (tag === 'script' || tag === 'style') {
-      const closeRe = new RegExp(`<\\/${tag}\\b[^>]*>`, 'gi');
-      closeRe.lastIndex = tagEnd;
-      const closeMatch = closeRe.exec(html);
-      const bodyEnd = closeMatch ? closeMatch.index : len;
-      const body = html.slice(tagEnd, bodyEnd);
-      i = closeMatch ? closeMatch.index + closeMatch[0].length : len;
-
-      if (tag === 'script') {
-        if (!attrs.has('src') && isExecutableScriptType(attrs.has('type') ? attrs.get('type') ?? '' : null) && body.length > 0) {
-          inlineScripts.push({ body, hash: hashInlineContent(body) });
-        }
-      } else if (body.length > 0) {
-        inlineStyles.push({ body, hash: hashInlineContent(body) });
-      }
-    } else {
-      i = tagEnd;
+    if (element?.toLowerCase() === 'script' && body && !attributes.some(([, name]) => name.toLowerCase() === 'src')) {
+      found.scripts.push(body);
     }
   }
-
-  return { inlineScripts, inlineStyles, hasStyleAttr, eventHandlers, javascriptUrls };
+  return found;
 }
 
-/**
- * Collects the sorted, deduplicated SHA-256 CSP hashes of all inline scripts in HTML pages under `distDir`.
- * @param {string} distDir
- * @returns {string[]}
- */
-export function collectInlineScriptHashes(distDir) {
-  /** @type {Set<string>} */
-  const hashes = new Set();
-  for (const entry of readdirSync(distDir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
-    const html = readFileSync(join(entry.parentPath, entry.name), 'utf8');
-    for (const script of inspectHtmlInline(html).inlineScripts) {
-      hashes.add(script.hash);
-    }
-  }
-  return [...hashes].sort();
+/** The Content-Security-Policy source that allows exactly this inline script. @param {string} script */
+export function hashOf(script) {
+  // Browsers turn every line ending into \n before they compute the hash.
+  return `'sha256-${createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64')}'`;
+}
+
+/** The hashes of every inline script in the pages of an export. @param {string} dist */
+export function inlineScriptHashes(dist) {
+  const pages = readdirSync(dist, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.html'));
+  return [...new Set(pages.flatMap((f) => inlineCode(readFileSync(join(dist, f), 'utf8')).scripts.map(hashOf)))].sort();
 }
 
 /**
@@ -328,25 +177,4 @@ export function headersFor(rules, pathname) {
   const out = {};
   for (const [name, list] of values) out[name] = list.join(', ');
   return out;
-}
-
-/**
- * Parses a single Content-Security-Policy header into a map of directive -> source tokens.
- * @param {string} header
- * @returns {Map<string, string[]>}
- */
-export function parseCsp(header) {
-  need(!header.includes(','), `Content-Security-Policy contains a comma (duplicate header?): ${header}`);
-  /** @type {Map<string, string[]>} */
-  const directives = new Map();
-  for (const raw of header.split(';')) {
-    const part = raw.trim();
-    if (part === '') continue;
-    const tokens = part.split(/\s+/);
-    const name = tokens[0].toLowerCase();
-    need(!directives.has(name), `Content-Security-Policy repeats directive ${name}`);
-    directives.set(name, tokens.slice(1));
-  }
-  need(directives.size > 0, 'Content-Security-Policy has no directives');
-  return directives;
 }

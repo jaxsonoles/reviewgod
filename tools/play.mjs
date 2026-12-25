@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { FOREVER, headersFor, parseHeaders } from './headers.mjs';
+import { headersFor, parseHeaders } from './headers.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -47,36 +47,6 @@ export function resolveFile(dist, pathname) {
  */
 export function createHandler(distDir, { open = createReadStream } = {}) {
   const dist = resolve(distDir);
-  const headersPath = join(dist, '_headers');
-  /** @type {{ raw: string; rules: import('./headers.mjs').HeaderRule[] } | null} */
-  let cachedHeaders = null;
-
-  function loadRules() {
-    try {
-      const raw = readFileSync(headersPath, 'utf8');
-      if (cachedHeaders && cachedHeaders.raw === raw) {
-        return cachedHeaders.rules;
-      }
-      const rules = parseHeaders(raw);
-      cachedHeaders = { raw, rules };
-      return rules;
-    } catch {
-      cachedHeaders = null;
-      return null;
-    }
-  }
-
-  /** @param {string} pathname @param {boolean} isHit */
-  function responseHeaders(pathname, isHit) {
-    const rules = loadRules();
-    if (rules) {
-      // Missing pages serve 404.html; evaluate headers for /404.html so missing hashed assets are never cached forever.
-      return headersFor(rules, isHit ? pathname : '/404.html');
-    }
-    const hashed = pathname.startsWith('/_expo/') || pathname.startsWith('/assets/');
-    return { 'cache-control': isHit && hashed ? FOREVER : 'no-cache' };
-  }
-
   return (req, res) => {
     let pathname;
     try {
@@ -87,22 +57,27 @@ export function createHandler(distDir, { open = createReadStream } = {}) {
     }
     const hit = resolveFile(dist, pathname);
     const file = hit ?? join(dist, '404.html');
+    let headers;
+    try {
+      // Read again for every request, as dist/ may have been rebuilt. A missing file gets the headers of
+      // 404.html, so that an old address under /_expo/ is not kept for a year.
+      headers = headersFor(parseHeaders(readFileSync(join(dist, '_headers'), 'utf8')), hit ? pathname : '/404.html');
+    } catch {
+      // Without its policy the game would seem to work here and then break where it is hosted.
+      res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end('dist/_headers is missing or wrong. Run: bun run build:web');
+      return;
+    }
     const stream = open(file);
     // Answer only once the file is open: it can vanish at any moment while dist/ is being rebuilt.
     stream.once('open', () => {
       res.writeHead(hit ? 200 : 404, {
-        ...responseHeaders(pathname, Boolean(hit)),
+        ...headers,
         'content-type': types[extname(file)] ?? 'application/octet-stream',
       });
       pipeline(stream, res, () => {});
     });
     stream.on('error', () => {
-      if (!res.headersSent) {
-        res.writeHead(hit ? 503 : 404, {
-          ...responseHeaders('/404.html', false),
-          'cache-control': 'no-cache',
-        }).end();
-      }
+      if (!res.headersSent) res.writeHead(hit ? 503 : 404, { ...headers, 'cache-control': 'no-cache' }).end();
     });
   };
 }

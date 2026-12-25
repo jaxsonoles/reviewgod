@@ -1,13 +1,10 @@
 // Runs after `expo export` and before `make_sw.mjs`: prepares dist/ for Cloudflare Pages.
 // Copies +not-found.html to 404.html, removes _sitemap.html and duplicate route-group
-// folders such as (tabs)/, computes inline script hashes from the built pages, and writes _headers.
+// folders such as (tabs)/, and writes _headers with the hashes of the inline scripts in the pages.
 import { copyFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectInlineScriptHashes, renderHeaders } from './headers.mjs';
-
-export { renderHeaders } from './headers.mjs';
-export const HEADERS = renderHeaders();
+import { inlineScriptHashes, renderHeaders } from './headers.mjs';
 
 /**
  * Removes Expo route-group folders like `(tabs)/` anywhere inside `dir`.
@@ -51,7 +48,7 @@ export function prepareDist(distDir) {
   }
   removeRouteGroups(distDir, '', removed);
 
-  const scriptHashes = collectInlineScriptHashes(distDir);
+  const scriptHashes = inlineScriptHashes(distDir);
   writeFileSync(join(distDir, '_headers'), renderHeaders(scriptHashes), 'utf8');
 
   return { removed, scriptHashes };
@@ -67,5 +64,5 @@ if (isMain) {
   const dist = process.argv[2] ? resolve(process.argv[2]) : join(import.meta.dirname, '..', 'dist');
   const { removed, scriptHashes } = prepareDist(dist);
   const cleaned = removed.length > 0 ? `, removed ${removed.join(', ')}` : '';
-  console.log(`Prepared export: wrote 404.html and _headers (${scriptHashes.length} inline script hash${scriptHashes.length === 1 ? '' : 'es'})${cleaned}`);
+  console.log(`Prepared export: wrote 404.html and _headers (inline scripts allowed: ${scriptHashes.length})${cleaned}`);
 }

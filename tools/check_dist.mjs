@@ -6,10 +6,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
-import { FOREVER, headersFor, inspectHtmlInline, parseCsp, parseHeaders } from './headers.mjs';
+import { FOREVER, headersFor, inlineCode, inlineScriptHashes, parseHeaders } from './headers.mjs';
 import { extractHtmlAssets, extractRequiredAssets, toUrl } from './sw_manifest.mjs';
-
-export { headersFor, parseHeaders } from './headers.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -72,223 +70,48 @@ const IMMUTABLE_PATHS = [
   '/assets/node_modules/@fonts/Mono.abc.ttf',
 ];
 
-const CSP_HASH = /^'sha(?:256|384|512)-[A-Za-z0-9+/=]+'$/;
-const CSP_NONCE = /^'nonce-[A-Za-z0-9+/=]+'$/;
-const STRICT_REFERRER_POLICIES = new Set([
-  'no-referrer',
-  'same-origin',
-  'strict-origin',
-  'strict-origin-when-cross-origin',
-]);
-const REQUIRED_DISABLED_PERMISSIONS = ['camera', 'geolocation', 'microphone', 'payment', 'usb'];
-
 /**
- * Checks that a Content-Security-Policy header has every required directive and has not been weakened.
- * @param {string | undefined} csp
- * @param {string} path
- * @returns {Map<string, string[]>}
+ * What every address must send besides Cache-Control. Written out here and not taken from headers.mjs, so
+ * that a header made weaker or lost there fails the check. Changing one on purpose takes both files.
+ * @param {string[]} scriptHashes
+ * @returns {Record<string, string>}
  */
-function checkCsp(csp, path) {
-  need(csp, `_headers must give ${path} Content-Security-Policy`);
-  const directives = parseCsp(csp);
-
-  /** @param {string} name @param {string[]} exact */
-  const needExact = (name, exact) => {
-    const tokens = directives.get(name);
-    need(tokens, `_headers ${path} Content-Security-Policy is missing ${name}`);
-    need(
-      tokens.length === exact.length && exact.every((t, i) => tokens[i] === t),
-      `_headers ${path} Content-Security-Policy must set ${name} ${exact.join(' ')} (got ${tokens.join(' ') || 'empty'})`,
-    );
-  };
-
-  needExact('default-src', ["'self'"]);
-  needExact('font-src', ["'self'"]);
-  needExact('connect-src', ["'self'"]);
-  needExact('manifest-src', ["'self'"]);
-  needExact('worker-src', ["'self'"]);
-  needExact('frame-ancestors', ["'none'"]);
-  needExact('base-uri', ["'self'"]);
-  needExact('form-action', ["'none'"]);
-  needExact('object-src', ["'none'"]);
-
-  const scriptSrc = directives.get('script-src');
-  need(scriptSrc && scriptSrc.length > 0, `_headers ${path} Content-Security-Policy is missing script-src`);
-  need(scriptSrc.includes("'self'"), `_headers ${path} Content-Security-Policy script-src must include 'self'`);
-  for (const token of scriptSrc) {
-    need(
-      token === "'self'" || CSP_HASH.test(token),
-      `_headers ${path} Content-Security-Policy script-src must not allow ${token}`,
-    );
-  }
-  for (const sub of ['script-src-elem', 'script-src-attr']) {
-    const tokens = directives.get(sub);
-    if (!tokens) continue;
-    for (const token of tokens) {
-      need(
-        token === "'self'" || token === "'none'" || CSP_HASH.test(token),
-        `_headers ${path} Content-Security-Policy ${sub} must not allow ${token}`,
-      );
-    }
-  }
-
-  const styleSrc = directives.get('style-src');
-  need(styleSrc && styleSrc.length > 0, `_headers ${path} Content-Security-Policy is missing style-src`);
-  need(styleSrc.includes("'self'"), `_headers ${path} Content-Security-Policy style-src must include 'self'`);
-  for (const token of styleSrc) {
-    need(
-      token === "'self'" || token === "'unsafe-inline'" || CSP_HASH.test(token),
-      `_headers ${path} Content-Security-Policy style-src must not allow ${token}`,
-    );
-  }
-
-  const imgSrc = directives.get('img-src');
-  need(imgSrc && imgSrc.length > 0, `_headers ${path} Content-Security-Policy is missing img-src`);
-  need(imgSrc.includes("'self'"), `_headers ${path} Content-Security-Policy img-src must include 'self'`);
-  for (const token of imgSrc) {
-    need(
-      token === "'self'" || token === 'data:',
-      `_headers ${path} Content-Security-Policy img-src must not allow ${token}`,
-    );
-  }
-
-  return directives;
-}
-
-/**
- * Checks that all required non-CSP security headers are present and not weakened on `path`.
- * @param {Record<string, string>} headers
- * @param {string} path
- */
-function checkSecurityHeaders(headers, path) {
-  const hsts = headers['strict-transport-security'];
-  need(hsts, `_headers must give ${path} Strict-Transport-Security`);
-  const maxAge = hsts.match(/(?:^|;)\s*max-age=(\d+)(?:\s*;|$)/i);
-  need(
-    maxAge && Number(maxAge[1]) >= 31536000 && /(?:^|;)\s*includeSubDomains(?:\s*;|$)/i.test(hsts),
-    `_headers must give ${path} Strict-Transport-Security with max-age>=31536000 and includeSubDomains (got ${hsts})`,
-  );
-
-  const xcto = headers['x-content-type-options'];
-  need(xcto?.toLowerCase() === 'nosniff', `_headers must give ${path} X-Content-Type-Options: nosniff (got ${xcto ?? 'none'})`);
-
-  const xfo = headers['x-frame-options'];
-  need(xfo?.toUpperCase() === 'DENY', `_headers must give ${path} X-Frame-Options: DENY (got ${xfo ?? 'none'})`);
-
-  const referrer = headers['referrer-policy'];
-  need(
-    referrer && STRICT_REFERRER_POLICIES.has(referrer.toLowerCase()),
-    `_headers must give ${path} a strict Referrer-Policy (got ${referrer ?? 'none'})`,
-  );
-
-  const permissions = headers['permissions-policy'];
-  need(permissions, `_headers must give ${path} Permissions-Policy`);
-  const features = new Set(
-    permissions
-      .split(',')
-      .map((p) => p.trim().toLowerCase().replace(/\s+/g, ''))
-      .filter(Boolean),
-  );
-  for (const feature of REQUIRED_DISABLED_PERMISSIONS) {
-    need(
-      features.has(`${feature}=()`),
-      `_headers ${path} Permissions-Policy must disable ${feature}=() (got ${permissions})`,
-    );
-  }
-
-  const coop = headers['cross-origin-opener-policy'];
-  need(
-    coop?.toLowerCase() === 'same-origin',
-    `_headers must give ${path} Cross-Origin-Opener-Policy: same-origin (got ${coop ?? 'none'})`,
-  );
-}
+const securityHeaders = (scriptHashes) => ({
+  'Content-Security-Policy':
+    `default-src 'self'; ${["script-src 'self'", ...scriptHashes].join(' ')}; style-src 'self' 'unsafe-inline'; ` +
+    "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'",
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+});
 
 /** @param {string} dist */
 export function checkHeaders(dist) {
   const rules = parseHeaders(readFileSync(join(dist, '_headers'), 'utf8'));
-  /** @type {Set<string>} */
-  const policyScriptHashes = new Set();
+  /** @param {string} path @param {string} name @param {string} value */
+  const needHeader = (path, name, value) => {
+    const got = headersFor(rules, path)[name.toLowerCase()];
+    need(got === value, `_headers must give ${path} ${name}: ${value} (got ${got ?? 'none'})`);
+  };
+  for (const path of NO_CACHE_PATHS) needHeader(path, 'Cache-Control', 'no-cache');
+  for (const path of IMMUTABLE_PATHS) needHeader(path, 'Cache-Control', FOREVER);
 
-  for (const path of NO_CACHE_PATHS) {
-    const cc = headersFor(rules, path)['cache-control'];
-    need(cc === 'no-cache', `_headers must give ${path} Cache-Control: no-cache (got ${cc ?? 'none'})`);
+  const pages = listFiles(dist).filter((f) => f.endsWith('.html'));
+  for (const page of pages) {
+    const [attribute] = inlineCode(readFileSync(join(dist, page), 'utf8')).attributes;
+    need(!attribute, `${page} has code in an attribute, which Content-Security-Policy blocks: ${attribute}`);
   }
-  for (const path of IMMUTABLE_PATHS) {
-    const cc = headersFor(rules, path)['cache-control'];
-    need(cc === FOREVER, `_headers must give ${path} Cache-Control: ${FOREVER} (got ${cc ?? 'none'})`);
+  // The policy must list the inline scripts that are in the pages now: one more and it allows what nobody
+  // uses, one less and the browser blocks a script. Each page answers with and without .html.
+  const wanted = Object.entries(securityHeaders(inlineScriptHashes(dist)));
+  const addresses = pages.map(toUrl).flatMap((url) => [url, url.replace(/\.html$/, '')]);
+  for (const path of new Set([...NO_CACHE_PATHS, ...IMMUTABLE_PATHS, ...addresses])) {
+    for (const [name, value] of wanted) needHeader(path, name, value);
   }
-  for (const path of [...NO_CACHE_PATHS, ...IMMUTABLE_PATHS]) {
-    const headers = headersFor(rules, path);
-    const directives = checkCsp(headers['content-security-policy'], path);
-    for (const t of directives.get('script-src') ?? []) {
-      if (CSP_HASH.test(t)) policyScriptHashes.add(t);
-    }
-    checkSecurityHeaders(headers, path);
-  }
-
-  // Every exported HTML page must run cleanly under its own effective CSP (both at its .html
-  // address and at its clean URL), and every script hash in _headers must match an inline script
-  // that is actually present in the export.
-  /** @type {Set<string>} */
-  const usedScriptHashes = new Set();
-  for (const page of listFiles(dist).filter((f) => f.endsWith('.html'))) {
-    const htmlUrl = toUrl(page);
-    const urls = [htmlUrl];
-    if (page === 'index.html') urls.push('/');
-    else if (page !== '+not-found.html' && page !== '404.html') urls.push(htmlUrl.replace(/\.html$/, ''));
-
-    const inline = inspectHtmlInline(readFileSync(join(dist, page), 'utf8'));
-    need(
-      inline.eventHandlers.length === 0,
-      `${page} has inline event handler ${inline.eventHandlers[0]}, which Content-Security-Policy would block`,
-    );
-    need(
-      inline.javascriptUrls.length === 0,
-      `${page} has a javascript: URL in ${inline.javascriptUrls[0]}, which Content-Security-Policy would block`,
-    );
-    for (const script of inline.inlineScripts) usedScriptHashes.add(script.hash);
-
-    for (const url of urls) {
-      const headers = headersFor(rules, url);
-      const directives = checkCsp(headers['content-security-policy'], url);
-      const scriptSrc = directives.get('script-src') ?? [];
-      const allowedScriptHashes = new Set(scriptSrc.filter((t) => CSP_HASH.test(t)));
-      for (const h of allowedScriptHashes) policyScriptHashes.add(h);
-
-      const styleSrc = directives.get('style-src') ?? [];
-      const allowedStyleHashes = new Set(styleSrc.filter((t) => CSP_HASH.test(t)));
-      // In CSP Level 2+, any hash or nonce in style-src causes browsers to ignore 'unsafe-inline'.
-      const styleAllowsUnsafeInline =
-        styleSrc.includes("'unsafe-inline'") && !styleSrc.some((t) => CSP_HASH.test(t) || CSP_NONCE.test(t));
-
-      for (const script of inline.inlineScripts) {
-        need(
-          allowedScriptHashes.has(script.hash),
-          `${page} has an inline script (${script.hash}) that Content-Security-Policy would block at ${url}`,
-        );
-      }
-      if (!styleAllowsUnsafeInline) {
-        for (const style of inline.inlineStyles) {
-          need(
-            allowedStyleHashes.has(style.hash),
-            `${page} has an inline style (${style.hash}) that Content-Security-Policy would block at ${url}`,
-          );
-        }
-        need(
-          !inline.hasStyleAttr,
-          `${page} has an inline style attribute that Content-Security-Policy would block at ${url}`,
-        );
-      }
-    }
-  }
-
-  for (const hash of policyScriptHashes) {
-    need(
-      usedScriptHashes.has(hash),
-      `_headers script-src lists ${hash}, which does not match any inline script in the export`,
-    );
-  }
-
   return rules;
 }
 

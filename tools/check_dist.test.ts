@@ -7,11 +7,10 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
   BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkHeaders, checkNoSourceMaps, checkNothingLocal,
-  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, headersFor, listFiles, parseHeaders,
+  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, listFiles,
 } from './check_dist.mjs';
-import { hashInlineContent, renderHeaders } from './headers.mjs';
+import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
 import { writeServiceWorker } from './make_sw.mjs';
-import { HEADERS } from './prepare_dist.mjs';
 
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
@@ -39,6 +38,8 @@ function put(dir: string, files: Record<string, string>) {
     writeFileSync(full, content);
   }
 }
+
+const HEADERS = renderHeaders();
 
 /** A small export with a real service worker, made after `changes` are applied. */
 function fakeExport(changes: Record<string, string> = {}): string {
@@ -201,89 +202,59 @@ describe('the Cloudflare Pages _headers file', () => {
     expect(() => checkHeaders(withHeaders(cachedSw))).toThrow(/\/sw\.js Cache-Control: no-cache/);
   });
 
-  it('catches missing or weakened security headers', () => {
-    const drop = (name: string) => HEADERS.replace(new RegExp(`^  ${name}:.*\\n`, 'm'), '');
-    const swap = (from: string, to: string) => {
+  it('catches a security header that is missing, weaker, or only sent for some addresses', () => {
+    const lines = HEADERS.split('\n').filter((l) => /^ {2}[A-Z][\w-]+: /.test(l) && !l.includes('Cache-Control'));
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual([
+      'Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options',
+      'Referrer-Policy', 'Permissions-Policy', 'Cross-Origin-Opener-Policy',
+    ]);
+    for (const line of lines) {
+      const name = line.trim().split(':')[0];
+      const problem = new RegExp(`^_headers must give / ${name}: .* \\(got none\\)$`);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(`${line}\n`, '')))).toThrow(problem);
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n/licenses\n  ! ${name}\n`))).toThrow(`_headers must give /licenses ${name}: `);
+      // Sent twice, Cloudflare Pages joins the values with a comma.
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n/licenses\n${line}\n`))).toThrow(`_headers must give /licenses ${name}: `);
+    }
+    for (const [from, to] of [
+      ['max-age=31536000\n', 'max-age=300\n'], ['DENY', 'SAMEORIGIN'], ['strict-origin-when-cross-origin', 'unsafe-url'],
+      ['camera=(), ', ''], ['Opener-Policy: same-origin', 'Opener-Policy: unsafe-none'],
+    ]) {
       expect(HEADERS).toContain(from);
-      return HEADERS.replace(from, to);
-    };
-    expect(() => checkHeaders(withHeaders(drop('Content-Security-Policy')))).toThrow(/Content-Security-Policy/);
-    expect(() => checkHeaders(withHeaders(drop('Strict-Transport-Security')))).toThrow(/Strict-Transport-Security/);
-    expect(() => checkHeaders(withHeaders(swap('max-age=31536000; includeSubDomains', 'max-age=300; includeSubDomains')))).toThrow(/Strict-Transport-Security/);
-    expect(() => checkHeaders(withHeaders(drop('X-Content-Type-Options')))).toThrow(/X-Content-Type-Options/);
-    expect(() => checkHeaders(withHeaders(drop('X-Frame-Options')))).toThrow(/X-Frame-Options/);
-    expect(() => checkHeaders(withHeaders(swap('X-Frame-Options: DENY', 'X-Frame-Options: SAMEORIGIN')))).toThrow(/X-Frame-Options/);
-    expect(() => checkHeaders(withHeaders(drop('Referrer-Policy')))).toThrow(/Referrer-Policy/);
-    expect(() => checkHeaders(withHeaders(swap('strict-origin-when-cross-origin', 'unsafe-url')))).toThrow(/Referrer-Policy/);
-    expect(() => checkHeaders(withHeaders(drop('Permissions-Policy')))).toThrow(/Permissions-Policy/);
-    expect(() => checkHeaders(withHeaders(swap('camera=(), ', '')))).toThrow(/camera=\(\)/);
-    expect(() => checkHeaders(withHeaders(drop('Cross-Origin-Opener-Policy')))).toThrow(/Cross-Origin-Opener-Policy/);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(from, to)))).toThrow(/^_headers must give \/ /);
+    }
   });
 
-  it('catches weakened CSP directives', () => {
-    const swap = (from: string, to: string) => {
+  it('catches a Content-Security-Policy that allows more, or blocks what the game needs', () => {
+    for (const [from, to] of [
+      ["script-src 'self'", "script-src 'self' 'unsafe-inline'"], ["script-src 'self'", "script-src 'self' 'unsafe-eval'"],
+      ["script-src 'self'", "script-src 'self' https://cdn.example.com"], ["script-src 'self'", "script-src-elem *; script-src 'self'"],
+      ["connect-src 'self'", 'connect-src *'], ["img-src 'self'", "img-src 'self' data:"], ["frame-ancestors 'none'", "frame-ancestors 'self'"],
+      ["object-src 'none'", "object-src 'self'"], ["form-action 'none'; ", ''], ["base-uri 'self'; ", ''],
+      // The pages hold <style> elements and style attributes.
+      ["style-src 'self' 'unsafe-inline'", "style-src 'self'"],
+    ]) {
       expect(HEADERS).toContain(from);
-      return HEADERS.replace(from, to);
-    };
-    expect(() => checkHeaders(withHeaders(swap("script-src 'self'", "script-src 'self' 'unsafe-inline'")))).toThrow(/script-src must not allow 'unsafe-inline'/);
-    expect(() => checkHeaders(withHeaders(swap("script-src 'self'", "script-src 'self' 'unsafe-eval'")))).toThrow(/script-src must not allow 'unsafe-eval'/);
-    expect(() => checkHeaders(withHeaders(swap("script-src 'self'", "script-src 'self' https://cdn.example.com")))).toThrow(/script-src must not allow https:\/\/cdn\.example\.com/);
-    expect(() => checkHeaders(withHeaders(swap("frame-ancestors 'none'", "frame-ancestors 'self'")))).toThrow(/frame-ancestors 'none'/);
-    expect(() => checkHeaders(withHeaders(swap("object-src 'none'", "object-src 'self'")))).toThrow(/object-src 'none'/);
-    expect(() => checkHeaders(withHeaders(swap("form-action 'none'", "form-action 'self'")))).toThrow(/form-action 'none'/);
-    expect(() => checkHeaders(withHeaders(swap("connect-src 'self'", "connect-src 'self' https://api.example.com")))).toThrow(/connect-src 'self'/);
-    expect(() => checkHeaders(withHeaders(swap("font-src 'self'", "font-src 'self' https://fonts.gstatic.com")))).toThrow(/font-src 'self'/);
-    expect(() => checkHeaders(withHeaders(swap("img-src 'self' data:", "img-src 'self' https:")))).toThrow(/img-src must not allow https:/);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(from, to)))).toThrow(/^_headers must give \/ Content-Security-Policy: /);
+    }
   });
 
-  it('checks every built HTML page against the CSP for inline scripts, inline styles, event handlers, and hash drift', () => {
-    const hydrate = 'globalThis.__EXPO_ROUTER_HYDRATE__=true;';
-    const hydrateHash = hashInlineContent(hydrate);
-    const htmlWithHydrate = `<html><body><script type="module">${hydrate}</script></body></html>`;
+  it('must allow exactly the inline scripts that are in the pages', () => {
+    const start = 'globalThis.start=true;';
+    const inline = { 'index.html': '<p>Queue</p>', 'review/a.html': `<script type="module">${start}</script>` };
+    checkHeaders(withHeaders(renderHeaders([hashOf(start)]), inline));
+    expect(() => checkHeaders(withHeaders(HEADERS, inline))).toThrow(hashOf(start));
+    expect(() => checkHeaders(withHeaders(renderHeaders([hashOf('old();')]), inline))).toThrow(hashOf('old();'));
+    expect(() => checkHeaders(withHeaders(renderHeaders([hashOf(start)]), { 'index.html': '<p>Queue</p>' }))).toThrow(hashOf(start));
+    // A rule for one page only must not take its policy away.
+    const weaker = `${renderHeaders([hashOf(start)])}\n/review/*\n  ! Content-Security-Policy\n`;
+    expect(() => checkHeaders(withHeaders(weaker, inline))).toThrow(/^_headers must give \/review\/\S+ Content-Security-Policy: .* \(got none\)$/);
+  });
 
-    // Matching computed hash passes.
-    checkHeaders(withHeaders(renderHeaders([hydrateHash]), { 'index.html': htmlWithHydrate }));
-
-    // Unhashed inline script fails.
-    expect(() => checkHeaders(withHeaders(HEADERS, { 'index.html': htmlWithHydrate }))).toThrow(/inline script.*would block/);
-
-    // Drifted inline script content fails.
-    expect(() =>
-      checkHeaders(withHeaders(renderHeaders([hydrateHash]), { 'index.html': '<html><body><script type="module">globalThis.__EXPO_ROUTER_HYDRATE__=false;</script></body></html>' })),
-    ).toThrow(/inline script.*would block/);
-
-    // Stale/unused hash in _headers fails.
-    expect(() => checkHeaders(withHeaders(renderHeaders([hydrateHash]), { 'index.html': '<html><body>clean</body></html>' }))).toThrow(
-      /does not match any inline script in the export/,
-    );
-
-    // Inline event handlers and javascript: URLs fail.
-    expect(() => checkHeaders(withHeaders(HEADERS, { 'index.html': '<html><body><button onclick="alert(1)">x</button></body></html>' }))).toThrow(
-      /inline event handler button\[onclick\]/,
-    );
-    expect(() => checkHeaders(withHeaders(HEADERS, { 'index.html': '<html><body><a href="javascript:alert(1)">x</a></body></html>' }))).toThrow(
-      /javascript: URL in a\[href\]/,
-    );
-
-    // Inline <style> and style= attributes fail when style-src does not allow them.
-    const strictStyle = HEADERS.replace("style-src 'self' 'unsafe-inline'", "style-src 'self'");
-    expect(() => checkHeaders(withHeaders(strictStyle, { 'index.html': '<html><head><style>body{margin:0}</style></head></html>' }))).toThrow(
-      /inline style.*would block/,
-    );
-    expect(() => checkHeaders(withHeaders(strictStyle, { 'index.html': '<html><body><div style="color:red"></div></body></html>' }))).toThrow(
-      /inline style attribute.*would block/,
-    );
-
-    // Hashed inline <style> passes when style-src lists its exact hash and no style= attribute is used.
-    const styleHash = hashInlineContent('body{margin:0}');
-    const hashedStyle = HEADERS.replace("style-src 'self' 'unsafe-inline'", `style-src 'self' ${styleHash}`);
-    checkHeaders(withHeaders(hashedStyle, { 'index.html': '<html><head><style>body{margin:0}</style></head></html>' }));
-
-    // Adding a hash alongside 'unsafe-inline' in style-src disables 'unsafe-inline' in browsers, so style= must fail.
-    const mixedStyle = HEADERS.replace("style-src 'self' 'unsafe-inline'", `style-src 'self' 'unsafe-inline' ${styleHash}`);
-    expect(() => checkHeaders(withHeaders(mixedStyle, { 'index.html': '<html><head><style>body{margin:0}</style></head><body><div style="color:red"></div></body></html>' }))).toThrow(
-      /inline style attribute.*would block/,
-    );
+  it('catches code in an attribute, which no hash can allow', () => {
+    for (const html of ['<button onclick="alert(1)">', '<a href="javascript:alert(1)">']) {
+      expect(() => checkHeaders(withHeaders(HEADERS, { 'about.html': html }))).toThrow(/^about\.html has code in an attribute/);
+    }
   });
 
   it('catches invalid Cloudflare Pages syntax and platform limits', () => {

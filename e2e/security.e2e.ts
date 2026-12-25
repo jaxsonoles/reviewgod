@@ -32,7 +32,7 @@ interface CspViolation {
 const { day, plan } = dayWith(['caught', 'got-through', 'false-alarm']);
 
 /** Records every Content Security Policy violation across every page in the context. */
-async function watchCspViolations(context: BrowserContext): Promise<() => Promise<CspViolation[]>> {
+async function watchCspViolations(context: BrowserContext): Promise<CspViolation[]> {
   const seen: CspViolation[] = [];
   await context.exposeBinding('__recordCspViolation', (_source, violation: CspViolation) => {
     seen.push(violation);
@@ -51,7 +51,7 @@ async function watchCspViolations(context: BrowserContext): Promise<() => Promis
       });
     });
   });
-  return async () => seen;
+  return seen;
 }
 
 async function catchShares(page: Page): Promise<() => Promise<string[]>> {
@@ -73,36 +73,13 @@ const answer = (item: GameCase, good: boolean) => {
   return { item, verdict, decision: decisionFor(item, verdict)! };
 };
 
-test('every response sends the strict CSP and security headers', async ({ request }) => {
-  for (const [path, status] of [
-    ['/', 200],
-    ['/licenses', 200],
-    ['/sw-register.js', 200],
-    ['/no-such-page', 404],
-  ] as const) {
+test('every kind of response sends the policy, and it allows no inline script but the known ones', async ({ request }) => {
+  for (const [path, status] of [['/', 200], ['/licenses', 200], ['/sw-register.js', 200], ['/no-such-page', 404]] as const) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(status);
-    const headers = res.headers();
-    const csp = headers['content-security-policy'] ?? '';
-    expect(csp, `${path} CSP`).toContain("default-src 'self'");
-    expect(csp, `${path} CSP`).toContain("frame-ancestors 'none'");
-    expect(csp, `${path} CSP`).toContain("object-src 'none'");
-    expect(csp, `${path} CSP`).toContain("form-action 'none'");
-    expect(csp, `${path} CSP`).toContain("base-uri 'self'");
-    expect(csp, `${path} CSP`).toContain("worker-src 'self'");
-    const scriptSrc = csp
-      .split(';')
-      .map((d) => d.trim())
-      .find((d) => d.startsWith('script-src '));
-    expect(scriptSrc, `${path} script-src`).toBeDefined();
-    expect(scriptSrc).not.toContain("'unsafe-inline'");
-    expect(scriptSrc).not.toContain("'unsafe-eval'");
-    expect(headers['strict-transport-security'], `${path} HSTS`).toContain('max-age=');
-    expect(headers['x-content-type-options'], `${path} XCTO`).toBe('nosniff');
-    expect(headers['x-frame-options'], `${path} XFO`).toBe('DENY');
-    expect(headers['referrer-policy'], `${path} Referrer-Policy`).toBe('strict-origin-when-cross-origin');
-    expect(headers['permissions-policy'], `${path} Permissions-Policy`).toContain('camera=()');
-    expect(headers['cross-origin-opener-policy'], `${path} COOP`).toBe('same-origin');
+    const policy = res.headers()['content-security-policy'];
+    expect(policy, path).toMatch(/(^|; )script-src 'self' 'sha256-[\w+/]+='(;|$)/);
+    expect(policy, path).toContain("frame-ancestors 'none'");
   }
 });
 
@@ -129,7 +106,7 @@ test.describe('service worker registration under CSP', () => {
     });
 
     await expect(page.getByText('First day on the team')).toBeVisible();
-    expect(await violations()).toEqual([]);
+    expect(violations).toEqual([]);
   });
 });
 
@@ -176,14 +153,17 @@ test('a full shift, on-call run, share, and Licences screen run with zero CSP vi
     await expect(heading(page, title, 1)).toBeVisible();
   }
 
-  // Theme switching and save export on Performance review also stay violation-free
+  // Themes, saving to a file, and a dialog, which adds a style element of its own while it is open
   await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByRole('radio', { name: 'System' }).click();
   const download = page.waitForEvent('download');
   await button(page, 'Export').click();
   expect((await download).suggestedFilename()).toMatch(/^got-through-\d{4}-\d{2}-\d{2}\.json$/);
+  await button(page, 'Reset').click();
+  await expect(button(page, 'Reset everything')).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('overscroll-behavior', 'contain');
 
-  expect(await violations()).toEqual([]);
+  expect(violations).toEqual([]);
 });
 
 test('framing the site from another origin is blocked by frame-ancestors none', async ({ page, baseURL, errors }) => {
