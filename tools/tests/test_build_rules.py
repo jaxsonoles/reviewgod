@@ -1,0 +1,370 @@
+"""build_cases.build(): the rules a case must meet (docs/CURATION.md) and what it becomes."""
+import contextlib
+import io
+import json
+import re
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+import fakes
+import build_cases
+import gh
+from build_cases import Bad
+from fakes import FIX, FIX_PARENT, HEAD, ORIGINAL, PARENT, PATH, REPO, bug, clean
+
+SHORTER = "def total(items):\n    return sum(items or ())\n"
+OTHER = "src/click/utils.py"
+
+
+class BuildCase(unittest.TestCase):
+    def setUp(self):
+        self.hub = fakes.github()
+        for target, name, value in (
+            (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
+            (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
+            (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
+        ):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def build(self, a):
+        self.printed = io.StringIO()
+        with contextlib.redirect_stdout(self.printed):
+            return build_cases.build(a)
+
+    def rejects(self, a, why):
+        with self.assertRaisesRegex(Bad, why):
+            self.build(a)
+
+    def commit(self, sha):
+        return self.hub.responses[f"repos/{REPO}/commits/{sha}"]
+
+    def pulls(self, *prs):
+        self.hub.responses[f"repos/{REPO}/commits/{ORIGINAL}/pulls"] = list(prs)
+
+
+def pr(number, repo=REPO, merged="2020-01-01T12:00:00Z", base="main"):
+    return {"number": number, "html_url": f"https://github.com/{repo}/pull/{number}", "merged_at": merged,
+            "base": {"ref": base, "repo": {"full_name": repo}}}
+
+
+class SmallPartsTests(BuildCase):
+    def test_need_raises_the_reason_only_when_a_rule_is_broken(self):
+        self.assertIsNone(build_cases.need(True, "fine"))
+        with self.assertRaisesRegex(Bad, "^the reason$"):
+            build_cases.need(False, "the reason")
+
+    def test_a_reference_has_the_link_date_and_first_line_of_the_commit(self):
+        self.assertEqual(build_cases.ref(REPO, self.commit(ORIGINAL)), {
+            "sha": ORIGINAL, "url": f"https://github.com/{REPO}/commit/{ORIGINAL}",
+            "date": "2020-01-01T12:00:00Z", "subject": "Drop a redundant check (#77)"})
+
+    def pull(self):
+        return build_cases.pull(REPO, self.commit(ORIGINAL))
+
+    def test_the_merged_pull_request_of_the_commit_is_used(self):
+        self.pulls(pr(75, merged=None), pr(76, repo="someone/click"), pr(77, base="8.1.x"))
+        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "8.1.x"})
+
+    def test_the_repository_name_is_compared_without_regard_to_case(self):
+        self.pulls(pr(77, repo="Pallets/Click"))
+        self.assertEqual(self.pull()["number"], 77)
+
+    def test_a_commit_without_a_merged_pull_request_here_has_none(self):
+        self.assertIsNone(self.pull())  # GitHub answers 404
+        for prs in ([], [pr(75, merged=None)], [pr(76, repo="someone/click")]):
+            with self.subTest(prs=len(prs)):
+                self.pulls(*prs)
+                self.assertIsNone(self.pull())
+
+
+class BugCaseTests(BuildCase):
+    def test_the_reference_bug_is_accepted_and_facts_come_from_the_commits(self):
+        self.pulls(pr(77))
+        case = self.build(bug())
+        self.assertEqual(case["title"], "Drop a redundant check")
+        self.assertEqual(case["license"], "BSD-3-Clause")
+        self.assertEqual(case["pr"]["number"], 77)
+        self.assertEqual(case["original"]["sha"], ORIGINAL)
+        self.assertEqual(case["since"], 1)
+        self.assertEqual((case["files"][0]["add"], case["files"][0]["del"]), (0, 2))
+        outcome = case["outcome"]
+        self.assertEqual((outcome["type"], outcome["fix"]["sha"], outcome["daysLive"]), ("hotfix", FIX, 12))
+        self.assertEqual((outcome["files"][0]["add"], outcome["files"][0]["del"]), (2, 0))
+
+    def test_answer_and_near_lines_are_kept_without_their_code(self):
+        case = self.build(bug())
+        self.assertEqual(case["answer"], [{"path": PATH, "side": "old", "line": 2}])
+        self.assertEqual(case["near"], [{"path": PATH, "side": "new", "line": 2}])
+
+    def test_only_a_trailing_pull_request_number_is_cut_from_the_title(self):
+        for subject, title in (("Fix (#12) twice (#77)", "Fix (#12) twice"), ("Fixed #33159 -- Alias", "Fixed #33159 -- Alias")):
+            with self.subTest(subject=subject):
+                self.commit(ORIGINAL)["commit"]["message"] = subject
+                self.assertEqual(self.build(bug())["title"], title)
+
+    def test_the_repository_must_be_on_the_licence_list(self):
+        self.rejects(bug(repo="someone/private"), "not on the permissive licence list")
+        self.rejects(bug(repo="getpelican/pelican"), "not on the permissive licence list")
+
+    def test_the_kind_must_be_bug_or_clean(self):
+        self.rejects(bug(kind="maybe"), "kind must be bug or clean")
+
+    def test_every_written_field_is_required(self):
+        for field in ("prompt", "hint", "happened", "why", "lesson"):
+            missing = bug()
+            del missing[field]
+            for a in (missing, bug(**{field: ""}), bug(**{field: " \n"})):
+                with self.subTest(field=field, value=a.get(field)):
+                    self.rejects(a, f"{field} is missing")
+
+    def test_the_length_limits_are_the_ones_in_the_curation_guide(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        for field in ("prompt", "hint", "happened", "why", "lesson"):
+            limit = int(re.search(rf"^- `{field}` \(max (\d+)", guide, re.M)[1])
+            with self.subTest(field=field, limit=limit):
+                self.assertEqual(self.build(bug(**{field: "x" * limit}))[field], "x" * limit)
+                self.rejects(bug(**{field: "x" * (limit + 1)}), f"{field} is {limit + 1} chars, limit {limit}")
+
+    def test_the_categories_are_the_ones_in_the_curation_guide(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        listed = re.search(r"^- `category`: one of (.+)\.$", guide, re.M)[1].split(", ")
+        self.assertEqual(sorted(listed), sorted(build_cases.CATEGORIES))
+        for category in listed:
+            self.assertEqual(self.build(bug(category=category))["category"], category)
+        for category in ("None-Handling", "other", "", None):
+            with self.subTest(category=category):
+                self.rejects(bug(category=category), "category must be one of")
+
+    def test_difficulty_is_one_two_or_three(self):
+        for d in (1, 2, 3):
+            self.assertEqual(self.build(bug(difficulty=d))["difficulty"], d)
+        for d in (0, 4, 1.5, "2", None):
+            with self.subTest(difficulty=d):
+                self.rejects(bug(difficulty=d), "difficulty must be")
+
+    def test_since_is_a_whole_number_from_one(self):
+        self.assertEqual(self.build(bug(since=7))["since"], 7)
+        for since in (0, -1, 1.0, "2", True, None):
+            with self.subTest(since=since):
+                self.rejects(bug(since=since), "since must be an integer")
+
+    def test_the_original_must_have_exactly_one_parent(self):
+        for parents in ([], [{"sha": PARENT}, {"sha": HEAD}]):
+            with self.subTest(parents=len(parents)):
+                self.commit(ORIGINAL)["parents"] = parents
+                self.rejects(bug(), "original must have one parent")
+
+    def test_only_source_files_the_change_touched_can_be_shown(self):
+        for path in ("tests/test_core.py", "src/click/never_touched.py"):
+            with self.subTest(path=path):
+                self.rejects(bug(show=[PATH, path]), "show must be a subset")
+
+    def test_files_left_out_are_counted_and_source_files_left_out_are_named(self):
+        self.assertEqual(self.build(bug())["hiddenFiles"], 1)
+        self.assertEqual(self.printed.getvalue(), "")
+        self.commit(ORIGINAL)["files"].append({"filename": OTHER})
+        self.assertEqual(self.build(bug())["hiddenFiles"], 2)
+        self.assertIn(OTHER, self.printed.getvalue())
+
+    def test_a_bug_has_one_to_four_answer_lines(self):
+        line = bug()["answer"][0]
+        for count in (1, 4):
+            self.assertEqual(len(self.build(bug(answer=[line] * count))["answer"]), count)
+        for count in (0, 5):
+            with self.subTest(count=count):
+                self.rejects(bug(answer=[line] * count), "one to four answer lines")
+
+    def test_answer_and_near_lines_must_match_the_diff(self):
+        wrong = {"path": PATH, "side": "old", "line": 2, "code": "if items:"}
+        self.rejects(bug(answer=[wrong]), "annotation says")
+        self.rejects(bug(near=[wrong]), "annotation says")
+
+    def test_near_lines_are_optional(self):
+        a = bug()
+        del a["near"]
+        self.assertEqual(self.build(a)["near"], [])
+
+    def diagnosis(self, options, correct=1):
+        return bug(diagnosis={"question": "What breaks?", "options": options, "correct": correct})
+
+    def test_a_diagnosis_has_three_options_and_points_at_one(self):
+        for options, correct in ((["a", "b"], 1), (["a", "b", "c", "d"], 1), (["a", "b", "c"], 3), (["a", "b", "c"], -1),
+                                 (["a", "b", "c"], None)):
+            with self.subTest(options=options, correct=correct):
+                self.rejects(self.diagnosis(options, correct), "three options and a correct index")
+
+    def test_an_option_holds_at_most_150_characters(self):
+        self.build(self.diagnosis(["x" * 150] * 3))
+        self.rejects(self.diagnosis(["x" * 151, "x" * 150, "x" * 150]), "limited to 150")
+
+    def test_the_correct_option_may_not_stand_out_by_being_long(self):
+        self.build(self.diagnosis(["x" * 10, "x" * 15, "x" * 10]))
+        self.rejects(self.diagnosis(["x" * 10, "x" * 16, "x" * 10]), "gives it away")
+        # A long wrong option gives nothing away.
+        self.build(self.diagnosis(["x" * 40, "x" * 10, "x" * 10]))
+
+    def test_the_quote_is_found_across_line_breaks_and_stored_on_one_line(self):
+        case = self.build(bug(quote="Callers do pass\n  None when the option"))
+        self.assertEqual(case["outcome"]["quote"], "Callers do pass None when the option")
+
+    def test_the_quote_must_be_word_for_word_from_the_fix_message(self):
+        for quote in ("Callers never pass None at all.", "callers do pass none when", "Drop a redundant check"):
+            with self.subTest(quote=quote):
+                self.rejects(bug(quote=quote), "quote is not in the fix commit message")
+
+    def test_the_quote_has_at_least_15_characters(self):
+        self.build(bug(quote="Callers do pass"))
+        self.rejects(bug(quote="Callers do pas"), "quote is not in")
+
+    def test_the_fix_may_be_as_old_as_the_change_but_no_older(self):
+        self.commit(FIX)["commit"]["committer"]["date"] = "2020-01-01T12:00:00Z"
+        self.assertEqual(self.build(bug())["outcome"]["daysLive"], 0)
+        self.commit(FIX)["commit"]["committer"]["date"] = "2020-01-01T11:59:59Z"
+        self.rejects(bug(), "fix is older than the original")
+
+    def test_days_live_counts_whole_days_whatever_offset_the_dates_are_in(self):
+        self.commit(FIX)["commit"]["committer"]["date"] = "2020-01-03T01:00:00+14:00"  # 11:00 on the 2nd, UTC
+        self.assertEqual(self.build(bug())["outcome"]["daysLive"], 0)
+
+    def test_the_outcome_is_a_revert_or_a_hotfix(self):
+        self.assertEqual(self.build(bug(outcome="revert"))["outcome"]["type"], "revert")
+        self.rejects(bug(outcome="held"), "outcome must be revert or hotfix")
+
+    def test_a_fix_that_touches_no_source_file_is_rejected(self):
+        self.commit(FIX)["files"] = [{"filename": "docs/index.rst"}, {"filename": "tests/test_core.py"}]
+        self.rejects(bug(), "fix touches no source file")
+
+    def test_the_fix_shows_the_files_the_player_saw_or_all_its_source_files_if_none_match(self):
+        self.hub.files.update({(FIX_PARENT, OTHER): "a = 1\n", (FIX, OTHER): "a = 2\n"})
+        self.commit(FIX)["files"] = [{"filename": OTHER}, {"filename": PATH}]
+        self.assertEqual([f["path"] for f in self.build(bug())["outcome"]["files"]], [PATH])
+        self.commit(FIX)["files"] = [{"filename": OTHER}]
+        self.assertEqual([f["path"] for f in self.build(bug())["outcome"]["files"]], [OTHER])
+
+    def test_links_must_use_https(self):
+        good = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        self.assertEqual(self.build(bug(links=[good]))["links"], [good])
+        for url in ("http://github.com/a", "javascript:alert(1)", "", " https://github.com/a"):
+            with self.subTest(url=url):
+                self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "bad link")
+
+    # Bugs in the builder. Each states what should happen; the marker comes off with the fix.
+
+    @unittest.expectedFailure
+    def test_more_than_eight_near_lines_are_rejected(self):
+        self.rejects(bug(near=bug()["near"] * 9), "near")
+
+    @unittest.expectedFailure
+    def test_a_quote_of_nothing_but_spaces_is_rejected(self):
+        self.rejects(bug(quote=" " * 15), "quote")
+
+    @unittest.expectedFailure
+    def test_a_diagnosis_without_a_question_is_rejected(self):
+        self.rejects(bug(diagnosis={"options": ["aaa", "bbb", "ccc"], "correct": 1}), "question")
+
+    @unittest.expectedFailure
+    def test_true_is_not_a_difficulty(self):
+        self.rejects(bug(difficulty=True), "difficulty")
+
+    @unittest.expectedFailure
+    def test_true_is_not_the_index_of_the_correct_option(self):
+        self.rejects(self.diagnosis(["aaa", "bbb", "ccc"], correct=True), "correct")
+
+    @unittest.expectedFailure
+    def test_a_file_is_shown_only_once(self):
+        self.rejects(bug(show=[PATH, PATH]), "show")
+
+
+class CleanCaseTests(BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.hub.files[(ORIGINAL, PATH)] = self.hub.files[(HEAD, PATH)] = SHORTER
+
+    def at(self, moment):
+        patch = mock.patch.object(build_cases, "dt", fakes.frozen(moment))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_clean_case_records_when_and_where_it_was_last_seen_alive(self):
+        case = self.build(clean())
+        self.assertEqual(case["outcome"], {"type": "held", "checked": "2026-12-20", "headSha": HEAD})
+        self.assertEqual((case["answer"], case["near"], case["diagnosis"], case["category"]), ([], [], None, None))
+
+    def test_a_clean_case_has_no_answer_line(self):
+        self.rejects(clean(answer=bug()["answer"]), "clean cases have no answer line")
+
+    def test_every_added_line_must_still_be_on_the_main_branch(self):
+        self.hub.files[(HEAD, PATH)] = "def total(items):\n    return fsum(items)\n"
+        self.rejects(clean(), "no longer on the main branch: 'return sum\\(items or \\(\\)\\)'")
+
+    def test_an_added_line_may_have_moved_or_been_indented_since(self):
+        self.hub.files[(HEAD, PATH)] = "import x\nclass A:\n\tdef total(items):\n\t\treturn sum(items or ())\n"
+        self.assertEqual(self.build(clean())["outcome"]["type"], "held")
+
+    def test_removed_and_unchanged_lines_need_not_survive(self):
+        self.hub.files[(HEAD, PATH)] = "return sum(items or ())\n"
+        self.assertEqual(self.build(clean())["outcome"]["type"], "held")
+
+    def test_a_file_deleted_since_is_not_accepted(self):
+        del self.hub.files[(HEAD, PATH)]
+        with self.assertRaises(gh.NotFound):
+            self.build(clean())
+
+    def test_it_must_have_survived_two_years(self):
+        self.at("2022-01-01T11:59:59")
+        self.rejects(clean(), "survived two years")
+        self.at("2022-01-01T12:00:00")
+        self.assertEqual(self.build(clean())["outcome"]["checked"], "2022-01-01")
+
+    @unittest.expectedFailure
+    def test_a_clean_case_that_shows_no_file_is_rejected(self):
+        self.rejects(clean(show=[]), "show")
+
+    @unittest.expectedFailure
+    def test_a_clean_case_with_a_bug_category_is_rejected(self):
+        self.rejects(clean(category="made-up"), "category")
+
+
+class LicenceTests(BuildCase):
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "content").mkdir()
+        patch = mock.patch.object(build_cases, "ROOT", root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.written = lambda: json.loads((root / "content" / "licenses.json").read_text(encoding="utf-8"))
+
+    def test_each_repository_is_listed_once_with_its_licence_text(self):
+        build_cases.licences([REPO, REPO])
+        self.assertEqual(self.written(), {REPO: {
+            "spdx": "BSD-3-Clause", "url": f"https://github.com/{REPO}/blob/main/LICENSE.txt",
+            "text": "BSD licence\ntext\n", "notice": None}})
+
+    def test_the_notice_file_is_included_whatever_it_is_called(self):
+        for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
+            with self.subTest(name=name):
+                self.hub.files[(HEAD, name)] = f"from {name}\r\n"
+                build_cases.licences([REPO])
+                self.assertEqual(self.written()[REPO]["notice"], f"from {name}\n")
+                del self.hub.files[(HEAD, name)]
+
+    def test_a_notice_that_exists_but_cannot_be_read_stops_the_build(self):
+        def blocked(repo, sha, path):
+            if path == "NOTICE":
+                raise gh.NotFound(path) from urllib.error.HTTPError(path, 451, "Unavailable", {}, None)
+            return self.hub.raw(repo, sha, path)
+
+        with mock.patch.object(gh, "raw", blocked), self.assertRaises(gh.NotFound):
+            build_cases.licences([REPO])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,126 @@
+"""Shared helpers for the tool tests: a pretend GitHub, so no test uses the network."""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import build_cases  # noqa: E402
+import gh  # noqa: E402
+
+_diff_file = build_cases.diff_file
+
+REPO = "pallets/click"
+PARENT, ORIGINAL, FIX_PARENT, FIX, HEAD = (pair * 20 for pair in ("a1", "b2", "c3", "d4", "e5"))
+PATH = "src/click/core.py"
+
+BEFORE = "def total(items):\n    if items is None:\n        return 0\n    return sum(items)\n"
+BROKEN = "def total(items):\n    return sum(items)\n"
+
+
+def commit(sha: str, message: str, date: str, files: list[str], parents: list[str]) -> dict:
+    return {
+        "sha": sha,
+        "commit": {"message": message, "committer": {"date": date}},
+        "parents": [{"sha": p} for p in parents],
+        "files": [{"filename": f, "additions": 1, "deletions": 1, "status": "modified", "patch": ""} for f in files],
+    }
+
+
+class FakeGitHub:
+    """Answers gh.api and gh.raw from dictionaries. Anything not in them is a 404."""
+
+    def __init__(self) -> None:
+        self.responses: dict[str, object] = {}
+        self.files: dict[tuple[str, str], str] = {}
+        self.asked: list[str] = []
+
+    def add_commit(self, c: dict, repo: str = REPO) -> None:
+        self.responses[f"repos/{repo}/commits/{c['sha']}"] = c
+
+    def api(self, path: str, use_cache: bool = True, **params) -> object:
+        self.asked.append(path)
+        if path not in self.responses:
+            raise gh.NotFound(path)
+        return copy.deepcopy(self.responses[path])
+
+    def raw(self, repo: str, sha: str, path: str) -> str:
+        self.asked.append(f"{repo}@{sha}:{path}")
+        if (sha, path) not in self.files:
+            raise gh.NotFound(path)
+        return self.files[(sha, path)]
+
+
+def github() -> FakeGitHub:
+    """A guard clause is removed in one commit and put back 12 days later in another."""
+    hub = FakeGitHub()
+    hub.add_commit(commit(ORIGINAL, "Drop a redundant check (#77)\n\nIt is never None.",
+                          "2020-01-01T12:00:00Z", [PATH, "tests/test_core.py"], [PARENT]))
+    hub.add_commit(commit(FIX, "Handle None again\n\nCallers do pass None\nwhen the option is unset.",
+                          "2020-01-13T18:00:00Z", [PATH], [FIX_PARENT]))
+    hub.responses[f"repos/{REPO}/commits/HEAD"] = {"sha": HEAD}
+    hub.responses[f"repos/{REPO}/license"] = {
+        "path": "LICENSE.txt", "html_url": f"https://github.com/{REPO}/blob/main/LICENSE.txt"}
+    hub.files = {
+        (PARENT, PATH): BEFORE, (ORIGINAL, PATH): BROKEN,
+        (FIX_PARENT, PATH): BROKEN, (FIX, PATH): BEFORE,
+        (HEAD, PATH): BROKEN, (HEAD, "LICENSE.txt"): "BSD licence\r\ntext\r\n",
+    }
+    return hub
+
+
+def bug(**changes) -> dict:
+    a = {
+        "id": "click-total-none", "kind": "bug", "repo": REPO, "original": ORIGINAL, "fix": FIX, "outcome": "hotfix",
+        "show": [PATH], "prompt": "total() adds up the items it is given.", "hint": "What can items be?",
+        "category": "none-handling", "difficulty": 1,
+        "answer": [{"path": PATH, "side": "old", "line": 2, "code": "if items is None:"}],
+        "near": [{"path": PATH, "side": "new", "line": 2, "code": "return sum(items)"}],
+        "diagnosis": {"question": "What breaks?", "correct": 1,
+                      "options": ["Empty lists crash", "None now crashes", "The total is wrong"]},
+        "happened": "Callers passed None and it crashed.", "why": "sum(None) raises a TypeError.",
+        "quote": "Callers do pass None when the option is unset.", "lesson": "Ask who relies on a guard.",
+    }
+    a.update(changes)
+    return a
+
+
+def clean(**changes) -> dict:
+    a = {k: v for k, v in bug().items()
+         if k not in ("fix", "outcome", "answer", "near", "quote", "category", "diagnosis")}
+    a.update(id="click-total-simplify", kind="clean", **changes)
+    return a
+
+
+def frozen(moment: str) -> SimpleNamespace:
+    """A stand-in for the datetime module, stopped at one moment in UTC."""
+    at = dt.datetime.fromisoformat(moment).replace(tzinfo=dt.timezone.utc)
+
+    class Date(dt.date):
+        @classmethod
+        def today(cls):
+            return dt.date(at.year, at.month, at.day)
+
+    class DateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    return SimpleNamespace(date=Date, datetime=DateTime, timezone=dt.timezone, timedelta=dt.timedelta)
+
+
+_diffs: dict[tuple, dict] = {}
+
+
+def remembered_diffs(hub: FakeGitHub):
+    """The real diff_file, run once for each pair of file contents: starting git is slow."""
+    def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
+        key = (hub.files.get((old_sha, path)), hub.files.get((new_sha, path)), path)
+        if key not in _diffs:
+            _diffs[key] = _diff_file(repo, old_sha, new_sha, path)
+        return copy.deepcopy(_diffs[key])
+    return diff_file

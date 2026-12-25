@@ -4,10 +4,14 @@ People (or models) only write the explanations and point at line numbers. All
 code, dates, messages and links are fetched here from the real commits, and a
 case is rejected if anything it claims does not match them.
 
+The bundle is written only when no files are named. Naming files checks them and
+writes nothing, whatever the other options are.
+
     python tools/build_cases.py                 # build everything
     python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
     python tools/build_cases.py --reshuffle     # build even if it changes shifts already dealt (before launch only)
-    python tools/build_cases.py --check a.json  # validate some annotations
+    python tools/build_cases.py a.json          # validate some annotations
+    python tools/build_cases.py --check a.json  # the same (with no files named: validate all of them)
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
     python tools/build_cases.py --split         # bug and clean counts of the bundle as it is, without building
@@ -242,12 +246,15 @@ def split(cases: list[dict]) -> list[str]:
 
 
 def current_season() -> int:
-    """The season being played today, worked out as in lib/game/daily.ts."""
+    """The newest season any player is in right now, worked out as in lib/game/daily.ts."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
     launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
     length = re.search(r"SEASON_DAYS = (\d+)", source)
     need(launch and length, "LAUNCH_DAY or SEASON_DAYS not found in lib/game/daily.ts")
-    days = (dt.date.today() - dt.date.fromisoformat(launch[1])).days
+    # A day starts first at UTC+14. Players there are dealt a new season while the build machine
+    # may still be on the day before, so the season is taken from their date.
+    earliest = dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date()
+    days = (earliest - dt.date.fromisoformat(launch[1])).days
     return days // int(length[1]) + 1
 
 
@@ -296,7 +303,7 @@ def main() -> int:
             bad += 1
             print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
     print(f"{len(good)} ok, {bad} rejected")
-    if mode == "--skip-bad" or (mode == "--all" and not bad):
+    if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
         path = ROOT / "content" / "cases.json"
         old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
         season = current_season()

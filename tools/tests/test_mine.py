@@ -1,0 +1,189 @@
+"""mine.py: which files count as source, how changes are measured, and which messages name a culprit."""
+import contextlib
+import io
+import unittest
+from unittest import mock
+
+import fakes  # noqa: F401  (puts tools/ on the path)
+import gh
+import mine
+from mine import PR_REF, SHA_REF, changed, days, is_source, patch_lines, score, slim, source_files
+
+FULL = "903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4"
+
+
+def file(name, patch=None, additions=1, deletions=0, status="modified"):
+    f = {"filename": name, "additions": additions, "deletions": deletions, "status": status}
+    return f if patch is None else {**f, "patch": patch}
+
+
+class SourceTests(unittest.TestCase):
+    def test_python_and_cython_files_are_source(self):
+        for path in ("setup.py", "src/click/core.py", "pandas/_libs/lib.pyx"):
+            with self.subTest(path=path):
+                self.assertTrue(is_source(path))
+
+    def test_other_files_are_not(self):
+        for path in ("README.md", "a.pyi", "a.pyc", "a.py.txt", "py", "", "setup.cfg"):
+            with self.subTest(path=path):
+                self.assertFalse(is_source(path))
+
+    def test_tests_docs_examples_and_benchmarks_are_not(self):
+        for path in ("tests/test_core.py", "test/support.py", "a/tests/helpers.py", "a/testing/util.py", "docs/conf.py", "doc/make.py",
+                     "examples/app.py", "example/app.py", "a/benchmarks/run.py", "conftest.py", "a/conftest.py", "a/test_x.py", "a/x_test.py"):
+            with self.subTest(path=path):
+                self.assertFalse(is_source(path))
+
+    def test_names_that_only_resemble_a_test_folder_are_source(self):
+        for path in ("latest/a.py", "contest_entry.py", "a/attests/x.py", "docstring/x.py", "src/tests_runner.py"):
+            with self.subTest(path=path):
+                self.assertTrue(is_source(path))
+
+    @unittest.expectedFailure  # a bug: Django apps keep their tests in tests.py
+    def test_a_module_named_tests_is_not_source(self):
+        self.assertFalse(is_source("polls/tests.py"))
+
+    def test_source_files_keeps_order_and_copes_with_a_commit_without_files(self):
+        c = {"files": [file("b.py"), file("tests/test_b.py"), file("a.py"), file("NEWS.rst")]}
+        self.assertEqual([f["filename"] for f in source_files(c)], ["b.py", "a.py"])
+        self.assertEqual(source_files({}), [])
+
+
+class MeasureTests(unittest.TestCase):
+    def test_changed_adds_up_both_kinds_of_line_over_all_files(self):
+        self.assertEqual(changed([file("a.py", additions=3, deletions=2), file("b.py", additions=0, deletions=5)]), 10)
+        self.assertEqual(changed([]), 0)
+
+    def test_patch_lines_gives_the_lines_of_one_sign_without_their_indent(self):
+        files = [file("a.py", "@@ -1,3 +1,3 @@\n     keep = 1\n-    old = 1\n+    new = 1"), file("b.py", "+    new = 1")]
+        self.assertEqual(patch_lines(files, "+"), {("a.py", "new = 1"), ("b.py", "new = 1")})
+        self.assertEqual(patch_lines(files, "-"), {("a.py", "old = 1")})
+
+    def test_lines_too_short_to_mean_anything_are_ignored(self):
+        self.assertEqual(patch_lines([file("a.py", "+\n+    \n+)\n+try\n+try:")], "+"), {("a.py", "try:")})
+
+    def test_a_file_without_a_patch_has_no_lines(self):
+        self.assertEqual(patch_lines([file("big.py"), {**file("moved.py"), "patch": None}], "+"), set())
+
+    def test_days_are_whole_days_and_do_not_depend_on_the_offset(self):
+        for a, b, expected in (
+            ("2020-01-01T00:00:00Z", "2020-01-01T23:59:59Z", 0), ("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z", 1),
+            ("2020-02-28T12:00:00Z", "2020-03-01T12:00:00Z", 2), ("2020-01-01T00:00:00Z", "2020-01-02T09:00:00+14:00", 0),
+        ):
+            with self.subTest(a=a, b=b):
+                self.assertEqual(days(a, b), expected)
+
+    def test_a_fix_even_one_second_too_early_has_negative_days(self):
+        self.assertLess(days("2020-01-01T00:00:01Z", "2020-01-01T00:00:00Z"), 0)
+
+    def test_slim_keeps_patches_of_source_files_only_and_cuts_long_messages(self):
+        c = {"sha": FULL, "html_url": "x", "commit": {"message": "m" * 4000, "committer": {"date": "2020-01-01T00:00:00Z"}},
+             "files": [file("a.py", "+x"), file("big.py"), file("tests/test_a.py", "+y", status="added")]}
+        s = slim(c, "a/b")
+        self.assertEqual((s["sha"], s["url"], s["date"]), (FULL, f"https://github.com/a/b/commit/{FULL}", "2020-01-01T00:00:00Z"))
+        self.assertEqual(len(s["message"]), 3000)
+        self.assertEqual([f["patch"] for f in s["files"]], ["+x", "", None])
+        self.assertEqual(s["files"][2], {"path": "tests/test_a.py", "add": 1, "del": 0, "patch": None, "status": "added"})
+
+
+class ScoreTests(unittest.TestCase):
+    def candidate(self, overlap=(), restored=(), message="", size=50, revert=False):
+        return {"overlap": list(overlap), "restored": list(restored), "size": size, "isRevert": revert, "fix": {"message": message}}
+
+    def test_each_kind_of_evidence_ranks_a_candidate_higher(self):
+        plain = score(self.candidate())
+        for name, better in (("the fix removed an added line", {"overlap": ["x"]}), ("the fix restored a removed line", {"restored": ["x"]}),
+                             ("the fix explains itself", {"message": "m" * 251}), ("the change is small", {"size": 30})):
+            with self.subTest(name):
+                self.assertGreater(score(self.candidate(**better)), plain)
+
+    def test_the_limits_for_a_long_message_and_a_small_change_are_exact(self):
+        self.assertEqual(score(self.candidate(message="m" * 250)), score(self.candidate()))
+        self.assertEqual(score(self.candidate(size=31)), score(self.candidate()))
+
+    def test_a_revert_that_says_nothing_ranks_below_everything(self):
+        silent = score(self.candidate(revert=True, message="m" * 199))
+        self.assertLess(silent, score(self.candidate()))
+        self.assertEqual(score(self.candidate(revert=True, message="m" * 200)), score(self.candidate()))
+
+    def test_a_faulty_line_counts_for_more_than_a_restored_one(self):
+        self.assertGreater(score(self.candidate(overlap=["x"])), score(self.candidate(restored=["x"])))
+
+
+class ReferenceTests(unittest.TestCase):
+    def shas(self, message):
+        return [m[1] for m in SHA_REF.finditer(message)]
+
+    def prs(self, message):
+        return [m[1] for m in PR_REF.finditer(message)]
+
+    def test_messages_that_blame_a_commit_give_its_hash(self):
+        for message, sha in (
+            (f'Revert "Fixed #33159"\n\nThis reverts commit {FULL}.', FULL),
+            ("Refs #28586.\n\nRegression in 903aaa35e5ceaa.", "903aaa35e5ceaa"),
+            ("Regression in 903aaa3.", "903aaa3"),
+            ("Fix crash introduced in 903aaa35e5 (3.2 only)", "903aaa35e5"),
+            ("BUG: broken by commit 903aaa3", "903aaa3"),
+            ("This has been failing since 903aaa3", "903aaa3"),
+            ("Behaviour regressed after `903aaa3`", "903aaa3"),
+            ("REGRESSION IN 903AAA3", "903AAA3"),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(self.shas(message), [sha])
+
+    def test_every_culprit_with_its_own_wording_is_found(self):
+        self.assertEqual(self.shas("Regression in 903aaa3.\nAlso broken by 0ab12cd."), ["903aaa3", "0ab12cd"])
+
+    def test_text_that_is_not_a_hash_is_not_taken_for_one(self):
+        for message in ("Regression in abc123", f"This reverts commit {FULL}0", "caused by defaced7z", "regression in version3",
+                        "caused by _903aaa3", "Regression in release 3.2", ""):
+            with self.subTest(message=message):
+                self.assertEqual(self.shas(message), [])
+
+    def test_a_hash_nothing_is_blamed_on_is_left_alone(self):
+        for message in ("See 903aaa3 for details.", "Backport of 903aaa3 from main.", "This is a regression. See 903aaa3.",
+                        "Fixed a regression\n\n903aaa3", "regression " + "x" * 61 + " 903aaa3"):
+            with self.subTest(message=message):
+                self.assertEqual(self.shas(message), [])
+
+    def test_messages_that_blame_a_pull_request_give_its_number(self):
+        for message, number in (
+            ("Reverts #1234", "1234"), ("Reverts pallets/flask#1234", "1234"), ("Regression from #12 (merged)", "12"),
+            ("Fix bug introduced in (#123456)", "123456"), ("Broken by PR #1234.", "1234"), ("caused by /pull/1234", "1234"),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(self.prs(message), [number])
+
+    def test_numbers_that_do_not_blame_a_pull_request_are_left_alone(self):
+        for message in ("Fixed #33159 -- Crash", "Merge pull request #1234 from a/b", "Regression in 3.2. Closes #1234", "caused by #7",
+                        "caused by #1234567", "broken by 1234", "Fixes #12\nregression test", "caused by #12ab"):
+            with self.subTest(message=message):
+                self.assertEqual(self.prs(message), [])
+
+    def test_a_hash_must_mix_letters_and_digits_before_it_is_looked_up(self):
+        """The pattern alone also matches dates and words such as 'defaced'; mine_repo drops them."""
+        message = "Regression in 903aaa3.\nBroken since 20240115.\nCaused by defaced pages.\nReverts #1234"
+        asked = []
+
+        def search(query, page):
+            return {"items": [{"sha": FULL, "commit": {"message": message}}]}
+
+        with mock.patch.object(gh, "search_commits", search), \
+                mock.patch.object(mine, "pair", lambda repo, *job: asked.append((repo, *job))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mine.mine_repo("a/b"), [])
+        self.assertEqual(sorted(asked), [("a/b", FULL, "1234", True), ("a/b", FULL, "903aaa3", False)])
+
+    # Bugs: the patterns may not cross a full stop, and "github.com" has one.
+
+    @unittest.expectedFailure
+    def test_a_link_to_the_commit_to_blame_is_understood(self):
+        self.assertEqual(self.shas(f"Regression in https://github.com/django/django/commit/{FULL}"), [FULL])
+
+    @unittest.expectedFailure
+    def test_a_link_to_the_pull_request_to_blame_is_understood(self):
+        self.assertEqual(self.prs("Regression from https://github.com/pandas-dev/pandas/pull/12345"), ["12345"])
+
+
+if __name__ == "__main__":
+    unittest.main()

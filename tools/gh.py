@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -22,6 +23,7 @@ API = "https://api.github.com/"
 _token: str | None = None
 _search_lock = threading.Lock()
 _last_search = 0.0
+_REFUSED = re.compile(rb"__(404|422|451)__")
 
 
 class NotFound(Exception):
@@ -45,8 +47,11 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
         data = gzip.decompress(path.read_bytes())
-        if data == b"__404__":
-            raise NotFound(url)
+        refused = _REFUSED.fullmatch(data)
+        if refused:
+            # Raised from the same kind of error as the first time, so callers can still tell a
+            # missing file (404) from one that is blocked (451) or refused (422).
+            raise NotFound(url) from urllib.error.HTTPError(url, int(refused[1]), "cached", None, None)
         return data
     req = urllib.request.Request(
         url, headers={"Accept": accept, "User-Agent": "got-through-miner"}
@@ -61,7 +66,7 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
         except urllib.error.HTTPError as err:
             if err.code in (404, 422, 451):
                 CACHE.mkdir(exist_ok=True)
-                path.write_bytes(gzip.compress(b"__404__"))
+                path.write_bytes(gzip.compress(b"__%d__" % err.code))
                 raise NotFound(url) from err
             if err.code in (403, 429) or err.code >= 500:
                 wait = int(err.headers.get("Retry-After") or 0)

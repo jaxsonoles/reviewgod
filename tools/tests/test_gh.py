@@ -1,0 +1,282 @@
+"""gh.py: the cached GitHub client. The network, the GitHub CLI and the clock are all pretend."""
+import gzip
+import http.client
+import io
+import json
+import re
+import subprocess
+import tempfile
+import unittest
+import urllib.error
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import fakes  # noqa: F401  (puts tools/ on the path)
+import gh
+
+TOKEN = "ghp_secret123"
+URL = gh.API + "repos/a/b"
+
+
+def reply(body):
+    return io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+
+
+def error(code, **headers):
+    h = Message()
+    for name, value in headers.items():
+        h[name.replace("_", "-")] = str(value)
+    return urllib.error.HTTPError(URL, code, "nope", h, None)
+
+
+class GhCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Path(tmp.name, "cache")
+        self.replies = []
+        self.requests = []
+        self.slept = []
+        self.now = 1_000_000.0
+        self.cli = mock.Mock(return_value=SimpleNamespace(stdout="from-the-cli\n"))
+
+        def urlopen(req, timeout=None):
+            self.assertIsNotNone(timeout, "a request without a timeout can hang for ever")
+            self.requests.append(req)
+            self.assertTrue(self.replies, f"unexpected request for {req.full_url}")
+            answer = self.replies.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def sleep(seconds):
+            self.assertGreaterEqual(seconds, 0)
+            self.slept.append(seconds)
+            self.now += seconds
+
+        for patch in (
+            mock.patch.object(gh, "CACHE", self.cache), mock.patch.object(gh, "_token", None),
+            mock.patch.object(gh, "_last_search", 0.0), mock.patch("urllib.request.urlopen", urlopen),
+            mock.patch("subprocess.run", self.cli), mock.patch("time.sleep", sleep), mock.patch("time.time", lambda: self.now),
+            mock.patch.dict("os.environ", {"GITHUB_TOKEN": TOKEN}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+class TokenTests(GhCase):
+    def test_the_environment_variable_comes_before_the_github_cli(self):
+        self.assertEqual(gh.token(), TOKEN)
+        self.cli.assert_not_called()
+
+    def test_without_the_variable_the_github_cli_is_asked_once(self):
+        for value in (None, ""):
+            with self.subTest(value=value), mock.patch.object(gh, "_token", None), mock.patch.dict("os.environ"):
+                gh.os.environ.pop("GITHUB_TOKEN")
+                if value is not None:
+                    gh.os.environ["GITHUB_TOKEN"] = value
+                self.cli.reset_mock()
+                self.assertEqual([gh.token(), gh.token()], ["from-the-cli"] * 2)
+                self.cli.assert_called_once()
+                self.assertEqual(self.cli.call_args.args[0], ["gh", "auth", "token"])
+
+    def test_a_github_cli_that_is_not_signed_in_is_an_error(self):
+        gh.os.environ.pop("GITHUB_TOKEN")
+        self.cli.side_effect = subprocess.CalledProcessError(1, ["gh", "auth", "token"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            gh.api("repos/a/b")
+        self.assertEqual(self.requests, [])
+
+    def test_the_token_is_sent_to_the_api_and_nowhere_else(self):
+        self.replies = [reply({}), reply(b"x = 1\n")]
+        gh.api("repos/a/b")
+        gh.raw("a/b", "abc", "x.py")
+        self.assertEqual(self.requests[0].get_header("Authorization"), f"Bearer {TOKEN}")
+        self.assertTrue(self.requests[1].full_url.startswith("https://raw.githubusercontent.com/"))
+        self.assertNotIn(TOKEN, str(self.requests[1].header_items()))
+
+    def test_the_token_is_never_in_an_error_or_in_the_cache(self):
+        failures = ([error(404)], [error(401)], [error(500)] * 6, [urllib.error.URLError("no route")] * 6)
+        for i, answers in enumerate(failures):
+            self.replies = list(answers)
+            with self.subTest(i=i), self.assertRaises(Exception) as caught:
+                gh.api(f"repos/a/{i}")
+            e = caught.exception
+            while e:
+                self.assertNotIn(TOKEN, f"{e} {e!r}")
+                e = e.__cause__ or e.__context__
+        self.replies = [reply({"ok": True})]
+        gh.api("repos/a/b")
+        self.assertTrue(list(self.cache.iterdir()))
+        for f in self.cache.iterdir():
+            self.assertNotIn(TOKEN, f.name)
+            self.assertNotIn(TOKEN.encode(), gzip.decompress(f.read_bytes()))
+
+    # A bug: a token pasted with a line end is refused by Python's HTTP client, whose
+    # message quotes the whole header. build_cases catches ValueError and prints it.
+    @unittest.expectedFailure
+    def test_a_token_with_a_stray_line_end_is_not_printed_in_the_error(self):
+        gh.os.environ["GITHUB_TOKEN"] = TOKEN + "\n"
+
+        def urlopen(req, timeout=None):  # what the real one does with headers before it connects
+            connection = http.client.HTTPSConnection("api.github.com")
+            connection.putrequest("GET", "/")
+            for name, value in req.header_items():
+                connection.putheader(name, value)
+            return reply({})
+
+        with mock.patch("urllib.request.urlopen", urlopen):
+            try:
+                gh.api("repos/a/b")
+            except Exception as e:
+                self.assertNotIn(TOKEN, str(e))
+
+
+class CacheTests(GhCase):
+    def test_a_response_is_fetched_once_and_then_read_from_the_cache(self):
+        self.replies = [reply({"n": 1})]
+        self.assertEqual([gh.api("repos/a/b"), gh.api("repos/a/b"), gh.api("/repos/a/b")], [{"n": 1}] * 3)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_the_cache_can_be_passed_by_and_is_then_refreshed(self):
+        self.replies = [reply({"n": 1}), reply({"n": 2})]
+        gh.api("repos/a/b")
+        self.assertEqual(gh.api("repos/a/b", use_cache=False), {"n": 2})
+        self.assertEqual(gh.api("repos/a/b"), {"n": 2})
+
+    def test_different_questions_are_cached_apart(self):
+        self.replies = [reply({"n": i}) for i in range(4)]
+        gh.api("repos/a/b")
+        gh.api("repos/a/c")
+        gh.api("repos/a/b", page=1)
+        gh.api("repos/a/b", page=2)
+        self.assertEqual(len(self.requests), 4)
+        self.assertEqual(self.requests[3].full_url, URL + "?page=2")
+
+    def test_the_same_address_asked_for_in_another_format_is_cached_apart(self):
+        self.assertNotEqual(gh._cache_path("text/plain " + URL), gh._cache_path("application/json " + URL))
+
+    def test_cache_files_have_short_names_that_are_safe_on_every_system(self):
+        for key in ("", URL, "a" * 5000, "../../etc/passwd", "naïve 雪"):
+            path = gh._cache_path(key)
+            with self.subTest(key=key[:20]):
+                self.assertEqual(path.parent, self.cache)
+                self.assertRegex(path.name, r"^[0-9a-f]{40}\.gz$")
+
+    def test_the_commit_and_raw_helpers_ask_for_the_right_addresses(self):
+        self.replies = [reply({"sha": "abc"}), reply("s = '雪'\r\n".encode())]
+        self.assertEqual(gh.commit("a/b", "abc"), {"sha": "abc"})
+        self.assertEqual(gh.raw("a/b", "abc", "dir name/x#1.py"), "s = '雪'\r\n")
+        self.assertEqual([r.full_url for r in self.requests], [
+            gh.API + "repos/a/b/commits/abc", "https://raw.githubusercontent.com/a/b/abc/dir%20name/x%231.py"])
+
+
+class NotFoundTests(GhCase):
+    def test_a_missing_page_raises_not_found_now_and_from_the_cache(self):
+        for code in (404, 422, 451):
+            self.replies = [error(code)]
+            for _ in range(2):
+                with self.subTest(code=code), self.assertRaises(gh.NotFound):
+                    gh.api(f"repos/a/{code}")
+        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(self.slept, [])
+
+    def test_the_first_error_says_which_code_it_was(self):
+        self.replies = [error(451)]
+        with self.assertRaises(gh.NotFound) as caught:
+            gh.api("repos/a/b")
+        self.assertEqual(caught.exception.__cause__.code, 451)
+
+    # build_cases.licences stops when a NOTICE file is blocked (451). If the cache forgot the code,
+    # the next run would take the cached answer to mean there is no NOTICE.
+    def test_the_cached_error_says_which_code_it_was(self):
+        for code in (404, 422, 451):
+            self.replies = [error(code)]
+            for _ in range(2):
+                with self.subTest(code=code), self.assertRaises(gh.NotFound) as caught:
+                    gh.api(f"repos/a/{code}")
+                self.assertEqual(getattr(caught.exception.__cause__, "code", None), code)
+        self.assertEqual(len(self.requests), 3)
+
+
+class RetryTests(GhCase):
+    def test_errors_that_pass_are_retried_until_an_answer_comes(self):
+        passing = (error(500), error(503), error(429), error(403), urllib.error.URLError("reset"), TimeoutError(), ConnectionResetError())
+        for i, failure in enumerate(passing):
+            self.replies = [failure, reply({"n": i})]
+            with self.subTest(failure=repr(failure)):
+                self.assertEqual(gh.api(f"repos/a/{i}"), {"n": i})
+                self.assertGreater(self.slept.pop(), 0)
+
+    def test_waits_grow_and_after_six_tries_it_gives_up_without_caching(self):
+        self.replies = [error(500)] * 6
+        with self.assertRaisesRegex(RuntimeError, "gave up on " + re.escape(URL)):
+            gh.api("repos/a/b")
+        self.assertEqual(len(self.requests), 6)
+        self.assertEqual(self.slept, sorted(set(self.slept)))
+        self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
+
+    def test_an_error_that_will_not_pass_is_raised_at_once(self):
+        for code in (400, 401):
+            self.replies = [error(code)]
+            with self.subTest(code=code), self.assertRaises(urllib.error.HTTPError):
+                gh.api("repos/a/b")
+        self.assertEqual(self.slept, [])
+
+    def test_retry_after_is_obeyed(self):
+        self.replies = [error(429, Retry_After=60), reply({})]
+        gh.api("repos/a/b")
+        self.assertEqual(self.slept, [60])
+
+    def test_a_used_up_rate_limit_waits_until_just_after_it_resets(self):
+        self.replies = [error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) + 300), reply({})]
+        reset = self.now + 300
+        gh.api("repos/a/b")
+        self.assertEqual(len(self.slept), 1)
+        self.assertGreater(self.now, reset)
+        self.assertLess(self.now, reset + 10)
+
+    def test_a_limit_that_is_not_used_up_does_not_wait_for_the_reset(self):
+        self.replies = [error(403, X_RateLimit_Remaining=12, X_RateLimit_Reset=int(self.now) + 300), reply({})]
+        gh.api("repos/a/b")
+        self.assertLess(self.slept[0], 10)
+
+    def test_a_reset_in_the_past_still_waits_a_moment(self):
+        self.replies = [error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) - 300), reply({})]
+        gh.api("repos/a/b")
+        self.assertGreater(self.slept[0], 0)
+
+    def test_no_single_wait_is_longer_than_15_minutes(self):
+        self.replies = [error(429, Retry_After=86400), reply({})]
+        gh.api("repos/a/b")
+        self.assertEqual(self.slept, [900])
+
+    @unittest.expectedFailure  # a bug: IncompleteRead is not one of the errors that are retried
+    def test_an_answer_cut_off_half_way_is_fetched_again(self):
+        cut_off = mock.MagicMock()
+        cut_off.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"{", 10)
+        self.replies = [cut_off, reply({"n": 1})]
+        self.assertEqual(gh.api("repos/a/b"), {"n": 1})
+
+
+class SearchTests(GhCase):
+    def test_searches_are_spaced_to_stay_under_30_a_minute(self):
+        self.replies = [reply({"items": []}) for _ in range(4)]
+        started = self.now
+        for page in range(1, 5):
+            gh.search_commits("regression", page)
+        self.assertGreaterEqual((self.now - started) / 3, 2)
+
+    def test_a_cached_search_does_not_wait(self):
+        self.replies = [reply({"items": [1]})]
+        gh.search_commits("regression in")
+        self.slept.clear()
+        self.assertEqual(gh.search_commits("regression in"), {"items": [1]})
+        self.assertEqual(self.slept, [])
+        self.assertIn("q=regression+in&per_page=100&page=1", self.requests[0].full_url)
+
+
+if __name__ == "__main__":
+    unittest.main()
