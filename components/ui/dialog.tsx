@@ -128,6 +128,8 @@ function DialogFooter({ className, ...props }: ViewProps) {
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
+      role="heading"
+      aria-level={2}
       className={cn('text-foreground text-lg font-sans-semibold leading-none', className)}
       {...props}
     />

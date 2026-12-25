@@ -187,6 +187,22 @@ for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, heig
 }
 
 test.describe('on a screen with room', () => {
+  for (const kind of KINDS) {
+    test(`the title of ${kind.what} is a heading of level 2, and still names the dialog`, async ({ page }) => {
+      const dialog = await opened(page, kind);
+      const title = dialog.getByRole('heading');
+      await expect(title).toHaveCount(1);
+      await expect(title.and(page.getByRole('heading', { level: 2, name: kind.title, exact: true }))).toBeVisible();
+      await expect(dialog).toHaveAttribute('aria-labelledby', (await title.getAttribute('id'))!);
+      // The page under it keeps its own title, and no level is skipped on the way to this one.
+      const levels = await page.evaluate(() =>
+        [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((h) => h.checkVisibility({ visibilityProperty: true })).map((h) => Number(h.tagName[1]))
+      );
+      expect(levels.filter((l) => l === 1)).toHaveLength(1);
+      expect(levels.filter((l, i) => l > (levels[i - 1] ?? 0) + 1)).toEqual([]);
+    });
+  }
+
   test('a short dialog has nothing to scroll and no extra stop for the Tab key', async ({ page }) => {
     const kind = KINDS.find((k) => k.opener === 'Reset')!;
     const dialog = await opened(page, kind);

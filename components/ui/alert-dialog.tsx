@@ -96,6 +96,8 @@ function AlertDialogTitle({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
   return (
     <AlertDialogPrimitive.Title
+      role="heading"
+      aria-level={2}
       className={cn('text-foreground text-lg font-sans-semibold', className)}
       {...props}
     />
