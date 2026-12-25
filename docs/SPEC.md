@@ -34,7 +34,7 @@ Signature idea: **your uptime.** The home screen has a status-page strip, one ba
 - Anything presented as history must come from the case data. Invented flavour (pager alerts, ranks) must read as the game, never as something that happened to the real project.
 - Dates prove merged and fixed, not released. Say "unfixed for N days", never "in production" or "live".
 - Never show commit author names.
-- Never reveal before submitting that a case is a bug or clean: no category, no "regression" label, no outcome, no id in visible text or the accessibility tree.
+- Never reveal before submitting that a case is a bug or clean: no category, no "regression" label, no outcome, no id in visible text or the accessibility tree. The header and list rows show no pull request number, commit or branch either, as those differ between bugs and clean cases.
 
 ## Engine API (`lib/game`)
 Pure and tested, except `store.ts`.

@@ -1,14 +1,16 @@
 import { DIFFICULTY_LABEL } from '@/components/game/verdict-meta';
-import { prNumber } from '@/components/queue/pr-row';
 import { TitleText } from '@/components/common/title-text';
 import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { GameCase } from '@/lib/game/types';
-import { EyeOff, GitBranch, GitPullRequest } from 'lucide-react-native';
+import { EyeOff, GitPullRequest } from 'lucide-react-native';
 import { View } from 'react-native';
 
-/** Repo, title, number, target branch and size. Nothing here hints at the outcome. */
+/**
+ * Repo, title and size. Nothing here hints at the outcome: no number, because not every change had a pull
+ * request, and no target branch, because every change that stood out on either one was a bug.
+ */
 export function PrHeader({ item }: { item: GameCase }) {
   const add = item.files.reduce((n, f) => n + f.add, 0);
   const del = item.files.reduce((n, f) => n + f.del, 0);
@@ -18,7 +20,6 @@ export function PrHeader({ item }: { item: GameCase }) {
       <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
         <Icon as={GitPullRequest} className="text-muted-foreground size-4" />
         <Text className="text-muted-foreground font-mono text-[13px]">{item.repo}</Text>
-        <Text className="text-muted-foreground font-mono text-[13px]">{prNumber(item)}</Text>
       </View>
       <TitleText
         title={item.title}
@@ -29,16 +30,8 @@ export function PrHeader({ item }: { item: GameCase }) {
       />
       <View className="flex-row flex-wrap items-center gap-x-3 gap-y-2">
         <Badge variant="info">
-          <Text>{item.pr ? 'Open' : 'Commit'}</Text>
+          <Text>Open</Text>
         </Badge>
-        {item.pr ? (
-          <View className="flex-row items-center gap-1">
-            <Icon as={GitBranch} className="text-muted-foreground size-3.5" />
-            <Text className="text-muted-foreground text-[13px]">
-              into <Text className="bg-muted rounded px-1 font-mono text-xs">{item.pr.base}</Text>
-            </Text>
-          </View>
-        ) : null}
         <Text className="font-mono text-[13px]">
           <Text className="text-diff-add-sign font-mono text-[13px]">+{add}</Text>{' '}
           <Text className="text-diff-del-sign font-mono text-[13px]">-{del}</Text>

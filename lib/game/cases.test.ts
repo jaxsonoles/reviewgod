@@ -1,6 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
+import { changeNumber } from '@/components/game/change-number';
 import { CASES, CATEGORY_LABELS, getCase } from './cases';
+import type { Review } from './stats';
 import type { Category, GameCase, LineRef } from './types';
 
 const ALL_CATEGORIES: Category[] = [
@@ -34,6 +36,15 @@ describe('cases', () => {
     for (const cat of ALL_CATEGORIES) {
       expect(typeof CATEGORY_LABELS[cat]).toBe('string');
       expect(CATEGORY_LABELS[cat].trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('does not tell a change without a pull request apart until it is reviewed', () => {
+    const review = { verdict: 'caught' } as Review;
+    expect(CASES.some((c) => !c.pr)).toBe(true);
+    for (const c of CASES) {
+      expect(changeNumber(c, null)).toBeNull();
+      expect(changeNumber(c, review)).toBe(c.pr ? `#${c.pr.number}` : c.original.sha.slice(0, 7));
     }
   });
 
