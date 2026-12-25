@@ -549,17 +549,6 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
           set((state) => {
             const clean = sanitizeReview(review);
             if (!clean) return state;
-            // A page of the saved pack belongs to that pack's day, even when it was submitted after
-            // midnight (or after a clock or time zone change). Filed under the new day, it would
-            // leave yesterday's shift unfinished, break the streak and pad today's shift.
-            if (
-              clean.mode === 'shift' &&
-              state.shift &&
-              state.shift.day !== clean.day &&
-              state.shift.ids.includes(clean.caseId)
-            ) {
-              clean.day = state.shift.day;
-            }
             const key = reviewKey(clean);
             if (state.reviews.some((r) => reviewKey(r) === key)) return state;
             return { reviews: [...state.reviews, clean] };

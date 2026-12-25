@@ -1,10 +1,11 @@
 /// <reference types="bun" />
 import { afterEach, describe, expect, it } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
+import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
 import { dailyCases, SCHEDULE_VERSION } from './daily';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
-import { stats, type Review } from './stats';
+import { stats, uptimeStrip, type Review } from './stats';
 import {
   checkStorage,
   createGameStore,
@@ -219,24 +220,34 @@ describe('useGame store', () => {
     });
   });
 
-  it('files a shift page submitted after midnight under the day of its pack', () => {
-    const ids = CASES.slice(0, 5).map((c) => c.id);
-    useGame.setState({ shift: { day: '2026-12-16', ids } });
-    for (const [i, id] of ids.entries()) {
-      // the last page is opened at 23:59 and submitted at 00:01 the next day
-      const day = i < 4 ? '2026-12-16' : '2026-12-17';
-      useGame.getState().addReview(makeReview({ caseId: id, day, at: 1000 + i }));
-    }
-    // a shift review for a case outside the saved pack keeps its own day
-    useGame.getState().addReview(makeReview({ caseId: 'not-in-pack', day: '2026-12-17', at: 2000 }));
+  it('keeps a shift page on the day of its own shift, whatever pack is open by then', () => {
+    const { openShift, addReview } = useGame.getState();
+    openShift('2026-12-16');
+    const ids = useGame.getState().shift!.ids;
+    const pages = ids.map((caseId, i) => makeReview({ caseId, at: 1000 + i }));
+    pages.slice(0, 4).forEach(addReview);
+    // The last page is submitted after midnight, when the next shift is open. Its pack may hold the same case.
+    useGame.setState({ shift: { day: '2026-12-17', ids } });
+    const last = recordReview(pages[4]);
 
-    const days = useGame.getState().reviews.map((r) => [r.caseId, r.day]);
-    expect(days).toEqual([
-      ...ids.map((id) => [id, '2026-12-16']),
-      ['not-in-pack', '2026-12-17'],
-    ]);
-    const today = stats(useGame.getState().reviews, '2026-12-17', CASES);
-    expect(today.streak).toBe(1);
+    expect(last.review.day).toBe('2026-12-16');
+    expect(last.moments.earned.map((c) => c.id)).toContain('clean-shift');
+    const { reviews } = useGame.getState();
+    expect(stats(reviews, '2026-12-17', CASES).streak).toBe(1);
+    expect(uptimeStrip(reviews, '2026-12-17', 2, CASES).map((d) => d.state)).toEqual(['ok', 'none']);
+
+    // A repeat of the case in a later shift is a review of its own, not a duplicate of the first.
+    addReview({ ...pages[0], day: '2026-12-30', at: 9000 });
+    expect(useGame.getState().reviews.at(-1)!.day).toBe('2026-12-30');
+    expect(useGame.getState().reviews).toHaveLength(6);
+  });
+
+  it('reports nothing new for a review that was already saved', () => {
+    const review = makeReview({ points: 600 });
+    expect(recordReview(review).moments.rankUp?.id).toBe('junior');
+    recordReview(makeReview({ caseId: 'other' }));
+    const again = { ...review, points: 5000 };
+    expect(recordReview(again)).toEqual({ review: again, moments: { rankUp: null, earned: [] } });
   });
 
   it('tracks on-call runs and best scores while keeping the finished run for summary', () => {
