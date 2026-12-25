@@ -546,6 +546,14 @@ class MainTests(unittest.TestCase):
         self.assertIn("0 ok, 1 rejected", out)
         self.assert_nothing_written()
 
+    def test_show_lists_keys_that_should_not_be_there_next_to_other_failed_checks(self):
+        link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        path = self.annotate(fakes.bug(hint="", links=[{**link, "note": "x"}], diagnosis={**fakes.bug()["diagnosis"], "note": "x"}))
+        out = self.run_main("--show", path)[1]
+        for why in ("hint is missing", "a link has a label and a url, and nothing else", "diagnosis has a question, options and correct, and nothing else"):
+            self.assertIn(f"  - {why}", out)
+        self.assertIn("REJECTED click-total-none.json: 3 checks failed", self.run_main("--blind", path)[1])
+
     def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
         for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):
             self.hub.compare(sha, "HEAD", "diverged")
