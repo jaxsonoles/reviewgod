@@ -183,6 +183,38 @@ test.describe('a reset in another tab', () => {
   });
 });
 
+// The clock of the device that made the export was ahead, or nothing was played there. Neither is a reset.
+for (const [what, reviews] of [
+  ['of a device whose clock is ahead', [madeReview(first, first.kind === 'bug' ? 'got-through' : 'clean-approve', { day, at: zonedTime(day, '11:00:00', HOME_ZONE).getTime() })]],
+  ['without reviews', []],
+] as const) {
+  test(`an import ${what} leaves the hint of an open review used`, async ({ page, context }) => {
+    await seed(page, savedGame());
+    const other = await openTab(context);
+    await other.goto(`/review/${library.id}`);
+    await stopAt(other, '10:00:00');
+    await other.reload();
+    await readWithHint(other, library);
+
+    await page.goto('/you');
+    await expect(text(page, /^\d+ of \d+$/).first()).toBeVisible();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Import').click()]);
+    await chooser.setFiles({ name: 'got-through.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(savedGame({ reviews: [...reviews] }))) });
+    await button(page, 'Replace it').click();
+    await expect.poll(async () => (await readSave(page)).state.replacedAt).toBeGreaterThan(0);
+
+    // With a reload it does not matter whether that tab has heard of the import yet.
+    await other.reload();
+    await expectStarted(other, library);
+    await expect(text(other, library.hint)).toBeVisible();
+    await stopAt(other, '10:10:30');
+    await button(other, 'Approve').click();
+    await expect
+      .poll(async () => (await readSave(other)).state.reviews.filter((r) => r.caseId === library.id).map((r) => [r.hintUsed, r.seconds]))
+      .toEqual([[true, 630]]);
+  });
+}
+
 test('Practice shows how many are reviewed only once the save has loaded', async ({ page, browser, baseURL }) => {
   // Without scripts the page stays as it is before the save has loaded.
   const still = await browser.newContext({ javaScriptEnabled: false, baseURL });

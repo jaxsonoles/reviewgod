@@ -1,12 +1,21 @@
 /// <reference types="bun" />
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { CASES } from '@/lib/game/cases';
 import { LAUNCH_DAY } from '@/lib/game/daily';
 import type { Review } from '@/lib/game/stats';
 import { reportSaveProblem } from '@/lib/game/save-status';
-import { createGameStore, createSafePersistStorage, exportSave, readExport, useGame, type PersistedGameState } from '@/lib/game/store';
-import { mockReactNative, resetPlatformMock } from '../test-mocks';
+import {
+  createGameStore,
+  createSafePersistStorage,
+  exportSave,
+  readExport,
+  syncTabs,
+  useGame,
+  type KeyedStorage,
+  type PersistedGameState,
+} from '@/lib/game/store';
+import { mockPlatform, mockReactNative, resetPlatformMock } from '../test-mocks';
 
 mockReactNative();
 const { clearNotesOnReset, useFreshStarts } = await import('./fresh-start');
@@ -72,8 +81,6 @@ describe('the notes a tab keeps outside the save', () => {
 
   /** Later than all that these tests have done before, as a reset would be. */
   const later = () => useGame.getState().replacedAt + 1_000_000;
-  /** What the store does when it loads a save that another tab wrote. */
-  const load = (save: Partial<PersistedGameState>) => useGame.setState(save);
 
   beforeEach(() => {
     resetPlatformMock();
@@ -108,35 +115,12 @@ describe('the notes a tab keeps outside the save', () => {
     expect(notes()).toEqual(NONE);
   });
 
-  it('go when another tab resets, also when that tab has played since', () => {
-    load({ reviews: [], replacedAt: later() });
-    expect(notes()).toEqual(NONE);
-
-    makeNotes();
-    const replacedAt = later();
-    load({ reviews: [review(replacedAt + 1)], replacedAt });
-    expect(notes()).toEqual(NONE);
-  });
-
   it('stay for every other change of the save', () => {
     const { count } = useFreshStarts.getState();
     useGame.getState().addReview(review(useGame.getState().replacedAt + 1));
     useGame.getState().setSetting('theme', 'dark');
-    load({ reviews: [], replacedAt: useGame.getState().replacedAt });
     expect(notes()).toEqual(KEPT);
     expect(useFreshStarts.getState().count).toBe(count);
-  });
-
-  it('stay when progress is imported, here or in another tab', () => {
-    const { replacedAt } = useGame.getState();
-    const file = readExport(exportSave({ ...useGame.getState(), reviews: [review(1000)] }));
-    if (typeof file === 'string') throw new Error(file);
-    useGame.getState().importSave(file);
-    expect(useGame.getState().replacedAt).toBeGreaterThan(replacedAt);
-    expect(notes()).toEqual(KEPT);
-
-    load({ reviews: [review(1000)], replacedAt: later() });
-    expect(notes()).toEqual(KEPT);
   });
 
   it('stay when a new save takes the place of a damaged one, even before the first review', () => {
@@ -146,50 +130,233 @@ describe('the notes a tab keeps outside the save', () => {
     expect(notes()).toEqual(KEPT);
   });
 
-  describe('in a tab that cannot read the save at first', () => {
-    const old = JSON.stringify({ state: { reviews: [], replacedAt: 5000 }, version: 3 });
-    let text: string;
-    let broken: boolean;
+  describe('with a storage that tabs share', () => {
+    const NOON = new Date(2026, 11, 16, 12, 0, 0).getTime();
+    const files = new Map<string, string>();
+    const writes: string[] = [];
+    let listeners: EventTarget[] = [];
+    let broken = false;
 
-    /** A new tab, with a store of its own, whose first read has failed. */
-    async function openTab() {
-      data.clear();
-      const store = createGameStore({
-        getItem: () => {
-          if (broken) throw new Error('blocked');
-          return text;
-        },
-        setItem: (_, value) => void (text = value),
-        removeItem: () => {},
-      });
+    const shared: KeyedStorage = {
+      getItem: async (name) => {
+        if (broken) throw new Error('blocked');
+        return files.get(name) ?? null;
+      },
+      setItem: async (name, value) => {
+        files.set(name, value);
+        writes.push(name);
+        for (const target of listeners) target.dispatchEvent(Object.assign(new Event('storage'), { key: name }));
+      },
+      removeItem: async (name) => void files.delete(name),
+      keys: () => [...files.keys()],
+    };
+
+    /** A tab that hears of what others store, unless it is `away`. */
+    function openTab({ raw = shared, away = false } = {}) {
+      const store = createGameStore(raw);
+      const target = new EventTarget();
+      syncTabs(store, target);
+      if (!away) listeners.push(target);
+      return store;
+    }
+
+    /** The tab whose notes these tests look at, with some notes. All the others only play. */
+    async function openWatchedTab(options?: Parameters<typeof openTab>[0]) {
+      const store = openTab(options);
       clearNotesOnReset(store);
       await settle();
-      expect(store.getState()).toMatchObject({ hydrated: true, replacedAt: 0 });
       makeNotes();
       return store;
     }
 
-    afterEach(() => reportSaveProblem(null));
+    /** What an export of these reviews gives when it is read back. */
+    function exported(reviews: Review[]): PersistedGameState {
+      const file = readExport(exportSave({ ...useGame.getState(), reviews }));
+      if (typeof file === 'string') throw new Error(file);
+      return file;
+    }
 
-    it('stay when it can be read later and was reset long ago', async () => {
-      [text, broken] = [old, true];
-      const store = await openTab();
+    beforeEach(() => {
+      data.clear();
+      files.clear();
+      listeners = [];
       broken = false;
-      await store.persist.rehydrate();
-      expect(store.getState().replacedAt).toBe(5000);
-      expect(notes()).toEqual(KEPT);
+      // The clock stands still: nothing here may depend on time passing.
+      setSystemTime(new Date(NOON));
+    });
 
-      // From here on the tab knows the save, and a reset is a reset.
-      store.getState().reset();
+    afterEach(async () => {
+      await settle();
+      reportSaveProblem(null);
+      setSystemTime();
+    });
+
+    it('go when another tab resets, and only once', async () => {
+      await openWatchedTab();
+      const { count } = useFreshStarts.getState();
+      const other = openTab();
+      await settle();
+      other.getState().reset();
+      await settle();
+      expect(notes()).toEqual(NONE);
+      expect(useFreshStarts.getState().count).toBe(count + 1);
+    });
+
+    it('go once with a reset in the tab itself, and new ones stay', async () => {
+      const tab = await openWatchedTab();
+      const { count } = useFreshStarts.getState();
+      tab.getState().reset();
+      expect(notes()).toEqual(NONE);
+      makeNotes();
+      await settle();
+      await tab.persist.rehydrate();
+      expect(notes()).toEqual(KEPT);
+      expect(useFreshStarts.getState().count).toBe(count + 1);
+    });
+
+    it('go on a phone, where there is only one app and no storage of a tab', async () => {
+      mockPlatform.OS = 'ios';
+      Reflect.deleteProperty(globalThis, 'window');
+      const app = await openWatchedTab({ away: true });
+      app.getState().importSave(exported([]));
+      await settle();
+      expect(notes()).toEqual({ ...KEPT, stored: 0 });
+      app.getState().reset();
       expect(notes()).toEqual(NONE);
     });
 
-    it('go with a reset in that tab', async () => {
-      [text, broken] = ['{ damaged', false];
-      const store = await openTab();
-      store.getState().reset();
-      expect(notes()).toEqual(NONE);
+    // An import of a device whose clock is ahead has no review from before the import, and neither has an empty one.
+    for (const [what, reviews] of [
+      ['of a device whose clock is ahead', [review(NOON + 5000)]],
+      ['without reviews', []],
+      ['of older reviews', [review(NOON - 5000)]],
+    ] as const) {
+      for (const where of ['this tab', 'another tab'] as const) {
+        it(`stay when an export ${what} is imported in ${where}`, async () => {
+          const tab = await openWatchedTab();
+          tab.getState().addReview({ ...review(NOON - 1000), caseId: CASES[1].id });
+          const other = openTab();
+          await settle();
+          const { count } = useFreshStarts.getState();
+          (where === 'this tab' ? tab : other).getState().importSave(exported([...reviews]));
+          await settle();
+          expect(tab.getState().reviews).toEqual([...reviews]);
+          expect(notes()).toEqual(KEPT);
+          expect(useFreshStarts.getState().count).toBe(count);
+        });
+      }
+    }
+
+    // The reset is then later than all it replaces, and so later than the clock.
+    for (const [what, ahead, away] of [
+      ['in the future', 60_000, false],
+      ['in the future', 60_000, true],
+      ['of this very millisecond', 0, false],
+    ] as const) {
+      it(`go when another tab resets a save ${what} and plays at once${away ? ', while this one is away' : ''}`, async () => {
+        const other = openTab();
+        await settle();
+        other.getState().addReview(review(NOON + ahead));
+        await settle();
+        const tab = await openWatchedTab({ away });
+        other.getState().reset();
+        other.getState().addReview({ ...review(NOON), caseId: CASES[1].id });
+        await settle();
+        if (away) await tab.persist.rehydrate();
+        expect(tab.getState().reviews.map((r) => r.caseId)).toEqual([CASES[1].id]);
+        expect(tab.getState().replacedAt).toBeGreaterThanOrEqual(NOON);
+        expect(notes()).toEqual(NONE);
+      });
+    }
+
+    it('go with a reset before the save has loaded, when the clock was set back since the last one', async () => {
+      setSystemTime(new Date(NOON + 60_000));
+      const first = await openWatchedTab({ away: true });
+      first.getState().reset();
       await settle();
+      makeNotes();
+
+      setSystemTime(new Date(NOON));
+      const reloaded = openTab({ away: true });
+      clearNotesOnReset(reloaded);
+      expect(reloaded.getState().hydrated).toBe(false);
+      reloaded.getState().reset();
+      await settle();
+      expect(reloaded.getState().hydrated).toBe(true);
+      expect(notes()).toEqual(NONE);
+    });
+
+    it('go together with the save, never before it, when a tab reads in the middle of a reset', async () => {
+      const other = openTab();
+      await settle();
+      other.getState().addReview(review(NOON));
+      await settle();
+      const played = new Map(files);
+      writes.length = 0;
+      other.getState().reset();
+      await settle();
+      const reset = new Map(files);
+      // The writes of a reset one by one, and every way in which the reads of a load can fall between them.
+      const [save, mark] = writes;
+      expect(writes).toEqual(['got-through-game', 'got-through-game.reset']);
+      const steps = [played, new Map([...played, [save, reset.get(save)!]]), reset];
+      expect(reset).toEqual(new Map([...steps[1], [mark, reset.get(mark)!]]));
+      for (const [first, second] of [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]]) {
+        data.clear();
+        const order = [steps[first], steps[second]];
+        let reads = 0;
+        const raw: KeyedStorage = {
+          getItem: async (name) => (reads < 0 ? played : (order[reads++] ?? reset)).get(name) ?? null,
+          setItem: async () => {},
+          removeItem: async () => {},
+        };
+        reads = -1;
+        const tab = await openWatchedTab({ raw, away: true });
+        const seen: string[] = [];
+        tab.subscribe((s) => seen.push(`${s.reviews.length} ${notes().run}`));
+        reads = 0;
+        await tab.persist.rehydrate();
+        // The other tab has stored the mark by now, and this one hears of it.
+        await tab.persist.rehydrate();
+        expect(seen, `reads at ${first} and ${second}`).not.toContain('1 null');
+        expect(notes()).toEqual(NONE);
+      }
+    });
+
+    it('stay when the save can be read only later on and was reset long ago', async () => {
+      openTab().getState().reset();
+      await settle();
+      broken = true;
+      const tab = await openWatchedTab();
+      expect(tab.getState()).toMatchObject({ hydrated: true, replacedAt: 0 });
+      broken = false;
+      await tab.persist.rehydrate();
+      expect(tab.getState().replacedAt).toBeGreaterThan(0);
+      expect(notes()).toEqual(KEPT);
+
+      // From here on the tab knows the save, and a reset is a reset.
+      tab.getState().reset();
+      expect(notes()).toEqual(NONE);
+    });
+
+    it('go with a reset in a tab that could not read the save', async () => {
+      files.set('got-through-game', '{ damaged');
+      const tab = await openWatchedTab();
+      tab.getState().reset();
+      expect(notes()).toEqual(NONE);
+    });
+
+    it('stay when the browser forgets the save and its mark, which is no reset', async () => {
+      const tab = await openWatchedTab();
+      tab.getState().reset();
+      await settle();
+      makeNotes();
+      files.clear();
+      await tab.persist.rehydrate();
+      expect(notes()).toEqual(KEPT);
+      openTab().getState().reset();
+      await settle();
+      expect(notes()).toEqual(NONE);
     });
   });
 });
