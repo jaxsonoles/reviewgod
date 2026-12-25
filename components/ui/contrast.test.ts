@@ -146,9 +146,10 @@ describe('the components', () => {
   });
 
   it('give every scroll view a ring, as Tab can stop at one that has no control in it', () => {
-    // The list of a filter menu always has items in it, and the menu keeps Tab to itself.
+    // These always have controls in them: the items of a filter menu, and the buttons of the crash screen.
+    const NEVER_EMPTY = ['components/practice/filter-menu.tsx', 'components/common/error-view.tsx'];
     const views = sources
-      .filter((path) => path !== 'components/practice/filter-menu.tsx')
+      .filter((path) => !NEVER_EMPTY.includes(path))
       .flatMap((path) => (source(path).match(/<ScrollView\s(?:[^>{]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g) ?? []).map((tag) => ({ path, tag })));
     expect(views.length).toBeGreaterThan(12);
     expect(views.filter(({ tag }) => !tag.includes('FOCUS_RING_INSET'))).toEqual([]);

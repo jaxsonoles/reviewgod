@@ -11,8 +11,8 @@ export const FOCUS_RING = Platform.select({
 });
 
 /**
- * The same just inside the edge, for rows and segments in a box that cuts off what is outside of it. Also for every
- * scroll view: Chromium lets Tab stop at one that has no control in it, and one can lose its last control at any time.
+ * The same just inside the edge, for rows and segments in a box that cuts off what is outside of it. Also for scroll
+ * views: Chromium lets Tab stop at one that has no control in it, and one can lose its last control at any time.
  */
 export const FOCUS_RING_INSET = Platform.select({
   web: 'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
