@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 CACHE = Path(__file__).parent / ".cache"
@@ -69,17 +70,20 @@ def _cache_path(key: str) -> Path:
     return CACHE / (hashlib.sha256(key.encode()).hexdigest()[:40] + ".gz")
 
 
-def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
+def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool] | None = None) -> bytes:
     global _requests
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
         data = gzip.decompress(path.read_bytes())
         refused = _REFUSED.fullmatch(data)
-        if refused:
+        if trust and (refused or not trust(data)):
+            pass  # ask again
+        elif refused:
             # Raised from the same kind of error as the first time, so callers can still tell a
             # missing file (404) from one that is blocked (451) or refused (422).
             raise NotFound(url) from urllib.error.HTTPError(url, int(refused[1]), "cached", None, None)
-        return data
+        else:
+            return data
     req = urllib.request.Request(
         url, headers={"Accept": accept, "User-Agent": "got-through-miner"}
     )
@@ -123,11 +127,13 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
     return data
 
 
-def api(path: str, use_cache: bool = True, **params) -> dict | list:
+def api(path: str, /, use_cache: bool = True, trust: Callable[[dict | list], bool] | None = None, **params) -> dict | list:
+    """The answer to a request. `trust` says whether a cached answer still holds: if not, or if it was "not found", GitHub is
+    asked again, once."""
     url = API + path.lstrip("/")
     if params:
         url += "?" + urllib.parse.urlencode(params)
-    return json.loads(_fetch(url, "application/vnd.github+json", use_cache))
+    return json.loads(_fetch(url, "application/vnd.github+json", use_cache, trust and (lambda data: trust(json.loads(data)))))
 
 
 def search_commits(query: str, page: int = 1) -> dict:
@@ -152,7 +158,7 @@ def head(repo: str) -> str:
     return api(f"repos/{repo}/commits/HEAD", use_cache=False)["sha"]
 
 
-def raw(repo: str, sha: str, path: str) -> str:
-    """The file exactly as it was at that commit."""
+def raw(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
+    """The file exactly as it was at that commit. For a branch or HEAD, turn the cache off: the file can change."""
     url = f"https://raw.githubusercontent.com/{repo}/{sha}/{urllib.parse.quote(path)}"
-    return _fetch(url, "text/plain", True).decode("utf-8")
+    return _fetch(url, "text/plain", use_cache).decode("utf-8")

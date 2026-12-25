@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,11 @@ class RealBundleTests(unittest.TestCase):
         if problems:
             self.fail("\n" + check_bundle.report(problems))
 
+    def test_the_committed_licences_are_those_of_the_projects_with_cases(self):
+        problems = check_bundle.licence_problems(check_bundle.read_licences(), check_bundle.read()[0])
+        if problems:
+            self.fail("\n" + check_bundle.report(problems))
+
 
 class Hub(fakes.FakeGitHub):
     """Also answers the list of commits, newest first, with every commit that HEAD can reach."""
@@ -35,16 +41,30 @@ class Hub(fakes.FakeGitHub):
     def __init__(self, hub):
         self.__dict__ = hub.__dict__
         self.history = []
+        self.touched = []
 
     def happened(self, sha, date, *parents):
-        self.history.insert(0, {"sha": sha, "commit": {"committer": {"date": date}}, "parents": [{"sha": p} for p in parents]})
+        self.history.insert(0, {"sha": sha, "commit": {"message": "A change", "committer": {"date": date}},
+                                "parents": [{"sha": p} for p in parents]})
         self.responses[f"repos/{fakes.REPO}/commits/HEAD"] = self.history[0]
         self.responses[f"repos/{fakes.REPO}/commits/{sha}"] = self.responses.get(f"repos/{fakes.REPO}/commits/{sha}", {}) | self.history[0]
 
-    def api(self, path, use_cache=True, **params):
+    def changed(self, path, date, text, *parents):
+        """A new commit that gives a file this text, or takes it away with None. Without parents it follows the newest one."""
+        sha = f"{len(self.touched) + 1:040}"
+        self.happened(sha, date, *(parents or [self.history[0]["sha"]]))
+        self.touched.insert(0, (path, sha))
+        files = {p: t for (s, p), t in self.files.items() if s == self.history[1]["sha"]} | {path: text}
+        self.files.update({(sha, p): t for p, t in files.items() if t is not None})
+        return sha
+
+    def api(self, path, /, use_cache=True, trust=None, **params):
         if path != f"repos/{fakes.REPO}/commits":
-            return super().api(path, use_cache, **params)
+            return super().api(path, use_cache, trust, **params)
         self.asked.append(path)
+        if "path" in params:
+            assert not use_cache, "a cached list can be days old"
+            return [next(c for c in self.history if c["sha"] == sha) for p, sha in self.touched if p == params["path"]]
         assert params["sha"] == self.history[0]["sha"], "the list must not move while it is read"
         found = sorted((c for c in self.history if c["commit"]["committer"]["date"] >= params["since"]),
                        key=lambda c: c["commit"]["committer"]["date"], reverse=True)
@@ -76,6 +96,9 @@ class BundleCase(unittest.TestCase):
         self.bundle = {"builtAt": "2026-12-20", "retired": [],
                        "cases": [build_cases.build(copy.deepcopy(a)) for _, a in sorted(self.annotations.items())]}
         self.bug, self.clean = self.bundle["cases"]
+        self.hub.files[(fakes.HEAD, "NOTICE")] = "Click\nCopyright 2014 Pallets\n"
+        self.licences = build_cases.licences([fakes.REPO])
+        self.licence = self.licences[fakes.REPO]
         self.hub.asked.clear()
 
     def problems(self):
@@ -288,10 +311,17 @@ class ForgottenRebuildTests(BundleCase):
 
     def test_the_day_a_clean_case_was_checked_belongs_to_the_day_of_the_build(self):
         # The builder writes one in local time and the other in UTC.
-        for day, ok in (("2026-12-18", False), ("2026-12-19", True), ("2026-12-21", True), ("2026-12-22", False)):
+        base = copy.deepcopy(self.bundle)
+        base["cases"] = [self.bug]
+        for day, ok, changed_ok in (("2026-12-18", True, False), ("2026-12-19", True, True), ("2026-12-21", True, True),
+                                    ("2026-12-22", False, False)):
             self.clean["outcome"]["checked"] = day
             with self.subTest(day=day):
                 self.assertEqual(not self.problems(), ok)
+                # An older day is right for a case that an earlier run built. Then the base has it.
+                against = check_bundle.against_base(self.bundle, base, self.annotations, TODAY)[0]
+                self.assertEqual(not self.problems() + against, changed_ok)
+                self.assertEqual(check_bundle.against_base(self.bundle, self.bundle, self.annotations, TODAY)[0], [])
 
 
 class BaseTests(BundleCase):
@@ -300,7 +330,7 @@ class BaseTests(BundleCase):
         self.base = copy.deepcopy(self.bundle)
 
     def against_base(self):
-        problems, changed = check_bundle.against_base(self.bundle, self.base, self.annotations)
+        problems, changed = check_bundle.against_base(self.bundle, self.base, self.annotations, TODAY)
         return problems, [c["id"] for c in changed]
 
     def test_only_cases_that_differ_are_built_again(self):
@@ -309,6 +339,13 @@ class BaseTests(BundleCase):
         self.assertEqual(self.against_base(), ([], ["click-total-none"]))
         self.base["cases"] = [self.bug]
         self.assertEqual(self.against_base(), ([], ["click-total-simplify"]))
+
+    def test_the_day_of_the_build_is_not_before_the_last_one_and_not_after_today(self):
+        for before, day, ok in (("2026-12-10", "2026-12-20", True), ("2026-12-10", "2026-12-21", True), ("2026-12-10", "2026-12-22", False),
+                                ("2026-12-20", "2026-12-19", True), ("2026-12-20", "2026-12-18", False), ("2027-01-10", "2027-01-10", True)):
+            self.base["builtAt"], self.bundle["builtAt"] = before, day
+            with self.subTest(before=before, day=day):
+                self.assertEqual([p for p in self.against_base()[0] if p.startswith("the bundle: builtAt")] == [], ok)
 
     def test_a_case_taken_out_by_hand_is_found(self):
         self.bundle["cases"] = [self.clean]
@@ -465,6 +502,179 @@ class UpstreamTests(BundleCase):
         self.assertEqual(self.hub.asked.count(f"repos/{fakes.REPO}/commits/HEAD"), 1)
 
 
+class LicenceTests(BundleCase):
+    """content/licenses.json without the network."""
+
+    def problems(self):
+        return check_bundle.licence_problems(self.licences, self.bundle)
+
+    def test_what_the_builder_makes_is_accepted_with_and_without_a_notice(self):
+        self.assertEqual(self.problems(), [])
+        self.licence["notice"] = None
+        self.assertEqual(self.problems(), [])
+
+    def test_each_project_with_a_case_has_a_licence_and_no_other_project_has(self):
+        self.licences["pallets/flask"] = {**self.licence, "url": "https://github.com/pallets/flask/blob/main/LICENSE.txt"}
+        self.assertEqual(self.problems(), ["pallets/flask: has a licence, but no cases"])
+        self.licences.clear()
+        self.assertEqual(self.problems(), ["pallets/click: has cases, but no licence"])
+
+    def test_the_licences_are_in_the_order_the_builder_writes(self):
+        self.bug["repo"] = "a/b"
+        self.licences["a/b"] = {}
+        self.assertIn("order", self.problems()[0])
+
+    def test_a_link_to_another_place_is_refused(self):
+        good = self.licence["url"]
+        for url in ("https://example.com/", "http" + good[5:], good.replace("click", "flask"), good.replace("github.com", "github.com.example.com"),
+                    good.replace("github.com", "github.com@example.com"), f"https://github.com/{fakes.REPO}", f"https://github.com/{fakes.REPO}/blob/main",
+                    f"https://github.com/{fakes.REPO}/issues/1", good.replace("main/", "main/../../../../someone/else/"),
+                    good.replace("main/", "main/./"), good.replace("LICENSE.txt", ".."), good.replace("main/", "main/%2e%2e/"), good.replace("main/", "main\\\\"),
+                    good + "?a=b", good + "#a", good + "\n", good + " ", "", None, 5, [good]):
+            self.licence["url"] = url
+            with self.subTest(url=url):
+                self.assertRegex(" ".join(self.problems()), "^pallets/click: url ")
+
+    def test_a_text_that_is_empty_or_no_text_is_refused(self):
+        for part in ("text", "notice"):
+            for value in ("", " \n", 5, True, ["a"], {"a": "b"}, *([None] if part == "text" else [])):
+                with self.subTest(part=part, value=value), mock.patch.dict(self.licence, {part: value}):
+                    self.assertRegex(" ".join(self.problems()), f"^pallets/click: {part} ")
+
+    def test_the_keys_are_exactly_those_of_the_builder(self):
+        self.licence["extra"] = "x"
+        self.assertEqual(self.problems(), ["pallets/click: extra should not be there"])
+        del self.licence["extra"]
+        for key in list(self.licence):
+            old = self.licence.pop(key)
+            with self.subTest(key=key):
+                self.assertEqual(self.problems(), [f"pallets/click: {key} is missing"])
+            self.licence[key] = old
+
+    def test_the_name_of_the_licence_is_the_one_on_the_list(self):
+        self.licence["spdx"] = "MIT"
+        self.assertEqual(self.problems(), ["pallets/click: spdx is 'MIT', but should be 'BSD-3-Clause'"])
+
+    def test_something_else_than_an_object_is_a_problem_and_not_a_crash(self):
+        self.licences[fakes.REPO] = None
+        self.assertEqual(self.problems(), ["pallets/click: should be an object"])
+        self.licences = []
+        self.assertEqual(self.problems(), ["the licences should be an object"])
+
+
+class UpstreamLicenceTests(BundleCase):
+    """content/licenses.json against the files of the projects. Today is 2026-12-20."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub.touched = [("NOTICE", fakes.HEAD), ("LICENSE.txt", fakes.HEAD)]
+
+    def online(self, known=False):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            problems = check_bundle.online_licences(self.licences, TODAY, set(self.licences) if known else set())
+        self.said = out.getvalue()
+        return problems
+
+    def api_requests(self):
+        return [a for a in self.hub.asked if a.startswith("repos/")]
+
+    def test_what_the_builder_makes_is_accepted(self):
+        self.assertEqual((self.online(), self.said), ([], ""))
+        self.assertEqual(len(self.api_requests()), 2)
+
+    def test_a_licence_that_did_not_change_costs_no_request_to_the_api(self):
+        self.assertEqual((self.online(known=True), self.said), ([], ""))
+        self.assertEqual(self.api_requests(), [])
+
+    def test_every_edit_by_hand_is_found_also_when_the_base_has_it(self):
+        self.hub.history[0]["commit"]["committer"]["date"] = "2025-01-01T00:00:00Z"  # both files are older than 14 days
+        for known in (False, True):
+            for part, value in (("text", self.licence["text"] + "More."), ("text", self.licence["text"].strip()), ("notice", "Other"),
+                                *([] if known else [("notice", None), ("url", self.licence["url"].replace("main", "master"))])):
+                with self.subTest(known=known, part=part, value=value), mock.patch.dict(self.licence, {part: value}):
+                    self.assertRegex(" ".join(self.online(known)), f"^pallets/click: {part} is ")
+
+    def test_a_change_upstream_does_not_fail_a_licence_that_is_the_same_as_in_the_base(self):
+        for path in ("LICENSE.txt", "NOTICE"):
+            for text in ("Copyright 2027", None):
+                self.hub.changed(path, "2024-01-01T00:00:00Z", text)
+                self.hub.changed(path, "2024-01-02T00:00:00Z", "Copyright 2028")
+                self.hub.changed("README.md", "2024-01-03T00:00:00Z", "Hello")
+                with self.subTest(path=path, text=text):
+                    self.assertEqual(self.online(known=True), [])
+                    self.assertIn("pallets/click has changed its", self.said)
+                    self.assertNotEqual(self.online(), [])
+
+    def test_a_first_notice_upstream_does_not_fail_a_licence_that_is_the_same_as_in_the_base(self):
+        self.licence["notice"] = None
+        self.assertEqual(self.online(known=True), [])
+
+    def test_a_new_licence_without_a_notice_is_right_when_the_first_one_was_added_in_the_last_14_days(self):
+        self.licence["notice"] = None
+        del self.hub.files[(fakes.HEAD, "NOTICE")]
+        start = self.hub.history[-1:], [("LICENSE.txt", fakes.HEAD)], dict(self.hub.files)
+        for path in ("NOTICE", "NOTICE.md"):
+            for changes, ok in (
+                ([("2026-12-15", "First")], True), ([("2026-12-06", "First"), ("2026-12-15", "Second")], True),
+                ([("2026-12-05", "First")], False), ([("2025-01-01", "First"), ("2026-12-15", "Second")], False),
+                ([("2025-01-01", "First"), ("2025-01-02", None), ("2026-12-15", "Second")], True),
+            ):
+                self.hub.history, self.hub.touched = list(start[0]), list(start[1])
+                self.hub.files = dict(start[2])
+                for day, text in changes:
+                    self.hub.changed(path, f"{day}T00:00:00Z", text)
+                with self.subTest(path=path, changes=changes):
+                    problems = self.online()
+                    self.assertEqual(not problems, ok, problems)
+                    self.assertEqual("pallets/click has changed its notice" in self.said, ok)
+
+    def test_a_new_licence_may_be_the_one_from_before_a_change_of_the_last_14_days(self):
+        for date, ok in (("2026-12-06T00:00:00Z", True), ("2026-12-05T23:59:59Z", False)):
+            self.hub.history = self.hub.history[-1:]
+            self.hub.touched = self.hub.touched[-2:]
+            self.hub.changed("LICENSE.txt", date, "Copyright 2027")
+            with self.subTest(date=date):
+                self.assertEqual(not self.online(), ok)
+
+    def test_a_change_counts_from_the_day_it_was_merged(self):
+        sha = self.hub.changed("LICENSE.txt", "2025-01-01T00:00:00Z", "Copyright 2027")
+        self.assertIn("text is not what pallets/click has or had in the last 14 days", self.online()[0])
+        self.hub.responses[f"repos/{fakes.REPO}/commits/{sha}/pulls"] = [{
+            "number": 80, "html_url": f"https://github.com/{fakes.REPO}/pull/80", "merged_at": "2026-12-19T00:00:00Z",
+            "base": {"ref": "main", "repo": {"full_name": fakes.REPO}}}]
+        self.assertEqual(self.online(), [])
+
+    def test_a_licence_file_that_was_moved_does_not_fail_one_that_is_the_same_as_in_the_base(self):
+        self.hub.changed("LICENSE.txt", "2026-12-15T00:00:00Z", None)
+        self.hub.responses[f"repos/{fakes.REPO}/license"]["path"] = "LICENSE.md"
+        self.hub.responses[f"repos/{fakes.REPO}/license"]["html_url"] = f"https://github.com/{fakes.REPO}/blob/main/LICENSE.md"
+        self.hub.files[(self.hub.history[0]["sha"], "LICENSE.md")] = self.licence["text"]
+        self.assertEqual(self.online(known=True), [])
+        self.assertIn("LICENSE.md", self.online()[0])
+
+    def test_a_branch_with_a_slash_in_its_name_and_a_file_in_a_folder_are_both_found(self):
+        for branch, path in (("release/1.0", "LICENSE.txt"), ("main", "docs/LICENSE.txt"), ("release/1.0", "docs/LICENSE.txt")):
+            url = self.licence["url"] = f"https://github.com/{fakes.REPO}/blob/{branch}/{path}"
+            self.hub.responses[f"repos/{fakes.REPO}/license"] = {"path": path, "html_url": url}
+            self.hub.files = {(fakes.HEAD, path): self.licence["text"], (fakes.HEAD, "NOTICE"): self.licence["notice"]}
+            self.hub.touched = [("NOTICE", fakes.HEAD), (path, fakes.HEAD)]
+            self.hub.history = self.hub.history[-1:]
+            self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = self.hub.history[0]
+            with self.subTest(branch=branch, path=path):
+                self.assertEqual(self.problems_offline() + self.online() + self.online(known=True), [])
+                with mock.patch.dict(self.licence, {"text": "Other"}):
+                    self.assertRegex(self.online(known=True)[0], "^pallets/click: text is not")
+                self.hub.changed(path, "2026-12-19T00:00:00Z", "Copyright 2027")
+                self.assertEqual(self.online() + self.online(known=True), [])
+
+    def problems_offline(self):
+        return check_bundle.licence_problems(self.licences, self.bundle)
+
+    def test_a_project_without_a_licence_file_is_a_problem_and_not_a_crash(self):
+        del self.hub.responses[f"repos/{fakes.REPO}/license"]
+        self.assertIn("pallets/click: GitHub does not have", self.online()[0])
+
+
 class MainTests(BundleCase):
     def setUp(self):
         super().setUp()
@@ -476,14 +686,17 @@ class MainTests(BundleCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.base = copy.deepcopy(self.bundle)
+        self.base_licences = copy.deepcopy(self.licences)
 
     def run_main(self, *args, **env):
         for i, a in self.annotations.items():
             (self.root / "content" / "annotations" / f"{i}.json").write_text(json.dumps(a), encoding="utf-8")
         (self.root / "content" / "cases.json").write_text(json.dumps(self.bundle), encoding="utf-8")
+        (self.root / "content" / "licenses.json").write_text(json.dumps(self.licences), encoding="utf-8")
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
         with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), contextlib.redirect_stdout(out), \
-                mock.patch.object(check_bundle, "bundle_of", lambda commit: self.base), mock.patch.dict(os.environ, env):
+                mock.patch.object(check_bundle, "bundle_of", lambda commit: self.base), mock.patch.dict(os.environ, env), \
+                mock.patch.object(check_bundle, "licences_of", lambda commit: self.base_licences):
             if not env:
                 os.environ.pop("GITHUB_ACTIONS", None)
             code = check_bundle.main()
@@ -495,6 +708,21 @@ class MainTests(BundleCase):
             code, out = self.run_main(*args)
             self.assertEqual((code, self.hub.asked), (0, []))
             self.assertIn("matches its annotations (2 cases, 0 compared with GitHub)", out)
+
+    def test_a_licence_edited_by_hand_fails(self):
+        self.licence["url"] = "https://example.com/"
+        code, out = self.run_main()
+        self.assertEqual((code, self.hub.asked), (1, []))
+        self.assertIn("pallets/click: url is 'https://example.com/'", out)
+        self.licence["url"] = self.base_licences[fakes.REPO]["url"]
+        self.licence["text"] = "Do what you like.\n"
+        self.assertEqual(self.run_main()[0], 0)  # only GitHub knows
+        code, out = self.run_main("--base", "x")
+        self.assertEqual(code, 1)
+        self.assertIn('pallets/click: text is not what pallets/click has or had in the last 14 days: "Do what you like.', out)
+        # Once it is in the base, only a check of everything can find it.
+        self.base_licences = self.licences
+        self.assertEqual([self.run_main(*args)[0] for args in (["--base", "x"], ["--all", "--base", "x"], ["--all"])], [0, 1, 1])
 
     def test_all_builds_every_case_again(self):
         code, out = self.run_main("--all")
@@ -554,8 +782,10 @@ class MainTests(BundleCase):
         self.assertNotIn("run this again later", out)
 
     def test_the_most_requests_leave_room_for_a_full_check_and_for_a_second_run(self):
-        self.assertGreater(check_bundle.MOST_REQUESTS, 301 * 1.3)
+        self.assertGreater(check_bundle.MOST_REQUESTS, 346 * 1.3)
         self.assertLess(check_bundle.MOST_REQUESTS * 2, 1000)
+        workflow = (Path(check_bundle.__file__).parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"CASES_MAX_REQUESTS: (\d+)", workflow), [str(check_bundle.MOST_REQUESTS)])
 
     def test_a_problem_fails_and_says_what_to_do_without_asking_github(self):
         self.bug["why"] = "Edited by hand."
@@ -586,7 +816,7 @@ class MainTests(BundleCase):
                 self.assertIn(f"{error}\nThe bundle could not be checked.", out)
                 self.assertNotIn("not what the annotations build", out)
 
-    def test_the_bundle_of_a_commit_is_read_from_git(self):
+    def test_the_files_of_a_commit_are_read_from_git(self):
         def git(*args):
             subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *args],
                            cwd=self.root, check=True, capture_output=True)
@@ -595,7 +825,9 @@ class MainTests(BundleCase):
         git("add", "content")
         git("commit", "-q", "-m", "one")
         (self.root / "content" / "cases.json").write_text("{}", encoding="utf-8")
+        (self.root / "content" / "licenses.json").write_text("{}", encoding="utf-8")
         self.assertEqual(check_bundle.bundle_of("HEAD"), self.base)
+        self.assertEqual(check_bundle.licences_of("HEAD"), self.base_licences)
         with self.assertRaisesRegex(SystemExit, "cannot read content/cases.json of nothing"):
             check_bundle.bundle_of("nothing")
 

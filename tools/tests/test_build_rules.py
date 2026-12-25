@@ -2,8 +2,10 @@
 import contextlib
 import io
 import re
+import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest import mock
 
 import fakes
@@ -12,6 +14,7 @@ import gh
 from build_cases import Bad
 from fakes import FIX, FIX_PARENT, HEAD, ORIGINAL, PARENT, PATH, REPO, bug, clean
 
+_REAL_API = gh.api
 SHORTER = "def total(items):\n    return sum(items or ())\n"
 OTHER = "src/click/utils.py"
 
@@ -80,7 +83,7 @@ class SmallPartsTests(BuildCase):
     def test_the_merged_pull_request_of_the_commit_is_used(self):
         self.pulls(pr(75, merged=None), pr(76, repo="someone/click"), pr(77, base="8.1.x"))
         self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "8.1.x",
-                                       "merged_at": "2020-01-01T12:00:00Z"})
+                                       "merged_at": "2020-01-01T12:00:00Z", "on_main": False})
 
     def test_the_repository_name_is_compared_without_regard_to_case(self):
         self.pulls(pr(77, repo="Pallets/Click"))
@@ -95,7 +98,7 @@ class SmallPartsTests(BuildCase):
 
     def test_the_number_in_the_subject_wins_over_a_release_that_contains_the_commit(self):
         ours = {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev",
-                "merged_at": "2020-01-01T12:00:00Z"}
+                "merged_at": "2020-01-01T12:00:00Z", "on_main": False}
         cases = {
             "it merged as this commit": (pr(77, base="dev", merge_commit=ORIGINAL), [pr(80, base="master")]),
             "GitHub lists it for the commit": (pr(77, base="dev"), [pr(80, base="master"), pr(77, base="dev")]),
@@ -416,6 +419,98 @@ class BugCaseTests(BuildCase):
                 self.assertEqual(self.build(bug())["outcome"]["daysLive"], 19)
 
 
+class MergedTests(BuildCase):
+    """GitHub shows the commits of forks and of unmerged pull requests under the address of the project too."""
+
+    def compared(self, sha=ORIGINAL):
+        return [a.split("...")[1] for a in self.hub.asked if f"/compare/{sha}..." in a]
+
+    def test_a_commit_of_a_fork_or_an_unmerged_pull_request_is_refused_and_told_why(self):
+        for name, sha in (("original", ORIGINAL), ("fix", FIX)):
+            for prs in ([], [pr(77, merged=None)]):
+                self.pulls(*prs, of=sha)
+                self.hub.compare(sha, "HEAD", "diverged")
+                with self.subTest(name=name, prs=len(prs)):
+                    self.rejects(bug(), f"^{name} {sha} was never merged into the main branch of {REPO}.*forks.*not merged")
+            self.hub.compare(sha, "HEAD", "ahead")
+        self.hub.compare(ORIGINAL, "HEAD", "diverged")
+        self.rejects(clean(), "^original .* was never merged")
+
+    def test_a_commit_in_the_history_of_the_main_branch_is_accepted(self):
+        for status in ("ahead", "identical"):
+            self.hub.compare(ORIGINAL, "HEAD", status)
+            with self.subTest(status=status):
+                self.assertEqual(self.build(bug())["original"]["sha"], ORIGINAL)
+
+    def test_a_commit_that_is_newer_than_the_main_branch_or_has_nothing_in_common_with_it_is_refused(self):
+        self.hub.compare(ORIGINAL, "HEAD", "behind")
+        self.rejects(bug(), "never merged")
+        del self.hub.responses[f"repos/{REPO}/compare/{ORIGINAL}...HEAD"]
+        self.rejects(bug(), "never merged")
+
+    def test_a_commit_of_a_pull_request_that_was_squashed_is_refused(self):
+        # GitHub lists the merged pull request for it, but what was merged is another commit.
+        merged = pr(77, merge_commit=HEAD)
+        merged["base"]["repo"]["default_branch"] = "main"
+        self.pulls(merged)
+        self.hub.compare(ORIGINAL, "HEAD", "diverged")
+        self.rejects(bug(), "never merged")
+
+    def test_the_commit_a_pull_request_was_merged_as_costs_no_request(self):
+        for base, default, asks in (("main", "main", 0), ("master", "master", 0), ("master", "main", 1), ("dev", "dev", 0), ("8.1.x", "main", 1), ("dev", None, 1)):
+            merged = pr(77, base=base, merge_commit=ORIGINAL)
+            if default:
+                merged["base"]["repo"]["default_branch"] = default
+            self.pulls(merged)
+            self.hub.asked.clear()
+            with self.subTest(base=base, default=default):
+                self.build(bug())
+                self.assertEqual(len(self.compared()), asks)
+
+    def test_a_commit_merged_into_a_master_that_is_not_the_main_branch_is_refused(self):
+        merged = pr(77, base="master", merge_commit=ORIGINAL)
+        merged["base"]["repo"]["default_branch"] = "main"
+        self.pulls(merged)
+        self.hub.compare(ORIGINAL, "HEAD", "diverged")
+        self.rejects(bug(), "^original .* was never merged into the main branch of")
+
+    def test_a_commit_on_a_release_branch_only_is_accepted_when_the_annotation_means_two_branches(self):
+        told = "It was merged into stable/8.1.x. The fix was merged into main."
+        self.pulls(pr(77, base="stable/8.1.x", merge_commit=ORIGINAL))
+        self.pulls(pr(78, merged="2020-01-20T12:00:00Z"), of=FIX)
+        self.hub.compare(ORIGINAL, "HEAD", "diverged")
+        self.hub.compare(ORIGINAL, "stable%2F8.1.x", "ahead")
+        self.assertEqual(self.build(bug(twoBranches=True, happened=told))["pr"]["base"], "stable/8.1.x")
+        for a in (bug(happened=told), bug(happened=told, twoBranches="yes")):
+            self.rejects(a, "never merged into the main branch of")
+        self.hub.compare(ORIGINAL, "stable%2F8.1.x", "diverged")
+        self.rejects(bug(twoBranches=True, happened=told), "never merged into the main branch or stable/8.1.x of")
+
+    def test_a_commit_that_was_not_merged_is_asked_for_once_in_a_run_and_again_in_the_next(self):
+        """With the real gh.api and its cache."""
+        asked, answers = [], []
+
+        def urlopen(req, timeout=None):
+            asked.append(req.full_url)
+            answer = answers.pop(0)
+            if answer is None:
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+            return io.BytesIO(b'{"status": "%s"}' % answer)
+
+        def merged():
+            return build_cases.not_merged(REPO, self.commit(ORIGINAL), None, False) is None
+
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(gh, "CACHE", Path(cache)), mock.patch.object(gh, "api", _REAL_API), \
+                mock.patch.object(gh, "_token", "t"), mock.patch.object(gh, "_requests", 0), \
+                mock.patch("urllib.request.urlopen", urlopen), mock.patch.dict("os.environ", {"CASES_MAX_REQUESTS": "9"}):
+            for answer, expected in ((b"diverged", False), (None, False), (b"diverged", False), (b"ahead", True)):
+                answers.append(answer)
+                self.assertEqual((merged(), answers), (expected, []))
+            self.assertTrue(merged())  # a commit that was merged stays merged
+        self.assertEqual(len(asked), 4)
+        self.assertIn("page=2", asked[0])  # the first page has every file of the difference
+
+
 class CleanCaseTests(BuildCase):
     def setUp(self):
         super().setUp()
@@ -482,10 +577,10 @@ class LicenceTests(BuildCase):
                 del self.hub.files[(HEAD, name)]
 
     def test_a_notice_that_exists_but_cannot_be_read_stops_the_build(self):
-        def blocked(repo, sha, path):
+        def blocked(repo, sha, path, use_cache=True):
             if path == "NOTICE":
                 raise gh.NotFound(path) from urllib.error.HTTPError(path, 451, "Unavailable", {}, None)
-            return self.hub.raw(repo, sha, path)
+            return self.hub.raw(repo, sha, path, use_cache)
 
         with mock.patch.object(gh, "raw", blocked), self.assertRaises(gh.NotFound):
             build_cases.licences([REPO])
