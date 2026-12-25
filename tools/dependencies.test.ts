@@ -16,20 +16,55 @@ const NEEDED_ANYWAY: Record<string, string> = {
   'react-native-worklets': 'required peer of react-native-reanimated',
 };
 
-const sources = [
-  ...['app', 'components', 'lib'].flatMap((dir) =>
-    readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
-      .map((file) => join(dir, file)),
-  ),
-  'app.json',
-  'babel.config.js',
-  'global.css',
-  'metro.config.js',
-].map(read);
+// In the app's code only an import counts, so a string such as 'color' cannot stand in for a package.
+const code = ['app', 'components', 'lib'].flatMap((dir) =>
+  readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .map((file) => read(join(dir, file))),
+);
+// Settings files name a package as a plain string: a plugin, a preset, an @import.
+const settings = ['app.json', 'babel.config.js', 'global.css', 'metro.config.js'].map(read);
+
+const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Whether `text`, a source file of the app, imports the package. */
+export const imports = (text: string, name: string) =>
+  new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)(['"])${escaped(name)}(?:/[^'"]*)?\\1`).test(text);
 
 const isNamed = (name: string) =>
-  ["'", '"'].some((quote) => sources.some((text) => text.includes(quote + name + quote) || text.includes(`${quote}${name}/`)));
+  code.some((text) => imports(text, name)) ||
+  ["'", '"'].some((quote) => settings.some((text) => text.includes(quote + name + quote) || text.includes(`${quote}${name}/`)));
+
+describe('imports()', () => {
+  it('sees every way of importing a package, and a file inside one', () => {
+    for (const line of [
+      `import x from 'color';`,
+      `import { x } from "color";`,
+      `import type { X } from 'color';`,
+      `export * from 'color';`,
+      `import 'color';`,
+      `const x = require('color');`,
+      `const x = await import('color');`,
+      `import x from 'color/named';`,
+      `import {\n  x,\n} from\n  'color';`,
+    ]) {
+      expect([line, imports(line, 'color')]).toEqual([line, true]);
+    }
+  });
+
+  it('does not take a string, a longer name or a local file for the package', () => {
+    for (const line of [
+      `const kind = 'color';`,
+      `style={{ color: 'color' }}`,
+      `import x from 'color-string';`,
+      `import x from '@scope/color';`,
+      `import x from './color';`,
+      `// import x from the 'color' package`,
+    ]) {
+      expect([line, imports(line, 'color')]).toEqual([line, false]);
+    }
+  });
+});
 
 describe('dependencies in package.json', () => {
   const names = Object.keys(JSON.parse(read('package.json')).dependencies);
