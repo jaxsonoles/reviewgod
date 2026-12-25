@@ -88,6 +88,54 @@ function unknownParts(address: string, host: Host): string[] {
   return bad;
 }
 
+/**
+ * Every address the game gives the browser, at the moment it does. The review page takes a number out of its own
+ * address, so the address is already clean by the time a test could look at it.
+ */
+async function recordAddresses(page: Page): Promise<string[]> {
+  const given: string[] = [];
+  await page.exposeFunction('addressGiven', (url: string) => void given.push(url));
+  await page.addInitScript(() => {
+    const { addressGiven } = window as unknown as { addressGiven: (url: string) => void };
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const original = History.prototype[name];
+      History.prototype[name] = function (state, title, url) {
+        if (url != null) addressGiven(new URL(url, location.href).href);
+        return original.call(this, state, title, url);
+      };
+    }
+  });
+  page.on('framenavigated', (frame) => given.push(frame.url()));
+  return given;
+}
+
+/**
+ * Every value a screen is opened with. The review page takes an old number out so soon that the router may never give
+ * the browser the address that had it. But the router decodes each value for the screen first, and that shows here.
+ */
+async function recordValues(page: Page): Promise<string[]> {
+  const values: string[] = [];
+  await page.exposeFunction('valueDecoded', (value: string) => void values.push(value));
+  await page.addInitScript(() => {
+    const w = window as unknown as { valueDecoded: (value: string) => void };
+    const original = window.decodeURIComponent;
+    window.decodeURIComponent = (value) => {
+      w.valueDecoded(String(value));
+      return original(value);
+    };
+  });
+  return values;
+}
+
+/** Where the links on the page lead, those of screens further back included, without the ones to other sites. */
+const linksOn = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLAnchorElement>('a[href]')]
+      // "Skip to content" never becomes an address.
+      .filter((a) => a.origin === location.origin && a.getAttribute('href') !== '#content')
+      .map((a) => a.href)
+  );
+
 const onCallUrl = (item: GameCase) => `/review/${item.id}?mode=oncall`;
 const addressOf = (page: Page) => page.evaluate(() => location.pathname + location.search + location.hash);
 
@@ -129,8 +177,10 @@ test.describe('what the host is sent during a run', () => {
 
   test('no request and no address says which run, visit or device it is', async ({ page, host }) => {
     test.slow();
-    const visited: string[] = [];
-    page.on('framenavigated', (frame) => visited.push(frame.url()));
+    const given = await recordAddresses(page);
+    const values = await recordValues(page);
+    const links: string[] = [];
+    const readLinks = async () => void links.push(...(await linksOn(page)));
     await seed(page, savedGame());
     await openQueue(page);
     // From here on the service worker answers, and asks the host for each page itself.
@@ -146,36 +196,54 @@ test.describe('what the host is sent during a run', () => {
     const run = (await readSave(page)).state.onCall.run!;
     const cases = run.order.map((id) => CASES.find((c) => c.id === id)!);
 
-    // A wrong answer, a reload of an open page and of an answered one, Back, Forward, and the end of the run.
+    // A wrong answer, a reload of an open page and of an answered one, a break, Back, Forward, and the end of the run.
+    await readLinks();
     await play(page, wrong(cases[0]));
+    await readLinks();
     await page.reload();
     await expectVerdict(page, wrong(cases[0]).verdict, 0);
     await button(page, 'Next page').click();
     await expectOnCall(page, cases[1], 2);
+    await readLinks();
     await page.reload();
     await expectOnCall(page, cases[1], 2);
     await page.goBack();
     await expect(heading(page, 'Today’s shift')).toBeVisible();
+    await readLinks();
     await page.goForward();
     await expectOnCall(page, cases[1], 2);
     await play(page, wrong(cases[1]));
-    await button(page, 'Next page').click();
+    await button(page, 'Take a break').click();
+    await expect(row(page, cases[1])).toBeVisible();
+    await readLinks();
+    await button(page, 'Continue the run').click();
     await play(page, wrong(cases[2]));
     await button(page, 'See how the run went').click();
     await expect(heading(page, 'Out of error budget')).toBeVisible();
+    await readLinks();
     await row(page, cases[0]).click();
     await expectVerdict(page, wrong(cases[0]).verdict, 0);
+    await readLinks();
     await page.reload();
     await expectVerdict(page, wrong(cases[0]).verdict, 0);
 
     const pages = host.requests.map((r) => r.url).filter((url) => url.startsWith('/review/') && url.includes('?'));
-    expect([...new Set(pages)].sort()).toEqual([onCallUrl(cases[0]), onCallUrl(cases[1])].sort());
-    expect(visited.filter((url) => url.includes('/review/')).length).toBeGreaterThanOrEqual(3);
-
-    const addresses = [...host.requests.flatMap((r) => [r.url, r.headers.referer ?? '/']), ...visited];
-    expect([...new Set(addresses)].map((address) => ({ address, unknown: unknownParts(address, host) })).filter((a) => a.unknown.length)).toEqual([]);
+    expect.soft([...new Set(pages)].sort(), 'pages asked from the host').toEqual([onCallUrl(cases[0]), onCallUrl(cases[1])].sort());
+    const strange = (addresses: string[]) =>
+      [...new Set(addresses)].map((address) => ({ address, unknown: unknownParts(address, host) })).filter((a) => a.unknown.length);
+    expect.soft(strange(host.requests.flatMap((r) => [r.url, r.headers.referer ?? '/'])), 'sent to the host').toEqual([]);
+    expect.soft(strange(given), 'given to the browser').toEqual([]);
+    expect.soft(strange(links), 'in a link').toEqual([]);
+    expect.soft([...new Set(values)].filter((value) => value.includes(String(run.startedAt))), 'handed to a screen').toEqual([]);
     // Nor does anything else in the requests, wherever it might be put.
     expect(host.requests.filter((r) => JSON.stringify(r).includes(String(run.startedAt)) || r.headers.cookie !== undefined || r.method !== 'GET')).toEqual([]);
+
+    // The run went to three pages, and the On call screen linked to all of them. If not, the lists above saw nothing.
+    for (const c of cases.slice(0, 3)) {
+      expect(given).toContain(host.url + onCallUrl(c));
+      expect(links).toContain(host.url + onCallUrl(c));
+      expect(values).toContain(c.id);
+    }
   });
 
   test('the check above finds a number, an id, an unknown path and a fragment', async ({ host }) => {
