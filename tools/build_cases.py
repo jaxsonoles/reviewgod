@@ -426,7 +426,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                 run.check(isinstance(link.get("url"), str) and link["url"].startswith("https://"),
                           f"bad url in entry {n} of links, must start with https://: {link}")
 
-    for why in unknown_keys(a):
+    for why in unknown_keys({k: v for k, v in a.items() if k != "rejected"}):
         run.check(False, why)
     repo_ok = (run.check(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
                and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
@@ -510,8 +510,10 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         run.check((x["path"], x["side"], x["line"]) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
     links()
     orig = None
+    taken = same_change(a) if repo_ok and named else None
+    # A file in content/rejected/ has this key, and is told that its case was turned down. Anywhere else nobody reads it.
+    run.check("rejected" not in a or (taken is not None and "content/rejected/" in taken), unknown_key("rejected", ANNOTATION_KEYS))
     if repo_ok and named:
-        taken = same_change(a)
         run.check(taken is None, taken)
         missing = no_licence_file(repo)
         run.check(missing is None, missing)

@@ -62,6 +62,8 @@ BROKEN = {
     "original is a tag that looks like a hash": (bug(original="20240131"), tag(ORIGINAL)),
     "a commit that has a case": (bug(), lambda hub: hub.others.append(("content/annotations/other.json", clean()))),
     "a commit that was turned down": (bug(), lambda hub: hub.others.append(("content/rejected/other.json", clean()))),
+    "a file of a case that was turned down": (bug(rejected="Not fair."), lambda hub: hub.others.append(("content/rejected/click-total-none.json", bug()))),
+    "a reason to turn it down, in a case that was not": (bug(rejected="Not fair."),),
     "no licence file": (bug(), lambda hub: hub.responses.pop(f"repos/{REPO}/license")),
     "original is not there": (bug(original="f" * 40),),
     "original is a merge": (bug(), lambda hub: hub.responses[commit(ORIGINAL)]["parents"].append({"sha": HEAD})),

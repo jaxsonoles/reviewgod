@@ -705,6 +705,21 @@ class MainTests(unittest.TestCase):
         self.assertIn(f"REJECTED click-total-none.json: Bad: original {fakes.ORIGINAL} of pallets/click was looked at before and turned down. "
                       "content/rejected/old-name.json says why\n", out)
 
+    def test_a_file_of_a_case_that_was_turned_down_says_that_and_not_that_its_reason_is_an_unknown_key(self):
+        folder = self.root / "content" / "rejected"
+        folder.mkdir()
+        path = folder / "click-total-none.json"
+        path.write_text(json.dumps(fakes.bug(rejected="Not fair.")), encoding="utf-8")
+        why = f"original {fakes.ORIGINAL} of pallets/click was looked at before and turned down. content/rejected/click-total-none.json says why"
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", str(path)), (1, f"REJECTED click-total-none.json: Bad: {why}\n0 ok, 1 rejected\n"))
+            self.assertEqual(self.hub.asked, [])
+            self.assertTrue(self.run_main("--show", str(path))[1].endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"))
+            # Taken back into the game with its reason still in it.
+            back = self.annotations / path.name
+            path.replace(back)
+            self.assertIn("Bad: unknown key 'rejected'\n", self.run_main("--check", str(back))[1])
+
     def test_a_copy_of_a_case_in_another_folder_can_be_checked(self):
         path = Path(self.annotate(fakes.bug()))
         copy = self.root / path.name
