@@ -1,10 +1,12 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { CASES } from '@/lib/game/cases';
+import { CASES, TUTORIAL_CASE_ID } from '@/lib/game/cases';
 import { dailyCases, LAUNCH_DAY, type SavedShift } from '@/lib/game/daily';
+import { unplayedShiftIds } from '@/lib/game/oncall';
 import type { Verdict } from '@/lib/game/scoring';
 import type { Review } from '@/lib/game/stats';
 import { mockReactNative } from '../test-mocks';
+import { pendingShiftIds } from './practice';
 
 mockReactNative();
 const { firstReview, firstReviewMap, reviewHref, shiftFor, shiftReview } = await import('./progress');
@@ -156,6 +158,31 @@ describe('shiftFor', () => {
     expect(shift.entries.map((e) => e.case.id)).not.toContain(removedId);
     expect(shift.entries.slice(0, 4).map((e) => e.case.id)).toEqual(activeIds);
     expect(shift.complete).toBe(false);
+  });
+
+  it('matches unplayedShiftIds on first render for a pre-packs save with a shift review for today', () => {
+    const dailyIds = new Set(dailyCases(LAUNCH_DAY).map((c) => c.id));
+    const extra = CASES.find((c) => c.id !== TUTORIAL_CASE_ID && !dailyIds.has(c.id))!;
+    const reviews = [makeReview({ caseId: extra.id, mode: 'shift', day: LAUNCH_DAY })];
+    const yesterdayShift: SavedShift = { day: '2026-12-15', ids: CASES.slice(0, 5).map((c) => c.id) };
+
+    const fromUnplayed = unplayedShiftIds(LAUNCH_DAY, reviews, null, []);
+    const fromShiftFor = pendingShiftIds(shiftFor(reviews, null, LAUNCH_DAY));
+    expect(fromShiftFor).toEqual(fromUnplayed);
+    expect(fromShiftFor.size).toBe(4);
+    expect(fromShiftFor.has(extra.id)).toBe(false);
+
+    // Same when `shift` still points to yesterday and `packs` is empty
+    expect(pendingShiftIds(shiftFor(reviews, yesterdayShift, LAUNCH_DAY))).toEqual(
+      unplayedShiftIds(LAUNCH_DAY, reviews, yesterdayShift, []),
+    );
+
+    // Same when today's pack lives in `packs` while `shift` points to another day
+    const customIds = CASES.slice(0, 5).map((c) => c.id);
+    const packs: SavedShift[] = [{ day: LAUNCH_DAY, ids: customIds }];
+    expect(pendingShiftIds(shiftFor([], yesterdayShift, LAUNCH_DAY, packs))).toEqual(
+      unplayedShiftIds(LAUNCH_DAY, [], yesterdayShift, packs),
+    );
   });
 });
 

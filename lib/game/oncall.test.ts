@@ -1,7 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
 import { CASES } from './cases';
-import { ERROR_BUDGET, newRun, onCallShareText, onCallState, type OnCallRun } from './oncall';
+import { dailyCases } from './daily';
+import { ERROR_BUDGET, newRun, onCallShareText, onCallState, unplayedShiftIds, type OnCallRun } from './oncall';
 import type { Verdict } from './scoring';
 import type { Review } from './stats';
 import type { Difficulty, GameCase } from './types';
@@ -258,6 +259,54 @@ describe('newRun', () => {
     expect(run.order).toHaveLength(12);
     expect(new Set(run.order).size).toBe(12);
   });
+
+  it('places deferred unplayed shift cases after all non-shift cases', () => {
+    const pool = makePool(48, 17);
+    const defer = new Set([pool[0].id, pool[1].id, pool[2].id, pool[48].id, pool[49].id]);
+    // Simulate 10 completed shifts (50 reviewed cases), leaving the 5 deferred cases unreviewed
+    const reviews = pool
+      .filter((c) => !defer.has(c.id))
+      .slice(0, 50)
+      .map((c) => makeReview({ caseId: c.id, mode: 'shift', run: undefined }));
+
+    const nonDeferredCount = pool.length - defer.size;
+    for (let seed = 1; seed <= 50; seed++) {
+      const { order } = newRun(seed, reviews, pool, defer);
+      expect(order).toHaveLength(pool.length);
+      expect(new Set(order).size).toBe(pool.length);
+      const firstDeferred = order.findIndex((id) => defer.has(id));
+      expect(firstDeferred).toBe(nonDeferredCount);
+      expect(order.slice(0, nonDeferredCount).every((id) => !defer.has(id))).toBe(true);
+      expect(order.slice(nonDeferredCount).every((id) => defer.has(id))).toBe(true);
+    }
+
+    // Also holds when fewer than five non-deferred cases exist (warm-up must not hoist deferred easy cases)
+    const small = makePool(4, 2);
+    const smallDefer = new Set([small[0].id, small[3].id, small[4].id]); // includes difficulty-1 cases
+    for (let seed = 1; seed <= 20; seed++) {
+      const { order } = newRun(seed, [], small, smallDefer);
+      const split = small.length - smallDefer.size;
+      expect(order.slice(0, split).every((id) => !smallDefer.has(id))).toBe(true);
+      expect(order.slice(split).every((id) => smallDefer.has(id))).toBe(true);
+    }
+  });
+
+  it('behaves identically when no cases are deferred (e.g. after the shift finishes)', () => {
+    const pool = makePool(24, 12);
+    const reviews = pool.slice(0, 10).map((c) => makeReview({ caseId: c.id, mode: 'shift', run: undefined }));
+    for (let seed = 1; seed <= 20; seed++) {
+      expect(newRun(seed, reviews, pool, new Set())).toEqual(newRun(seed, reviews, pool));
+      expect(newRun(seed, reviews, pool, new Set(['unknown-id']))).toEqual(newRun(seed, reviews, pool));
+    }
+  });
+
+  it('handles deferring the entire pool cleanly', () => {
+    const pool = makePool(3, 2);
+    const allIds = new Set(pool.map((c) => c.id));
+    const run = newRun(7, [], pool, allIds);
+    expect(run.order).toHaveLength(pool.length);
+    expect(new Set(run.order)).toEqual(allIds);
+  });
 });
 
 describe('onCallState', () => {
@@ -399,6 +448,105 @@ describe('onCallState', () => {
     expect(done.nextId).toBeNull();
     expect(done.over).toBe(true);
     expect(done.cleared).toBe(true);
+  });
+
+  it('defers unplayed shift cases on a carried-over run until all other cases are handled', () => {
+    const defer = new Set([pool[0].id, pool[2].id]);
+    const reviews: Review[] = [];
+    const seenOrder: string[] = [];
+
+    while (true) {
+      const state = onCallState(run, reviews, pool, defer);
+      if (state.over) {
+        expect(state.cleared).toBe(true);
+        break;
+      }
+      seenOrder.push(state.nextId!);
+      reviews.push(makeReview({ caseId: state.nextId!, run: run.id, verdict: 'caught', points: 100 }));
+    }
+
+    expect(seenOrder).toEqual([pool[1].id, pool[3].id, pool[4].id, pool[5].id, pool[0].id, pool[2].id]);
+  });
+
+  it('resumes deferred cases in their run order once they leave the deferred set', () => {
+    const firstDefer = new Set([pool[0].id, pool[2].id]);
+    expect(onCallState(run, [], pool, firstDefer).nextId).toBe(pool[1].id);
+
+    const afterOne = [makeReview({ caseId: pool[1].id, run: run.id, verdict: 'caught', points: 100 })];
+    // Still deferred: skips pool[0] and pool[2] to pool[3]
+    expect(onCallState(run, afterOne, pool, firstDefer).nextId).toBe(pool[3].id);
+
+    // Once pool[0] is played in today's shift, it is no longer deferred and comes up next
+    const partialDefer = new Set([pool[2].id]);
+    expect(onCallState(run, afterOne, pool, partialDefer).nextId).toBe(pool[0].id);
+
+    // Once today's shift finishes completely, defer is empty and behaves identically to omitting it
+    expect(onCallState(run, afterOne, pool, new Set())).toEqual(onCallState(run, afterOne, pool));
+  });
+
+  it('handles an out-of-order review in the run without skipping earlier cases or repeating it', () => {
+    // Player answers pool[2] (e.g. from a reloaded open page after nextId moved to pool[0])
+    const reviews = [makeReview({ caseId: pool[2].id, run: run.id, verdict: 'caught', points: 100 })];
+    expect(onCallState(run, reviews, pool).nextId).toBe(pool[0].id);
+
+    const afterFirstTwo = [
+      ...reviews,
+      makeReview({ caseId: pool[0].id, run: run.id, verdict: 'caught', points: 100 }),
+      makeReview({ caseId: pool[1].id, run: run.id, verdict: 'caught', points: 100 }),
+    ];
+    // pool[2] is already done, so nextId advances past it to pool[3]
+    expect(onCallState(run, afterFirstTwo, pool).nextId).toBe(pool[3].id);
+  });
+});
+
+describe('unplayedShiftIds', () => {
+  const day = '2026-12-16';
+  const nextDay = '2026-12-17';
+
+  it('uses the saved shift pack when present, even when it differs from dailyCases', () => {
+    const customIds = CASES.slice(0, 5).map((c) => c.id);
+    const computedIds = dailyCases(day).map((c) => c.id);
+    expect(customIds).not.toEqual(computedIds);
+
+    const saved = { day, ids: customIds };
+    expect(unplayedShiftIds(day, [], saved)).toEqual(new Set(customIds));
+
+    // Only reviews from today's shift remove cases from the unplayed set
+    const reviews: Review[] = [
+      makeReview({ caseId: customIds[0], day, mode: 'shift', run: undefined }),
+      makeReview({ caseId: customIds[1], day, mode: 'practice', run: undefined }),
+      makeReview({ caseId: customIds[2], day, mode: 'oncall', run: 'run-1' }),
+      makeReview({ caseId: customIds[3], day: nextDay, mode: 'shift', run: undefined }),
+    ];
+    expect(unplayedShiftIds(day, reviews, saved)).toEqual(new Set(customIds.slice(1)));
+
+    // Once every case in the saved pack is reviewed in today's shift, nothing is deferred
+    const allDone = customIds.map((caseId) => makeReview({ caseId, day, mode: 'shift', run: undefined }));
+    expect(unplayedShiftIds(day, allDone, saved)).toEqual(new Set());
+  });
+
+  it('uses a saved pack from packs when shift is for another day, and falls back to dailyCases when none is saved', () => {
+    const customIds = CASES.slice(0, 5).map((c) => c.id);
+    const otherShift = { day: nextDay, ids: dailyCases(nextDay).map((c) => c.id) };
+
+    expect(unplayedShiftIds(day, [], otherShift, [{ day, ids: customIds }])).toEqual(new Set(customIds));
+    expect(unplayedShiftIds(day, [], otherShift, [])).toEqual(new Set(dailyCases(day).map((c) => c.id)));
+  });
+
+  it('handles removed cases in a saved pack the same way the queue does', () => {
+    const alive = dailyCases(day).map((c) => c.id).slice(0, 3);
+    const saved = { day, ids: ['gone-done', ...alive, 'gone-open'] };
+    const reviews = [
+      makeReview({ caseId: 'gone-done', day, mode: 'shift', run: undefined }),
+      makeReview({ caseId: alive[0], day, mode: 'shift', run: undefined }),
+    ];
+    const pending = unplayedShiftIds(day, reviews, saved);
+    expect(pending.size).toBe(3);
+    expect(pending.has('gone-done')).toBe(false);
+    expect(pending.has('gone-open')).toBe(false);
+    expect(pending.has(alive[0])).toBe(false);
+    expect(pending.has(alive[1])).toBe(true);
+    expect(pending.has(alive[2])).toBe(true);
   });
 });
 
