@@ -1,47 +1,32 @@
 import { plural } from '@/components/game/dates';
-import { useLayout } from '@/components/hooks/use-layout';
 import { LogoMark } from '@/components/shell/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { cn } from '@/lib/utils';
 import { X } from 'lucide-react-native';
-import * as React from 'react';
 import { View } from 'react-native';
-import Animated, { ReduceMotion, SlideInUp, SlideOutUp } from 'react-native-reanimated';
-
-const SHOW_MS = 5200;
+import Animated from 'react-native-reanimated';
+import { NOTICE_IN } from './notice';
 
 /**
- * The game's own pager. It interrupts the outcome like a real page would, then leaves.
- * It pages you, inside the game, never the real project.
+ * The game's own pager. It pages you, inside the game, never the real project. It comes after the verdict and stays
+ * until it is dismissed. A status and not an alert, which would cut a screen reader off in the middle of the verdict.
  */
-export function PagerAlert({ repo, days }: { repo: string; days: number }) {
-  const { wide } = useLayout();
-  const [open, setOpen] = React.useState(true);
-
-  React.useEffect(() => {
-    const t = setTimeout(() => setOpen(false), SHOW_MS);
-    return () => clearTimeout(t);
-  }, []);
-
-  if (!open) return null;
+export function PagerAlert({ repo, days, onDismiss }: { repo: string; days: number; onDismiss: () => void }) {
   return (
-    <Animated.View
-      entering={SlideInUp.springify().damping(17).reduceMotion(ReduceMotion.System)}
-      exiting={SlideOutUp.duration(260).reduceMotion(ReduceMotion.System)}
-      role="alert"
-      className={cn('absolute z-20', wide ? 'right-6 top-4 w-[380px]' : 'left-3 right-3 top-3')}>
-      <View className="bg-popover border-border gap-1.5 rounded-xl border py-3 pl-3.5 pr-1.5 shadow-lg shadow-black/15">
+    <Animated.View entering={NOTICE_IN} role="status" aria-live="polite">
+      <View className="bg-popover border-border gap-1.5 rounded-xl border py-3 pl-3.5 pr-1.5">
         <View className="flex-row items-center gap-2">
-          <LogoMark size={18} />
-          <Text className="font-sans-medium text-xs">Got Through on-call</Text>
-          <Text className="text-muted-foreground text-xs">· now</Text>
-          <View className="bg-bad-fill rounded px-1.5 py-0.5">
-            <Text className="font-mono-semibold text-[10px] text-white">SEV 2</Text>
+          {/* With large text these go on in a new line, and the button stays beside them. */}
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+            <LogoMark size={18} />
+            <Text className="font-sans-medium shrink text-xs">Got Through on-call</Text>
+            <Text className="text-muted-foreground text-xs">· now</Text>
+            <View className="bg-bad-fill rounded px-1.5 py-0.5">
+              <Text className="font-mono-semibold text-[10px] text-white">SEV 2</Text>
+            </View>
           </View>
-          <View className="flex-1" />
-          <Button variant="ghost" size="icon" className="-my-3" onPress={() => setOpen(false)} accessibilityLabel="Dismiss the page">
+          <Button variant="ghost" size="icon" className="-my-3" onPress={onDismiss} accessibilityLabel="Dismiss the page">
             <Icon as={X} className="text-muted-foreground size-4" />
           </Button>
         </View>

@@ -85,6 +85,7 @@ class BundleCase(unittest.TestCase):
             "base": {"ref": "main", "repo": {"full_name": fakes.REPO}}}
         for target, name, value in (
             (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
+            (build_cases, "others", lambda: self.hub.others),
             (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
             (check_bundle, "dt", fakes.frozen("2026-12-20T09:00:00")),
@@ -237,6 +238,23 @@ class HandEditTests(BundleCase):
                     self.assertIn(f"{case['id']}: {where}.extra should not be there", self.problems())
                 for x in (a, case):
                     del (x[part][0] if part == "links" else x[part])["extra"]
+
+    def test_an_unknown_key_only_in_the_annotation_is_found_without_the_network_and_told_once(self):
+        a = self.annotations["click-total-none"]
+        for key, value, told in (("nears", [], "unknown key 'nears' (did you mean 'near'?)"),
+                                 ("answer", [{**a["answer"][0], "sides": "old"}], "unknown key 'sides' in entry 1 of answer (did you mean 'side'?)"),
+                                 ("near", [{**a["near"][0], "sides": "new"}], "unknown key 'sides' in entry 1 of near (did you mean 'side'?)"),
+                                 ("links", [{**LINKS[0], "note": "x"}], "unknown key 'note' in entry 1 of links"),
+                                 ("diagnosis", {**a["diagnosis"], "note": "x"}, "unknown key 'note' in diagnosis")):
+            with self.subTest(told), mock.patch.dict(a, {key: value}):
+                self.assertEqual(self.problems(), [f"click-total-none: {told}"])
+
+    def test_a_link_or_a_diagnosis_of_another_sort_is_found_without_the_network(self):
+        a = self.annotations["click-total-none"]
+        for key, value in (("links", None), ("links", "ab"), ("links", ["ab"]), ("diagnosis", None), ("diagnosis", ["ab"])):
+            with self.subTest(key=key, value=value), mock.patch.dict(a, {key: value}):
+                self.assertEqual(len(self.problems()), 1)
+                self.assertRegex(self.problems()[0], f"^click-total-none: {key}.* should be ")
 
     def test_a_missing_key_is_found_without_the_network(self):
         for key in ("builtAt", "cases", "retired"):
@@ -724,13 +742,17 @@ class MainTests(BundleCase):
         (self.root / "content" / "cases.json").write_text(json.dumps(self.bundle), encoding="utf-8")
         (self.root / "content" / "licenses.json").write_text(json.dumps(self.licences), encoding="utf-8")
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-        with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), contextlib.redirect_stdout(out), \
+        err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(check_bundle, "bundle_of", lambda commit: self.base), mock.patch.dict(os.environ, env), \
                 mock.patch.object(check_bundle, "licences_of", lambda commit: self.base_licences):
             if not env:
                 os.environ.pop("GITHUB_ACTIONS", None)
             code = check_bundle.main()
         out.flush()
+        err.flush()
+        self.stderr = err.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
         return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
 
     def test_a_bundle_that_did_not_change_asks_github_nothing(self):
@@ -839,12 +861,30 @@ class MainTests(BundleCase):
         self.assertEqual(self.run_main(GITHUB_ACTIONS="true")[1].splitlines(True)[0], "::notice::" + note)
 
     def test_when_github_cannot_be_asked_the_result_is_not_a_verdict_on_the_cases(self):
-        for error in (gh.RateLimited("the limit is used up"), gh.BadToken("no token"), RuntimeError("gave up on it")):
+        for error in (gh.RateLimited("the limit is used up"), gh.BadToken("no token")):
             with self.subTest(error=error), mock.patch.object(gh, "api", side_effect=error):
                 code, out = self.run_main("--all")
                 self.assertEqual(code, 2)
                 self.assertIn(f"{error}\nThe bundle could not be checked.", out)
                 self.assertNotIn("not what the annotations build", out)
+
+    def test_without_an_answer_from_github_one_line_on_stderr_says_which_and_nothing_is_written(self):
+        self.run_main()
+        files = [self.root / "content" / name for name in ("cases.json", "licenses.json")]
+        before = [f.read_bytes() for f in files]
+        for name, (failure, words) in fakes.NO_ANSWER.items():
+            with self.subTest(name), fakes.no_answer(failure):
+                code, out = self.run_main("--all")
+                self.assertEqual(code, 2)
+                self.assertEqual([f.read_bytes() for f in files], before)
+                self.assertNotIn("not what the annotations build", out)
+                self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. "
+                                              r"The bundle could not be checked and nothing was written\.\n\Z")
+
+    def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
+        for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep")):
+            with self.subTest(error=error), mock.patch.object(build_cases, "examine", side_effect=error), self.assertRaises(type(error)):
+                self.run_main("--all")
 
     def test_the_files_of_a_commit_are_read_from_git(self):
         def git(*args):

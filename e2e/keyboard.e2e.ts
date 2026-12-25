@@ -197,9 +197,7 @@ test('Enter opens the You page from a medal', async ({ page }) => {
   await page.goto(`/review/${item.id}`);
   await play(page, { item, verdict: 'caught', decision: decisionFor(item, 'caught')! });
   const medal = page.getByRole('link', { name: /^Commendation earned: / });
-  await expect(medal).toBeVisible();
-  // The notice leaves after a few seconds, too soon to look for it with Tab.
-  await medal.focus();
+  await tabTo(page, medal);
   await page.keyboard.press('Enter');
   await expect(heading(page, 'Performance review', 1)).toBeVisible();
 });

@@ -6,9 +6,10 @@ import type { FlowMode } from '@/components/game/progress';
 import { VERDICT } from '@/components/game/verdict-meta';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
-import { useMoveFocus } from '@/components/hooks/use-move-focus';
+import { moveFocusTo, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { useOnTop } from '@/components/hooks/use-title-focus';
 import { Main } from '@/components/shell/main';
+import { aroundBars, BetweenBars } from '@/components/review/bars-screen';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
@@ -24,7 +25,7 @@ import { CommendationNotice } from './commendation-notice';
 import { caseLinks, caseTimeline } from './history';
 import { PagerAlert } from './pager-alert';
 import { PointsBreakdown } from './points-breakdown';
-import { RankUpDialog } from './rank-up-dialog';
+import { RankUp } from './rank-up';
 import { FixQuote, Lesson, LinkList, Prose, Section } from './sections';
 import { historyDays, TimeVsHistory } from './time-vs-history';
 import { Timeline } from './timeline';
@@ -42,6 +43,8 @@ interface OutcomeViewProps {
   counted: boolean;
   /** the page was answered somewhere else, such as another tab, while it was open here */
   elsewhere?: boolean;
+  /** the bar at the bottom scrolls with the page */
+  low: boolean;
   comment?: string;
   actions: React.ReactNode;
   bottomInset: number;
@@ -74,7 +77,7 @@ function faultNotes(answer: GameCase['answer']): LineNote[] {
 }
 
 /** "What actually happened": verdict first, then the real history, the fix and the lesson. */
-export function OutcomeView({ item, review, mode, fresh, moments, counted, elsewhere, comment, actions, bottomInset }: OutcomeViewProps) {
+export function OutcomeView({ item, review, mode, fresh, moments, counted, elsewhere, low, comment, actions, bottomInset }: OutcomeViewProps) {
   const { wide } = useLayout();
   const haptic = useHaptics();
   const meta = VERDICT[review.verdict];
@@ -106,13 +109,13 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
     mode === 'tutorial' ? 'Tutorial, no points' : mode === 'practice' ? 'Practice retry, no points' : 'Seen before, no points';
   const days = historyDays(item, review);
   const paged = fresh && review.verdict === 'got-through' && out.type !== 'held';
-  const overlay = (
-    <>
-      {paged ? <PagerAlert repo={item.repo} days={out.daysLive} /> : null}
-      {moments?.earned.length ? <CommendationNotice items={moments.earned} delay={paged ? 6000 : 1600} /> : null}
-      {moments?.rankUp ? <RankUpDialog rank={moments.rankUp} /> : null}
-    </>
-  );
+  // Kept here, as the notices are drawn anew when a window gets wide or narrow.
+  const [dismissed, setDismissed] = React.useState({ page: false, commendation: false });
+  const [promotionOpen, setPromotionOpen] = React.useState(false);
+  const dismiss = (notice: keyof typeof dismissed) => {
+    setDismissed((d) => ({ ...d, [notice]: true }));
+    moveFocusTo(titleRef);
+  };
   const story = (
     <View className="gap-8">
       <View className="gap-5">
@@ -124,6 +127,11 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
           fresh={fresh}
           titleRef={titleRef}
         />
+        {paged && !dismissed.page ? <PagerAlert repo={item.repo} days={out.daysLive} onDismiss={() => dismiss('page')} /> : null}
+        {moments?.rankUp ? <RankUp rank={moments.rankUp} open={promotionOpen} onOpenChange={setPromotionOpen} /> : null}
+        {moments?.earned.length && !dismissed.commendation ? (
+          <CommendationNotice items={moments.earned} onDismiss={() => dismiss('commendation')} />
+        ) : null}
         {elsewhere ? (
           <Text className="text-muted-foreground text-sm leading-5">
             You had already answered this case elsewhere. Only the first answer is saved, and this is it.
@@ -216,22 +224,20 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
         <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-8 pb-10 pt-8">
           {diffs}
         </ScrollView>
-        {overlay}
       </Main>
     );
   }
 
   return (
-    <Main>
-      <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="gap-8 px-4 pb-10 pt-6">
+    <Main className={aroundBars(low)}>
+      <BetweenBars className="flex-1" contentContainerClassName="gap-8 px-4 pb-10 pt-6">
         {story}
         {diffs}
         {tail}
-      </ScrollView>
+      </BetweenBars>
       <View className="border-border bg-background border-t px-4 pt-3" style={{ paddingBottom: bottomInset + 12 }}>
         {actions}
       </View>
-      {overlay}
     </Main>
   );
 }

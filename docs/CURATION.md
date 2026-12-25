@@ -21,24 +21,29 @@ Keep a clean case only if the change is real logic that a nervous reviewer might
 Aim for variety in repository, category and difficulty.
 
 ## Fields
+Only the fields listed below are allowed, and the same goes for the keys inside `answer`, `near`, `diagnosis` and `links`. The builder refuses any unknown key. A bug case has every field, except those whose entry says they can be left out. A clean case also omits the ones named at the end of the list.
+
 - `id`: `<project>-<short-slug>`, same as the file name. The slug must not describe the bug any more than the PR title does.
-- `show`: source files to display. Show all changed source files unless one is irrelevant.
-- `original` and `fix`: the hashes of the two commits, as they are in the history of the main branch. When a pull request was squashed, that is the commit it was merged as, not one from its list of commits. GitHub also shows commits of forks and of pull requests that were never merged, and the builder rejects those. With `twoBranches`, a commit may also be in the release branch its pull request was merged into.
+- `kind`: `bug` or `clean`.
+- `repo`: the project on GitHub, as `owner/name`, for example `django/django`. It must be written as it is in the list `REPOS` in [`tools/mine.py`](../tools/mine.py), which holds the projects whose licence allows this.
+- `show`: a list of the paths of the source files to display, at least one and none twice. Show all changed source files unless one is irrelevant.
+- `original` and `fix`: the hashes of the two commits, as they are in the history of the main branch. When a pull request was squashed, that is the commit it was merged as, not one from its list of commits. GitHub also shows commits of forks and of pull requests that were never merged, and the builder rejects those. Each of the two must have exactly one parent: where a project merges without squashing, name the commit inside the merge that made the change, not the merge commit. With `twoBranches`, a commit may also be in the release branch its pull request was merged into. A change has one case: the builder rejects an `original` that another case has, or one in `content/rejected/`, where the file says why it was turned down.
+- `outcome`: `revert` if the fix took the change back, `hotfix` if it repaired it. The builder only checks that it is one of the two, so look at the fix.
 - `prompt` (max 420 chars): what this code does and what the change is meant to do. Explain the domain terms a student needs. Neutral: never hint that something is wrong. A clean case's prompt must sound exactly like a bug case's.
 - `hint` (max 180): what a helpful teammate would ask. Narrows it without naming the line. Clean cases need a hint of the same style that does not say "this is fine".
-- `answer` (1 to 4 lines): tapping any is a full hit. `code` must be the exact line. `side: "new"` uses the new line number (added and unchanged lines), `side: "old"` the old number (removed lines only). Prefer the line the fix changed. If a removed guard is the bug, the removed line is the answer.
-- `near` (0 to 8): lines a player with the right idea could reasonably tap.
+- `answer` (1 to 4 lines): tapping any is a full hit. Each is an object with four keys, all required: `path` (one of the files in `show`), `side`, `line` (a whole number) and `code`. `code` must be the exact line, but the spaces around it do not count. `side: "new"` uses the new line number (added and unchanged lines), `side: "old"` the old number (removed lines only). Prefer the line the fix changed. If a removed guard is the bug, the removed line is the answer.
+- `near` (0 to 8, can be left out): lines a player with the right idea could reasonably tap, each with `path`, `side`, `line` and `code` as in `answer`. A line is never both `answer` and `near`, and never twice in one of them.
 - `difficulty`: 1 spottable by a careful beginner, 2 needs thought, 3 subtle.
-- `since`: the first season that can deal the case in a daily shift, a number from 1. A new case needs the next season or later, or it changes shifts players have already had. The builder refuses anything earlier and prints the number to use.
+- `since`: the first season that can deal the case in a daily shift, a whole number from 1. Left out, it is 1. A new case needs the next season or later, or it changes shifts players have already had. The builder refuses anything earlier and prints the number to use.
 - `category`: one of none-handling, edge-case, wrong-condition, type-mismatch, state-mutation, error-handling, api-contract, concurrency, performance, encoding-parsing.
-- `diagnosis`: a question and three options of similar length (max 150 chars each) with the correct index. Wrong options must be plausible to someone who half understands. Vary which index is correct.
-- `happened` (max 520): what actually occurred, from the commit messages and issue. Facts only. Do not invent user impact, outages, numbers or dates.
+- `diagnosis`: an object with three keys, all required: `question`, `options` (a list of three different texts of similar length, max 150 chars each) and `correct`, the place of the right option counted from 0, so 0, 1 or 2. The builder refuses a right option that is more than one and a half times as long as the middle one of the three lengths. Wrong options must be plausible to someone who half understands. Vary which index is correct.
+- `happened` (max 520): what actually occurred, from the commit messages and issue. Facts only. Do not invent user impact, outages, numbers or dates. Every "N days" in it is taken to be the number of days between the change and its fix, and must be that number as the builder counts them, so give no other length of time in days. Write the number without a comma: of "1,211 days" the builder reads only 211. A clean case gives no number of days.
 - `why` (max 620): the mechanism, plainly.
 - `quote`: verbatim substring of the fix commit message, at least 15 characters, the most informative bit.
 - `lesson` (max 220): one transferable habit.
-- `twoBranches`: `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
-- `links`: the issue or ticket if you opened it and it exists.
-- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked, never "today"; `why` says why the scary-looking part is right.
+- `twoBranches`: can be left out. `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
+- `links`: can be left out. A list with the issue or ticket if you opened it and it exists. Each is an object with two keys, both required: `label`, the text the player sees, and `url`, which must start with `https://`.
+- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked. None of `prompt`, `hint`, `happened`, `why` and `lesson` may say what is true now ("today", "currently", "to this day", "is still on the main branch"): the builder refuses those words in a clean case. `why` says why the scary-looking part is right.
 
 ## Style
 Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".

@@ -146,11 +146,17 @@ def from_annotation(a: dict, case: dict) -> dict:
     outcome = {**case["outcome"], "type": a["outcome"] if bug else "held"}
     if bug:
         outcome |= {"fix": commit(outcome["fix"], a["fix"]), "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
+    def known(x: object, keys: set[str]) -> object:
+        """Without the keys the builder does not know: build_cases.unknown_keys() names those."""
+        return {k: v for k, v in x.items() if k in keys} if isinstance(x, dict) else x
+
+    links = a.get("links", [])
     pr = case["pr"]
     return {
         **case, **{k: a[k] for k in ("id", "kind", "repo", "prompt", "hint", "difficulty", "happened", "why", "lesson")},
         **lines, "since": a.get("since", 1), "license": REPOS.get(a["repo"]), "category": a.get("category"),
-        "diagnosis": a["diagnosis"] if bug else None, "links": a.get("links", []), "outcome": outcome,
+        "diagnosis": known(a["diagnosis"], build_cases.DIAGNOSIS_KEYS) if bug else None, "outcome": outcome,
+        "links": [known(x, build_cases.LINK_KEYS) for x in links] if isinstance(links, list) else links,
         "original": commit(case["original"], a["original"]),
         "pr": {**pr, "url": f"https://github.com/{a['repo']}/pull/{pr['number']}"} if pr else None,
     }
@@ -182,6 +188,7 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             wrong = differences(c, from_annotation(a, c))
             shown = [f["path"] for f in c["files"]]
             wrong += differences(shown, a["show"], "the list of files shown")
+            wrong += build_cases.unknown_keys(a)
             if not wrong:
                 for ref in [*a.get("answer", []), *a.get("near", [])]:
                     build_cases.find(c["files"], ref)
@@ -497,8 +504,11 @@ def main() -> int:
             print(f"{err}\nThe bundle could not be checked. It asks for more than a full check should need. That can be "
                   "honest: a maintainer can check it with a higher limit, see MOST_REQUESTS in tools/check_bundle.py.")
             return 2
-        except (gh.BadToken, gh.RateLimited, RuntimeError) as err:
+        except (gh.BadToken, gh.RateLimited) as err:
             print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")
+            return 2
+        except gh.Unreachable as err:
+            print(f"{err}. The bundle could not be checked and nothing was written.", file=sys.stderr)
             return 2
     if problems:
         print(report(problems))

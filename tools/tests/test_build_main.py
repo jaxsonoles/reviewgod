@@ -21,6 +21,7 @@ DAILY_TS = "export const LAUNCH_DAY = '2026-12-16';\nexport const SEASON_DAYS = 
 OLD_BUNDLE = {"builtAt": "2026-01-01", "cases": []}
 _REAL_API = gh.api
 _REAL_SEASON = build_cases.current_season
+_REAL_OTHERS = build_cases.others
 
 
 class MainTests(unittest.TestCase):
@@ -42,6 +43,8 @@ class MainTests(unittest.TestCase):
             (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
             # The day the season is worked out from. Tests that care set their own.
             (build_cases, "current_season", lambda: 1),
+            # Most cases here are of the same commit. Tests of that rule read the folders.
+            (build_cases, "others", lambda: self.hub.others),
         ):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -175,6 +178,30 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--check", self.annotate(fakes.bug(), name="something-else"))
         self.assertEqual(code, 1)
         self.assertIn("REJECTED something-else.json: Bad: id must match the file name", out)
+
+    def test_a_file_without_an_id_or_that_is_no_object_is_refused_in_words(self):
+        without = {k: v for k, v in fakes.bug().items() if k != "id"}
+        path = self.annotations / "click-total-none.json"
+        self.keep_old_bundle()
+        for a, why in ((without, "id is missing"), *((fakes.bug(id=i), "id is missing") for i in (None, 5, "", " ", ["click-total-none"])),
+                       *((x, "annotation must be a JSON object") for x in ([], [fakes.bug()], "id", 5, None, True))):
+            path.write_text(json.dumps(a), encoding="utf-8")
+            for args in (["--check", str(path)], ["--check"], [], ["--only", path.stem]):
+                with self.subTest(a=a, args=args):
+                    self.assertEqual(self.run_main(*args), (1, f"REJECTED click-total-none.json: Bad: {why}\n0 ok, 1 rejected\n"))
+                    self.assertEqual(self.hub.asked, [])
+                    self.assert_nothing_written()
+            for mode in ("--show", "--blind"):
+                with self.subTest(a=a, mode=mode):
+                    code, out = self.run_main(mode, str(path))
+                    self.assertEqual(code, 1)
+                    if not isinstance(a, dict):
+                        self.assertIn(f"REJECTED click-total-none.json: Bad: {why}\n", out)
+                    elif mode == "--show":
+                        self.assertTrue(out.endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"), out)
+                    else:
+                        self.assertIn("REJECTED click-total-none.json: 1 check failed", out)
+            self.hub.asked.clear()
 
     def test_an_id_may_be_used_once(self):
         path = self.annotate(fakes.bug())
@@ -367,6 +394,40 @@ class MainTests(unittest.TestCase):
                     for known in (set(), {repo}):
                         self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), known), [f"{repo}: {said}"])
 
+    def test_a_licence_or_notice_that_cannot_be_downloaded_is_refused_by_name_and_the_check_says_the_same(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the full build works too
+        files, before = dict(self.hub.files), self.both()
+        for name, answer in (("LICENSE.txt", 451), ("LICENSE.txt", 422), ("LICENSE.txt", 404), ("NOTICE", 451), ("NOTICE.md", 422)):
+            self.hub.files = {**files, (fakes.HEAD, name): answer}
+            for repo, args in ((fakes.REPO, []), (flask, ["--only", "flask-case"])):
+                with self.subTest(name=name, answer=answer, args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual((code, self.both()), (1, before))
+                    (said,) = re.findall(r"^NOT WRITTEN: (.*)$", out, re.M)
+                    for part in (name, repo, "cannot be downloaded", "ask in an issue", *([] if answer == 404 else [str(answer)])):
+                        self.assertIn(part, said)
+                    licence = {repo: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{repo}/blob/main/LICENSE.txt"}}
+                    self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25)), [f"{repo}: {said}"])
+                    if answer != 404:  # a licence file that was only moved does not fail one that came in before
+                        self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), {repo}), [f"{repo}: {said}"])
+
+    def test_a_project_whose_newest_commit_cannot_be_asked_for_stops_a_full_build_by_name(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        for answer in (404, 451, 422):
+            self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = answer
+            with self.subTest(answer=answer):
+                code, out = self.run_main()
+                self.assertEqual(code, 1)
+                self.assertIn(f"NOT WRITTEN: GitHub does not give the newest commit of {fakes.REPO}, so its licence file LICENSE.txt cannot be downloaded", out)
+                self.assert_nothing_written()
+
     def test_a_project_without_a_licence_file_is_refused_by_name_and_the_check_says_the_same(self):
         flask = "pallets/flask"
         for path in list(self.hub.responses):
@@ -388,6 +449,16 @@ class MainTests(unittest.TestCase):
         (said,) = said
         licence = {flask: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}}
         self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25)), [f"{flask}: {said}"])
+
+    def test_a_full_build_refuses_a_licence_or_notice_without_text_in_the_words_of_the_check(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        for name, part in (("LICENSE.txt", "text"), ("NOTICE", "notice")):
+            with self.subTest(name=name), mock.patch.dict(self.hub.files, {(fakes.HEAD, name): " \n"}):
+                code, out = self.run_main()
+                self.assertEqual(code, 1)
+                self.assertIn(f"NOT WRITTEN: the bundle would not be right:\n  - {fakes.REPO}: {part} has no text in it\n", out)
+                self.assert_nothing_written()
 
     def test_a_licence_file_that_is_gone_since_the_last_build_stops_a_full_build_by_name(self):
         self.library()
@@ -597,14 +668,88 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--check")
         self.assertEqual(code, 1)
         self.assertIn("REJECTED null-hint.json: Bad: hint is missing", out)
-        for name in ("null-code", "null-link"):
-            self.assertIn(f"REJECTED {name}.json", out)
+        self.assertIn("REJECTED null-link.json: Bad: bad url in entry 1 of links", out)
+        self.assertIn("REJECTED null-code.json: Bad: entry 1 of answer needs", out)
         self.assertIn("1 ok, 3 rejected", out)
 
     def test_a_file_that_does_not_exist_is_rejected_by_name(self):
         code, out = self.run_main("--check", str(self.annotations / "typo.json"))
         self.assertEqual(code, 1)
         self.assertIn("REJECTED typo.json: Bad: there is no such file", out)
+
+    def test_a_file_that_cannot_be_read_is_rejected_by_name_and_the_rest_are_still_checked(self):
+        self.annotate(fakes.bug())
+        locked = self.annotate(fakes.bug(id="locked"))
+        read_text = Path.read_text
+
+        def refused(path, *args, **options):
+            if path == Path(locked):
+                raise PermissionError(13, "Permission denied", str(path))
+            return read_text(path, *args, **options)
+
+        for mode in ("--check", "--show", "--blind"):
+            with self.subTest(mode=mode), mock.patch.object(Path, "read_text", refused):
+                code, out = self.run_main(mode)
+                self.assertEqual(code, 1)
+                self.assertIn("REJECTED locked.json: Bad: the file cannot be read: Permission denied\n", out)
+                self.assertIn("1 ok, 1 rejected", out)
+
+    # One case for a commit.
+
+    def test_a_second_case_of_a_commit_is_rejected_also_when_only_its_file_is_named(self):
+        first, second = self.annotate(fakes.bug(since=2)), self.annotate(fakes.clean(since=2, original=fakes.ORIGINAL[:10]))
+        self.hub.responses[f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL[:10]}"] = self.hub.responses[f"repos/{fakes.REPO}/commits/{fakes.ORIGINAL}"]
+        self.keep_old_bundle()
+        said = "REJECTED click-total-simplify.json: Bad: original b2b2b2b2b2 of pallets/click already has a case: content/annotations/click-total-none.json"
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            for args in (["--check", second], ["--check"], [], ["--only", "click-total-simplify"]):
+                with self.subTest(args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 1)
+                    self.assertIn(said, out)
+                    self.assert_nothing_written()
+            for mode in ("--show", "--blind"):
+                out = self.run_main(mode, second)[1]
+                self.assertIn("--- CHANGE", out)
+                self.assertEqual("  - original b2b2b2b2b2 of pallets/click already has a case" in out, mode == "--show")
+            Path(first).unlink()
+            self.assertEqual(self.run_main("--check", second)[0], 0)
+
+    def test_a_case_that_was_turned_down_is_rejected_when_it_comes_back(self):
+        path = self.annotate(fakes.bug())
+        folder = self.root / "content" / "rejected"
+        folder.mkdir()
+        for name, text in (("not-json", "{"), ("a-list", "[]"), ("empty", "{}")):
+            (folder / f"{name}.json").write_text(text, encoding="utf-8")
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", path)[0], 0)
+            (folder / "old-name.json").write_text(json.dumps(fakes.bug(id="old-name", rejected="Not fair.")), encoding="utf-8")
+            code, out = self.run_main("--check", path)
+        self.assertEqual(code, 1)
+        self.assertIn(f"REJECTED click-total-none.json: Bad: original {fakes.ORIGINAL} of pallets/click was looked at before and turned down. "
+                      "content/rejected/old-name.json says why\n", out)
+
+    def test_a_file_of_a_case_that_was_turned_down_says_that_and_not_that_its_reason_is_an_unknown_key(self):
+        folder = self.root / "content" / "rejected"
+        folder.mkdir()
+        path = folder / "click-total-none.json"
+        path.write_text(json.dumps(fakes.bug(rejected="Not fair.")), encoding="utf-8")
+        why = f"original {fakes.ORIGINAL} of pallets/click was looked at before and turned down. content/rejected/click-total-none.json says why"
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", str(path)), (1, f"REJECTED click-total-none.json: Bad: {why}\n0 ok, 1 rejected\n"))
+            self.assertEqual(self.hub.asked, [])
+            self.assertTrue(self.run_main("--show", str(path))[1].endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"))
+            # Taken back into the game with its reason still in it.
+            back = self.annotations / path.name
+            path.replace(back)
+            self.assertIn("Bad: unknown key 'rejected'\n", self.run_main("--check", str(back))[1])
+
+    def test_a_copy_of_a_case_in_another_folder_can_be_checked(self):
+        path = Path(self.annotate(fakes.bug()))
+        copy = self.root / path.name
+        copy.write_text(json.dumps(fakes.bug(hint="Which items?")), encoding="utf-8")
+        with mock.patch.object(build_cases, "others", _REAL_OTHERS):
+            self.assertEqual(self.run_main("--check", str(copy))[0], 0)
 
     def test_the_cases_are_not_replaced_when_their_licences_cannot_be_fetched(self):
         self.annotate(fakes.bug(since=2))
@@ -638,11 +783,40 @@ class MainTests(unittest.TestCase):
 
     def test_show_lists_keys_that_should_not_be_there_next_to_other_failed_checks(self):
         link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
-        path = self.annotate(fakes.bug(hint="", links=[{**link, "note": "x"}], diagnosis={**fakes.bug()["diagnosis"], "note": "x"}))
+        path = self.annotate(fakes.bug(
+            hint="", nears=[],
+            answer=[{**fakes.bug()["answer"][0], "sides": "old"}],
+            links=[{**link, "note": "x"}],
+            diagnosis={**fakes.bug()["diagnosis"], "note": "x"},
+        ))
         out = self.run_main("--show", path)[1]
-        for why in ("hint is missing", "a link has a label and a url, and nothing else", "diagnosis has a question, options and correct, and nothing else"):
+        for why in (
+            "unknown key 'nears' (did you mean 'near'?)",
+            "hint is missing",
+            "unknown key 'note' in diagnosis",
+            "unknown key 'sides' in entry 1 of answer (did you mean 'side'?)",
+            "unknown key 'note' in entry 1 of links",
+        ):
             self.assertIn(f"  - {why}", out)
-        self.assertIn("REJECTED click-total-none.json: 3 checks failed", self.run_main("--blind", path)[1])
+        blind = self.run_main("--blind", path)[1]
+        self.assertIn("REJECTED click-total-none.json: 5 checks failed", blind)
+        for secret in ("nears", "sides", "diagnosis", "answer", "note"):
+            self.assertNotIn(secret, blind)
+
+    def test_show_says_which_entry_is_wrong_and_blind_only_counts_them(self):
+        line, link = fakes.bug()["answer"][0], {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        path = self.annotate(fakes.bug(answer=[line, {**line, "side": "Old"}, line], near=[{**line, "note": "x"}, 5],
+                                       links=[link, "x", {**link, "url": "x"}], show=[fakes.PATH, "", 7]))
+        out = self.run_main("--show", path)[1]
+        told = out[out.index("REJECTED"):].splitlines()[1:-1]
+        for why in ("side must be new or old in entry 2 of answer: ", f"{fakes.PATH}:2 (old) is listed twice in answer", "unknown key 'note' in entry 1 of near",
+                    "entry 2 of near needs a path", "entry 2 of links must be an object", "bad url in entry 3 of links",
+                    "show must name file paths, and entry 2 is ''", "show must name file paths, and entry 3 is 7",
+                    f"{fakes.PATH}:2 (old) is both an answer and a near line"):
+            self.assertEqual(len([t for t in told if t.startswith(f"  - {why}")]), 1, (why, told))
+        self.assertEqual(len(told), 9, told)
+        blind = self.run_main("--blind", path)[1]
+        self.assertEqual(blind[blind.index("REJECTED"):], "REJECTED click-total-none.json: 9 checks failed (run --show or --check to see them)\n0 ok, 1 rejected\n")
 
     def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
         for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):
@@ -687,7 +861,7 @@ class MainTests(unittest.TestCase):
         self.assertIn("--- FIX", show_out)
         self.assertIn("hint is missing", show_out)
         self.assertIn("annotation says 'if items is Nope:'", show_out)
-        self.assertIn("bad link", show_out)
+        self.assertIn("bad url in entry 1 of links", show_out)
         self.assertIn("quote is not in the fix commit message", show_out)
         self.assertIn("category must be one of", show_out)
 
@@ -823,6 +997,67 @@ class MainTests(unittest.TestCase):
                     self.assertNotIn(refused, lines[0])
                     seen_messages.add(lines[0])
         self.assertEqual(len(seen_messages), 1)
+
+    def test_without_an_answer_from_github_one_line_on_stderr_says_which_and_nothing_is_written(self):
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.both()
+        path = str(self.annotations / "click-total-none.json")
+        for name, (failure, words) in fakes.NO_ANSWER.items():
+            for args in ([], ["--only", "click-total-none"], ["--check", path], ["--check"], ["--show", path], ["--blind", path]):
+                with self.subTest(name, args=args), fakes.no_answer(failure):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(self.both(), before)
+                    self.assertEqual(out, "")
+                    if "--blind" in args:
+                        self.assertEqual(self.stderr, f"{words}. Nothing was written.\n")
+                    else:
+                        self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. Nothing was written\.\n\Z")
+
+    def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
+        path = self.annotate(fakes.bug())
+        for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep"), NotImplementedError()):
+            for mode in ("--check", "--show", "--blind"):
+                with self.subTest(error=error, mode=mode), mock.patch.object(build_cases, "examine", side_effect=error), \
+                        self.assertRaises(type(error)):
+                    self.run_main(mode, path)
+        (self.annotations / "deep.json").write_text("[" * 200_000, encoding="utf-8")
+        with self.assertRaises(RecursionError):
+            self.run_main("--check", str(self.annotations / "deep.json"))
+
+    def test_network_down_during_licence_fetch_prints_one_line_on_stderr_and_writes_nothing(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.both()
+        real_api = self.hub.api
+
+        def fail_on_licence(path, /, *args, **kwargs):
+            if path.endswith("/license"):
+                raise gh.Unreachable(gh.API + path, 6, TimeoutError())
+            return real_api(path, *args, **kwargs)
+
+        for args in ([], ["--only", "flask-case"]):
+            with self.subTest(args=args), mock.patch.object(gh, "api", side_effect=fail_on_licence):
+                code, out = self.run_main(*args)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.both(), before)
+                lines = self.stderr.strip().splitlines()
+                self.assertEqual(len(lines), 1, repr(self.stderr))
+                self.assertIn("GitHub could not be reached", lines[0])
+                self.assertIn("Nothing was written", lines[0])
+        with mock.patch.object(gh, "raw", side_effect=gh.Unreachable("https://raw.githubusercontent.com/a", 6, TimeoutError())):
+            code, out = self.run_main()
+            self.assertNotEqual(code, 0)
+            self.assertEqual(self.both(), before)
+            lines = self.stderr.strip().splitlines()
+            self.assertEqual(len(lines), 1, repr(self.stderr))
+            self.assertIn("GitHub could not be reached", lines[0])
+            self.assertIn("Nothing was written", lines[0])
 
 
 if __name__ == "__main__":

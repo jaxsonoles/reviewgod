@@ -294,7 +294,6 @@ export const test = base.extend<Options & { errors: ErrorLog }>({
   ],
   page: async ({ page }, use) => {
     await slowDown(page);
-    await closePromotions(page);
     await use(page);
   },
 });
@@ -340,17 +339,34 @@ export function row(page: Page, item: GameCase): Locator {
   return page.getByRole('link').filter({ hasText: item.repo }).and(page.getByRole('link', { name: plainTitle(item.title).replace(/[.\s]+$/, '') }));
 }
 
-/** Rank promotions can cover any screen. Every player closes them the same way. */
-export async function closePromotions(page: Page): Promise<void> {
-  const back = button(page, 'Back to work');
-  await page.addLocatorHandler(back, () => back.click());
+/** Whether nothing lies over it, and it is where a finger can get at it. */
+export const isFree = (part: Locator) =>
+  part.evaluate((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    // Not in the very corner, which can be round.
+    const [x, y] = [Math.min(8, (right - left) / 4), Math.min(8, (bottom - top) / 4)];
+    return [[left + x, top + y], [right - x, bottom - y], [(left + right) / 2, (top + bottom) / 2]].every(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (el.contains(hit) || hit.contains(el));
+    });
+  });
+
+/**
+ * Makes the text of every page opened from now on larger. The size is set on `<html>`, so what is in rem grows, but
+ * media queries do not see it: a layout that follows the text size of the browser itself stays as it was.
+ */
+export async function growText(page: Page, percent: number): Promise<void> {
+  await page.addInitScript((size) => {
+    const grow = () => document.documentElement?.style.setProperty('font-size', size);
+    grow();
+    document.addEventListener('DOMContentLoaded', grow);
+  }, `${percent}%`);
 }
 
 /** One more tab of the same browser, sharing its storage with the others. */
 export async function openTab(context: BrowserContext): Promise<Page> {
   const tab = await context.newPage();
   await slowDown(tab);
-  await closePromotions(tab);
   return tab;
 }
 
