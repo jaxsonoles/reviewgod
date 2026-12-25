@@ -168,6 +168,31 @@ describe('cases', () => {
     expect(c.original.sha).toStartWith('c7affa75');
   });
 
+  // Their commits were written on a branch, days before the pull request merged.
+  it.each([
+    ['django-method-decorator-partial', '2018-06-27', '2021-10-20', 1211],
+    ['django-sqlite-add-field-alter', '2021-12-11', '2022-11-04', 327],
+    ['pip-build-env-cert', '2024-12-14', '2025-02-01', 48],
+    ['pytest-tracebackhide-chain', '2023-03-15', '2023-04-13', 29],
+    ['requests-chunked-buffering', '2015-10-15', '2015-11-07', 23],
+    ['requests-no-proxy-arg', '2017-02-10', '2017-05-27', 105],
+    ['tornado-request-cookies', '2011-08-28', '2012-01-22', 146],
+    ['twisted-repr-qualname', '2021-05-10', '2021-07-22', 73],
+  ])('dates %s from merge to merge: %s to %s, %i days', (id, merged, fixed, days) => {
+    const { original, outcome } = getCase(id)!;
+    if (outcome.type === 'held') throw new Error(`${id} is not a bug case`);
+    expect([original.date.slice(0, 10), outcome.fix.date.slice(0, 10), outcome.daysLive]).toEqual([merged, fixed, days]);
+  });
+
+  it('gives the same number of days in the story as in the timeline', () => {
+    const told = CASES.flatMap((c) => {
+      const days = c.outcome.type === 'held' ? null : c.outcome.daysLive;
+      return [...c.happened.matchAll(/(\d+) days/g)].map((m) => ({ id: c.id, told: Number(m[1]), days }));
+    });
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.filter((t) => t.told !== t.days)).toEqual([]);
+  });
+
   it('follows every rule of the case builder in every bundled case', () => {
     expect(CASES.flatMap((c) => problemsWith(c).map((p) => `${c.id}: ${p}`))).toEqual([]);
   });

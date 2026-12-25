@@ -41,7 +41,7 @@ export interface DiffFile {
 export interface CommitRef {
   sha: string;
   url: string;
-  /** ISO date */
+  /** ISO date: when the pull request was merged, or the commit date if it was pushed without one */
   date: string;
   /** first line of the commit message, verbatim */
   subject: string;

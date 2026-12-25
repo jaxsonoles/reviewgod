@@ -79,9 +79,11 @@ def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
             "del": sum(l["t"] == "del" for l in lines), "hunks": hunks}
 
 
-def ref(repo: str, c: dict) -> dict:
+def ref(repo: str, c: dict, pr: dict | None) -> dict:
+    """Dated when the change reached the branch: a commit can be much older than the merge of its pull request."""
     return {"sha": c["sha"], "url": f"https://github.com/{repo}/commit/{c['sha']}",
-            "date": c["commit"]["committer"]["date"], "subject": c["commit"]["message"].split("\n")[0]}
+            "date": pr["merged_at"] if pr else c["commit"]["committer"]["date"],
+            "subject": c["commit"]["message"].split("\n")[0]}
 
 
 def find(files: list[dict], a: dict) -> dict:
@@ -120,7 +122,12 @@ def pull(repo: str, c: dict) -> dict | None:
         except gh.NotFound:
             return None
         found = next((p for p in prs if p.get("merge_commit_sha") == c["sha"]), prs[0] if prs else None)
-    return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"]} if found else None
+    return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"],
+            "merged_at": found["merged_at"]} if found else None
+
+
+def moment(date: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
 
 def build(a: dict) -> dict:
@@ -145,9 +152,11 @@ def build(a: dict) -> dict:
     if left_out:
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
+    pr = pull(repo, orig)
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
-        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject), "pr": pull(repo, orig), "original": ref(repo, orig),
+        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
+        "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
         "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
         "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
         "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
@@ -155,7 +164,7 @@ def build(a: dict) -> dict:
     }
     for link in case["links"]:
         need(link["url"].startswith("https://"), f"bad link {link}")
-    start = dt.datetime.fromisoformat(orig["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    start = moment(case["original"]["date"])
     if a["kind"] == "clean":
         need(not a.get("answer"), "clean cases have no answer line")
         head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
@@ -188,9 +197,10 @@ def build(a: dict) -> dict:
     fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
     shown = [p for p in fix_src if p in a["show"]] or fix_src
     need(bool(shown), "fix touches no source file")
-    end = dt.datetime.fromisoformat(fix["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    fixed = ref(repo, fix, pull(repo, fix))
+    end = moment(fixed["date"])
     need(end >= start, "fix is older than the original")
-    case["outcome"] = {"type": a["outcome"], "fix": ref(repo, fix), "daysLive": (end - start).days,
+    case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
                        "quote": re.sub(r"\s+", " ", a["quote"]).strip(),
                        "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
     need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")

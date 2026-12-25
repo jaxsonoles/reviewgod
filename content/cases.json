@@ -16,7 +16,7 @@
    "original": {
     "sha": "65600048b5b8f235d40a08080e5c7b1721d1d7d6",
     "url": "https://github.com/apache/airflow/commit/65600048b5b8f235d40a08080e5c7b1721d1d7d6",
-    "date": "2019-09-15T21:37:35Z",
+    "date": "2019-09-15T21:37:36Z",
     "subject": "[AIRFLOW-5490] Fix incorrect None comparison (#6109)"
    },
    "files": [
@@ -466,7 +466,7 @@
    "original": {
     "sha": "dabf1b962dcd4323a6ea723076afcd2a20fcb354",
     "url": "https://github.com/apache/airflow/commit/dabf1b962dcd4323a6ea723076afcd2a20fcb354",
-    "date": "2018-05-25T14:52:14Z",
+    "date": "2018-05-25T17:19:21Z",
     "subject": "[AIRFLOW-2525] Fix PostgresHook.copy_expert to work with \"COPY FROM\""
    },
    "files": [
@@ -714,7 +714,7 @@
     ],
     "correct": 0
    },
-   "happened": "Nine days later the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs.",
+   "happened": "The next day the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs. It went in eight days after the change.",
    "why": "'w+' allows both reading and writing, but like 'w' it empties an existing file the moment open() runs. For COPY FROM, psycopg2 then reads an empty file, so no rows are loaded and the input file is wiped. COPY TO still works, which is why the change looks fine if you only test that direction.",
    "lesson": "Remember that 'w+' truncates existing files on open, even when you plan to read from them. Use 'r+' when an existing file's contents must survive.",
    "links": [
@@ -1870,7 +1870,7 @@
    "original": {
     "sha": "51b28461d0d8b2fdf7db8a7cd2368ba11222bb6d",
     "url": "https://github.com/celery/celery/commit/51b28461d0d8b2fdf7db8a7cd2368ba11222bb6d",
-    "date": "2023-06-27T04:09:00Z",
+    "date": "2023-06-27T04:09:02Z",
     "subject": "fix(backends.database): store children"
    },
    "files": [
@@ -3144,7 +3144,7 @@
     "fix": {
      "sha": "c08e811b383f72157b98e21e178c5c42762d671d",
      "url": "https://github.com/celery/celery/commit/c08e811b383f72157b98e21e178c5c42762d671d",
-     "date": "2023-09-02T11:50:49Z",
+     "date": "2023-09-02T11:50:50Z",
      "subject": "Revert \"Fix eager tasks does not populate name field (#8383)\" (#8476)"
     },
     "daysLive": 39,
@@ -3838,7 +3838,7 @@
    "original": {
     "sha": "c2a5bb011c17ef18ecb9d8f96102fc6779c32900",
     "url": "https://github.com/pallets/click/commit/c2a5bb011c17ef18ecb9d8f96102fc6779c32900",
-    "date": "2021-02-16T00:22:56Z",
+    "date": "2021-02-16T00:25:36Z",
     "subject": "click.confirm with default=None repeats prompt"
    },
    "files": [
@@ -4289,7 +4289,7 @@
    "original": {
     "sha": "3699bcccbad2073e307837a8f8d389bf2530f871",
     "url": "https://github.com/pallets/click/commit/3699bcccbad2073e307837a8f8d389bf2530f871",
-    "date": "2022-02-21T21:25:30Z",
+    "date": "2022-02-21T21:32:06Z",
     "subject": "glob expansion on Windows doesn't fail on invalid values"
    },
    "files": [
@@ -4745,7 +4745,7 @@
    "original": {
     "sha": "87bd2071c756188b6cd577889fb1682831142ceb",
     "url": "https://github.com/python/cpython/commit/87bd2071c756188b6cd577889fb1682831142ceb",
-    "date": "2019-09-05T00:34:35Z",
+    "date": "2019-09-05T00:34:36Z",
     "subject": "bpo-22347: Update mimetypes.guess_type to allow proper parsing of URLs (GH-15522)"
    },
    "files": [
@@ -5173,7 +5173,7 @@
    "original": {
     "sha": "b0bf51b32240369ccb736dc32ff82bb96f375402",
     "url": "https://github.com/python/cpython/commit/b0bf51b32240369ccb736dc32ff82bb96f375402",
-    "date": "2018-08-07T00:08:39Z",
+    "date": "2018-08-07T00:08:40Z",
     "subject": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)"
    },
    "files": [
@@ -5702,7 +5702,7 @@
     "fix": {
      "sha": "d03b7757811ae51277f8ed399a9a0fd78dfd3425",
      "url": "https://github.com/python/cpython/commit/d03b7757811ae51277f8ed399a9a0fd78dfd3425",
-     "date": "2018-10-25T15:26:37Z",
+     "date": "2018-10-25T15:26:38Z",
      "subject": "bpo-31047: Fix ntpath.abspath to trim ending separator (GH-10082)"
     },
     "daysLive": 79,
@@ -5894,7 +5894,7 @@
    "original": {
     "sha": "8d59eb1b66c51b2b918da9881c57d07d08df43b7",
     "url": "https://github.com/python/cpython/commit/8d59eb1b66c51b2b918da9881c57d07d08df43b7",
-    "date": "2019-10-15T12:00:16Z",
+    "date": "2019-10-15T12:00:17Z",
     "subject": "bpo-37961, tracemalloc: add Traceback.total_nframe (GH-15545)"
    },
    "files": [
@@ -7129,7 +7129,7 @@
     "fix": {
      "sha": "051b9818671625d125dee8198e0d2af5ad4c85b8",
      "url": "https://github.com/python/cpython/commit/051b9818671625d125dee8198e0d2af5ad4c85b8",
-     "date": "2020-12-16T21:38:32Z",
+     "date": "2020-12-16T21:38:33Z",
      "subject": "bpo-37961: Fix regression in tracemalloc.Traceback.__repr__ (GH-23805)"
     },
     "daysLive": 428,
@@ -10512,7 +10512,7 @@
    "original": {
     "sha": "c61219a7ae051d2baab53f041e00592011fc550c",
     "url": "https://github.com/django/django/commit/c61219a7ae051d2baab53f041e00592011fc550c",
-    "date": "2023-05-02T04:46:22Z",
+    "date": "2023-05-02T04:46:23Z",
     "subject": "Fixed #34513 -- Added system check for relational fields in ModelAdmin.list_display."
    },
    "files": [
@@ -11024,7 +11024,7 @@
    "original": {
     "sha": "f434f5b84f7fcea9a76a551621ecce70786e2899",
     "url": "https://github.com/django/django/commit/f434f5b84f7fcea9a76a551621ecce70786e2899",
-    "date": "2018-06-27T15:46:07Z",
+    "date": "2018-06-27T15:46:08Z",
     "subject": "Refs #29253 -- Fixed method_decorator() crash if decorator sets a new attribute."
    },
    "files": [
@@ -11385,10 +11385,10 @@
     "fix": {
      "sha": "8806e8809e023017e6958b9fa0bbd960938e0a91",
      "url": "https://github.com/django/django/commit/8806e8809e023017e6958b9fa0bbd960938e0a91",
-     "date": "2021-10-20T14:48:00Z",
+     "date": "2021-10-20T16:52:06Z",
      "subject": "Fixed #33043 -- Made method_decorator() preserve wrapper assignments."
     },
-    "daysLive": 1210,
+    "daysLive": 1211,
     "quote": "Made method_decorator() preserve wrapper assignments.",
     "files": [
      {
@@ -11577,7 +11577,7 @@
    "original": {
     "sha": "faeb92ea13f0c1b2cc83f45b512f2c41cfb4f02d",
     "url": "https://github.com/django/django/commit/faeb92ea13f0c1b2cc83f45b512f2c41cfb4f02d",
-    "date": "2024-03-09T15:14:18Z",
+    "date": "2024-03-09T18:38:30Z",
     "subject": "Fixed #35270 -- Optimized model's Options._property_names."
    },
    "files": [
@@ -14143,7 +14143,7 @@
    "original": {
     "sha": "f3f9d03edf17ccfa17263c7efa0b1350d1ac9278",
     "url": "https://github.com/django/django/commit/f3f9d03edf17ccfa17263c7efa0b1350d1ac9278",
-    "date": "2022-08-15T04:28:35Z",
+    "date": "2022-08-15T05:30:21Z",
     "subject": "Fixed #33901 -- Skipped varchar_pattern_ops/text_pattern_ops index creation when db_collation is set."
    },
    "files": [
@@ -14384,7 +14384,7 @@
     "fix": {
      "sha": "34b411762b50883d768d7b67e0a158ec39da8b09",
      "url": "https://github.com/django/django/commit/34b411762b50883d768d7b67e0a158ec39da8b09",
-     "date": "2023-10-30T06:37:40Z",
+     "date": "2023-10-30T10:08:06Z",
      "subject": "Fixed #34932 -- Restored varchar_pattern_ops/text_pattern_ops index creation when deterministic collaction is set."
     },
     "daysLive": 441,
@@ -14761,7 +14761,7 @@
    "original": {
     "sha": "e441847ecae99dd1ccd0d9ce76dbcff51afa863c",
     "url": "https://github.com/django/django/commit/e441847ecae99dd1ccd0d9ce76dbcff51afa863c",
-    "date": "2021-09-20T05:03:10Z",
+    "date": "2021-09-20T07:45:24Z",
     "subject": "Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children."
    },
    "files": [
@@ -15028,7 +15028,7 @@
     "fix": {
      "sha": "903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4",
      "url": "https://github.com/django/django/commit/903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4",
-     "date": "2021-09-30T09:26:17Z",
+     "date": "2021-09-30T09:26:18Z",
      "subject": "Fixed #33159 -- Reverted \"Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children.\""
     },
     "daysLive": 10,
@@ -15244,7 +15244,7 @@
    "original": {
     "sha": "2f73e5406d54cb8945e187eff302a3a3373350be",
     "url": "https://github.com/django/django/commit/2f73e5406d54cb8945e187eff302a3a3373350be",
-    "date": "2021-12-10T16:13:05Z",
+    "date": "2021-12-11T15:29:14Z",
     "subject": "Refs #32502 -- Avoided table rebuild when adding fields with no default on SQLite."
    },
    "files": [
@@ -15721,7 +15721,7 @@
      "date": "2022-11-04T08:30:23Z",
      "subject": "Fixed #34138 -- Avoided table rebuild when adding inline m2m fields on SQLite."
     },
-    "daysLive": 328,
+    "daysLive": 327,
     "quote": "Avoided table rebuild when adding inline m2m fields on SQLite.",
     "files": [
      {
@@ -16342,7 +16342,7 @@
     "fix": {
      "sha": "53155300b4967a7adff142b73b32add8ade44563",
      "url": "https://github.com/django/django/commit/53155300b4967a7adff142b73b32add8ade44563",
-     "date": "2026-12-10T08:13:25Z",
+     "date": "2026-12-10T08:13:26Z",
      "subject": "Fixed #37521, Refs #36496 -- Prevented the SQLite backend from creating directories for URI database names."
     },
     "daysLive": 71,
@@ -16564,7 +16564,7 @@
    "original": {
     "sha": "298d02a77a69321af8c0023df3250663e9d1362d",
     "url": "https://github.com/django/django/commit/298d02a77a69321af8c0023df3250663e9d1362d",
-    "date": "2022-12-29T08:42:22Z",
+    "date": "2022-12-29T09:52:49Z",
     "subject": "Fixed #25617 -- Added case-insensitive unique username validation in UserCreationForm."
    },
    "files": [
@@ -17023,7 +17023,7 @@
     "fix": {
      "sha": "fcc7dc5781667932bf0bf8bec76df458836e5e95",
      "url": "https://github.com/django/django/commit/fcc7dc5781667932bf0bf8bec76df458836e5e95",
-     "date": "2023-03-28T09:33:20Z",
+     "date": "2023-03-28T10:48:53Z",
      "subject": "Fixed #34438 -- Reallowed extending UserCreationForm."
     },
     "daysLive": 89,
@@ -17813,7 +17813,7 @@
     "fix": {
      "sha": "1e9db35836d42a3c72f3d1015c2f302eb6fee046",
      "url": "https://github.com/django/django/commit/1e9db35836d42a3c72f3d1015c2f302eb6fee046",
-     "date": "2025-04-23T19:14:03Z",
+     "date": "2025-04-23T19:14:05Z",
      "subject": "Fixed #36341 -- Preserved whitespaces in wordwrap template filter."
     },
     "daysLive": 48,
@@ -18520,7 +18520,7 @@
     "fix": {
      "sha": "90edcbf938ed8d6f3b783372c17e60bbf0761b61",
      "url": "https://github.com/encode/django-rest-framework/commit/90edcbf938ed8d6f3b783372c17e60bbf0761b61",
-     "date": "2013-12-13T18:20:29Z",
+     "date": "2013-12-13T20:15:23Z",
      "subject": "Fix default values always being False for browsable API"
     },
     "daysLive": 115,
@@ -18712,7 +18712,7 @@
    "original": {
     "sha": "b1cec517ff33d633d3ebcf5794a5f0f0583fabe6",
     "url": "https://github.com/encode/django-rest-framework/commit/b1cec517ff33d633d3ebcf5794a5f0f0583fabe6",
-    "date": "2023-04-08T10:42:28Z",
+    "date": "2023-04-08T10:42:29Z",
     "subject": "Ensure CursorPagination respects nulls in the ordering field (#8912)"
    },
    "files": [
@@ -19681,7 +19681,7 @@
     "fix": {
      "sha": "7f18ec1b536a90b1fc194ef6140a6dcd8b605051",
      "url": "https://github.com/encode/django-rest-framework/commit/7f18ec1b536a90b1fc194ef6140a6dcd8b605051",
-     "date": "2024-04-27T11:07:05Z",
+     "date": "2024-04-27T11:07:06Z",
      "subject": "Revert \"Ensure CursorPagination respects nulls in the ordering field (#8912)\" (#9381)"
     },
     "daysLive": 385,
@@ -20613,7 +20613,7 @@
    "original": {
     "sha": "792005806b50f8aad086a76ff5a742c66a98428e",
     "url": "https://github.com/encode/django-rest-framework/commit/792005806b50f8aad086a76ff5a742c66a98428e",
-    "date": "2015-08-18T09:38:13Z",
+    "date": "2015-08-18T09:50:32Z",
     "subject": "Cached the field's root and context property."
    },
    "files": [
@@ -22486,7 +22486,7 @@
    "original": {
     "sha": "e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
     "url": "https://github.com/pallets/flask/commit/e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
-    "date": "2020-02-12T05:17:03Z",
+    "date": "2020-02-12T15:09:32Z",
     "subject": "Handle different sep across os"
    },
    "files": [
@@ -22796,7 +22796,7 @@
     "fix": {
      "sha": "7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
      "url": "https://github.com/pallets/flask/commit/7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
-     "date": "2020-07-06T12:55:19Z",
+     "date": "2020-07-06T17:45:04Z",
      "subject": "Restore support for using pathlib.Path for static_folder."
     },
     "daysLive": 145,
@@ -22988,7 +22988,7 @@
    "original": {
     "sha": "c7affa75d4bbf75bd2a8c1f98113211912857e2b",
     "url": "https://github.com/home-assistant/core/commit/c7affa75d4bbf75bd2a8c1f98113211912857e2b",
-    "date": "2023-10-20T17:57:00Z",
+    "date": "2023-10-20T17:57:01Z",
     "subject": "Fix temperature setting for multi-setpoint z-wave device (#102395)"
    },
    "files": [
@@ -25595,7 +25595,7 @@
    "original": {
     "sha": "a307726faa8b64a71e04932b762498f51c1d7208",
     "url": "https://github.com/celery/kombu/commit/a307726faa8b64a71e04932b762498f51c1d7208",
-    "date": "2018-08-15T11:12:45Z",
+    "date": "2018-08-15T11:12:46Z",
     "subject": "on worker restart - restore visible regardless to time (#905)"
    },
    "files": [
@@ -25995,7 +25995,7 @@
     "fix": {
      "sha": "c70c115c2b174a7b8f90e8421f3c711e3cb1d4e6",
      "url": "https://github.com/celery/kombu/commit/c70c115c2b174a7b8f90e8421f3c711e3cb1d4e6",
-     "date": "2020-10-15T09:29:47Z",
+     "date": "2020-10-15T09:29:48Z",
      "subject": "Revert \"on worker restart - restore visible regardless to time (#905)\""
     },
     "daysLive": 791,
@@ -26348,7 +26348,7 @@
    "original": {
     "sha": "6cb9d6639e800012e733a0535db34653705290b9",
     "url": "https://github.com/celery/kombu/commit/6cb9d6639e800012e733a0535db34653705290b9",
-    "date": "2020-12-03T06:50:15Z",
+    "date": "2020-12-03T06:50:16Z",
     "subject": "redis: Support Sentinel with SSL"
    },
    "files": [
@@ -27102,7 +27102,7 @@
    "original": {
     "sha": "cbabbf7f1450eb1098d947386bcac92e90ff5909",
     "url": "https://github.com/python/mypy/commit/cbabbf7f1450eb1098d947386bcac92e90ff5909",
-    "date": "2022-07-31T15:50:03Z",
+    "date": "2022-07-31T15:50:04Z",
     "subject": "Ensure builtin modules are from typeshed sooner (#13155)"
    },
    "files": [
@@ -27889,7 +27889,7 @@
    "original": {
     "sha": "e402c1316cf7f31e1ffa37b32fb8b932d79de07c",
     "url": "https://github.com/python/mypy/commit/e402c1316cf7f31e1ffa37b32fb8b932d79de07c",
-    "date": "2018-08-13T23:27:03Z",
+    "date": "2018-08-13T23:27:04Z",
     "subject": "Invalidate cache when previously missing stubs are added (#5465)"
    },
    "files": [
@@ -28445,7 +28445,7 @@
     "fix": {
      "sha": "d77e1c23aae899dde9925e62891efc246e95b838",
      "url": "https://github.com/python/mypy/commit/d77e1c23aae899dde9925e62891efc246e95b838",
-     "date": "2018-09-03T20:06:51Z",
+     "date": "2018-09-03T20:06:52Z",
      "subject": "Fix performance regression caused by #5465: non-daemon part (#5544)"
     },
     "daysLive": 20,
@@ -29528,7 +29528,7 @@
     ],
     "correct": 0
    },
-   "happened": "The speedup shipped in pandas 1.5.0. After 227 days, users filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1.",
+   "happened": "The speedup shipped in pandas 1.5.0. Users then filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1, 227 days after it merged.",
    "why": "Double argsort() gives tied values distinct ranks (for example, [10, 10, 20] becomes [0, 1, 2] instead of [0.5, 0.5, 2]), which corrupts Spearman correlation. On top of that, select_dtypes(include=np.number) skips bool columns even though _get_numeric_data() above includes them.",
    "lesson": "When replacing a library call with a manual NumPy shortcut, test ties, edge dtypes, and missing values against the old implementation.",
    "links": [
@@ -29940,7 +29940,7 @@
    "original": {
     "sha": "840c1425541917ae820660cd66f6b8b5f4db2387",
     "url": "https://github.com/pandas-dev/pandas/commit/840c1425541917ae820660cd66f6b8b5f4db2387",
-    "date": "2020-11-14T17:49:29Z",
+    "date": "2020-11-14T17:49:30Z",
     "subject": "REF: define nanargminmax without values_for_argsort (#37815)"
    },
    "files": [
@@ -30539,7 +30539,7 @@
     "fix": {
      "sha": "dda8c3529a1e7af5fdef016d2227460131408334",
      "url": "https://github.com/pandas-dev/pandas/commit/dda8c3529a1e7af5fdef016d2227460131408334",
-     "date": "2020-11-30T13:21:20Z",
+     "date": "2020-11-30T13:21:21Z",
      "subject": "Revert \"REF: define nanargminmax without values_for_argsort (#37815)\" (#38177)"
     },
     "daysLive": 15,
@@ -31096,7 +31096,7 @@
    "original": {
     "sha": "dfc4c3900a181e8a9dff724217d5a14e59ca2e4f",
     "url": "https://github.com/pandas-dev/pandas/commit/dfc4c3900a181e8a9dff724217d5a14e59ca2e4f",
-    "date": "2023-07-25T07:28:59Z",
+    "date": "2023-07-25T07:29:00Z",
     "subject": "BUG: Timestamp origin takes no effect in resample for 'MS' frequency (#53938)"
    },
    "files": [
@@ -33553,7 +33553,7 @@
     "fix": {
      "sha": "c460710f32193c65e33d366921f9eaf919bc8da4",
      "url": "https://github.com/pandas-dev/pandas/commit/c460710f32193c65e33d366921f9eaf919bc8da4",
-     "date": "2018-06-07T21:25:37Z",
+     "date": "2018-06-07T21:25:38Z",
      "subject": "Revert \"enable multivalues insert (#19664)\" (#21355)"
     },
     "daysLive": 91,
@@ -34920,10 +34920,10 @@
     "fix": {
      "sha": "519c21210b24fc2b884741262ea3274827b4a9c5",
      "url": "https://github.com/pypa/pip/commit/519c21210b24fc2b884741262ea3274827b4a9c5",
-     "date": "2025-01-31T00:03:10Z",
+     "date": "2025-02-01T15:55:21Z",
      "subject": "Don't pass --cert to build subprocesses unless also given on CLI"
     },
-    "daysLive": 47,
+    "daysLive": 48,
     "quote": "After that patch, --cert would always be given to the nested pip call, either pointing to pip's CA bundle, or to whatever the user had set on the CLI. This means truststore is always disabled",
     "files": [
      {
@@ -37758,7 +37758,7 @@
    "original": {
     "sha": "fcbaab8b0b89abc622dbfb7982cf9bd8c91ef301",
     "url": "https://github.com/pytest-dev/pytest/commit/fcbaab8b0b89abc622dbfb7982cf9bd8c91ef301",
-    "date": "2020-06-09T01:05:46Z",
+    "date": "2020-06-09T01:05:47Z",
     "subject": "Allow tests to override \"global\" `log_level` (rebased) (#7340)"
    },
    "files": [
@@ -38345,7 +38345,7 @@
     "fix": {
      "sha": "0e0275d8d999863921121d08baab8231f8fa27d8",
      "url": "https://github.com/pytest-dev/pytest/commit/0e0275d8d999863921121d08baab8231f8fa27d8",
-     "date": "2020-07-29T11:59:29Z",
+     "date": "2020-07-29T12:37:58Z",
      "subject": "logging: fix capture handler level not reset on teardown after caplog.set_level()"
     },
     "daysLive": 50,
@@ -38746,7 +38746,7 @@
    "original": {
     "sha": "661682c25a9ff844a66ebd9b95d9925b8c4b65c8",
     "url": "https://github.com/pytest-dev/pytest/commit/661682c25a9ff844a66ebd9b95d9925b8c4b65c8",
-    "date": "2025-10-11T21:20:18Z",
+    "date": "2025-10-11T21:20:19Z",
     "subject": "Handle --version eagerly to avoid loading the entire infrastructure (#13575)"
    },
    "files": [
@@ -39831,7 +39831,7 @@
     "fix": {
      "sha": "d72943a57266ef368fb3498a3fd136cbf1c7aee6",
      "url": "https://github.com/pytest-dev/pytest/commit/d72943a57266ef368fb3498a3fd136cbf1c7aee6",
-     "date": "2026-04-21T11:54:17Z",
+     "date": "2026-04-21T11:54:18Z",
      "subject": "Fix `-V` to show version information (#14382)"
     },
     "daysLive": 191,
@@ -40059,7 +40059,7 @@
    "original": {
     "sha": "c4b9b14a44339ffd440572ad09427876c87ffc61",
     "url": "https://github.com/pytest-dev/pytest/commit/c4b9b14a44339ffd440572ad09427876c87ffc61",
-    "date": "2021-10-05T13:50:22Z",
+    "date": "2021-10-05T17:03:42Z",
     "subject": "mark/structures: micro-optimize item.keywords/NodeKeywords"
    },
    "files": [
@@ -40564,7 +40564,7 @@
     "fix": {
      "sha": "cf4495ffe1e681db02bb932b9d04d15052667ce4",
      "url": "https://github.com/pytest-dev/pytest/commit/cf4495ffe1e681db02bb932b9d04d15052667ce4",
-     "date": "2021-10-06T08:24:28Z",
+     "date": "2021-10-06T09:01:05Z",
      "subject": "mark/structures: fix NodeKeywords.{__iter__,__len__} given duplicates"
     },
     "daysLive": 0,
@@ -41056,7 +41056,7 @@
     ],
     "correct": 2
    },
-   "happened": "The removal shipped in pytest 9.0.0. After 146 days, a user reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler and added tests for it.",
+   "happened": "The removal shipped in pytest 9.0.0. A user then reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler 146 days after the removal merged, and added tests for it.",
    "why": "The old comment claimed only nose needed the conversion because unittest.TestCase handles SkipTest internally. It overlooked plain pytest test functions and shared helpers that raise unittest.SkipTest directly without subclassing TestCase.",
    "lesson": "Do not trust a stale comment claiming code is dead; verify every caller and code path before deleting a fallback handler.",
    "links": [
@@ -41302,7 +41302,7 @@
    "original": {
     "sha": "431ec6d34ef99d80f90b330876ed6231144a3ce7",
     "url": "https://github.com/pytest-dev/pytest/commit/431ec6d34ef99d80f90b330876ed6231144a3ce7",
-    "date": "2023-03-15T11:10:25Z",
+    "date": "2023-03-15T11:10:26Z",
     "subject": "Correctly handle tracebackhide for chained exceptions (#10772)"
    },
    "files": [
@@ -42390,7 +42390,7 @@
     ],
     "correct": 1
    },
-   "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 28 days after merge.",
+   "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 29 days after merge.",
    "why": "Before, getcrashentry() fell back to self[-1], so every exception in the chain got a crash entry and an item in repr_chain. Now it returns None when all frames are hidden, and if reprcrash: skips the append. If that is the main exception and nothing is chained, repr_chain stays empty, and ExceptionChainRepr then reads chain[-1], which raises IndexError.",
    "lesson": "When changing a helper from returning a fallback value to returning None, check whether callers assume a collection built from it stays non-empty.",
    "links": [
@@ -42408,10 +42408,10 @@
     "fix": {
      "sha": "90412827c3c87ceb1a903743110f0b892f13feec",
      "url": "https://github.com/pytest-dev/pytest/commit/90412827c3c87ceb1a903743110f0b892f13feec",
-     "date": "2023-04-12T16:23:25Z",
+     "date": "2023-04-13T11:51:58Z",
      "subject": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\""
     },
-    "daysLive": 28,
+    "daysLive": 29,
     "quote": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\"",
     "files": [
      {
@@ -43703,7 +43703,7 @@
     "fix": {
      "sha": "8248946a552635f5751a58c7a6dfd24e98db7404",
      "url": "https://github.com/pytest-dev/pytest/commit/8248946a552635f5751a58c7a6dfd24e98db7404",
-     "date": "2024-03-03T12:41:31Z",
+     "date": "2024-03-03T12:41:32Z",
      "subject": "Do not collect symlinked tests under Windows (#12050)"
     },
     "daysLive": 9,
@@ -43937,7 +43937,7 @@
    "original": {
     "sha": "8f591682e6a901baf0cc8a0393b5930252f0318a",
     "url": "https://github.com/psf/requests/commit/8f591682e6a901baf0cc8a0393b5930252f0318a",
-    "date": "2015-10-15T13:58:07Z",
+    "date": "2015-10-15T14:37:06Z",
     "subject": "Use buffering for HTTP responses on chunked requests"
    },
    "files": [
@@ -44201,7 +44201,7 @@
     ],
     "correct": 0
    },
-   "happened": "Chunked uploads were broken on the main branch for 21 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
+   "happened": "Chunked uploads were broken on the main branch for 23 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
    "why": "In HTTPAdapter.send, conn is a urllib3 connection pool and low_conn is the individual HTTP connection checked out from it. Calling conn.getresponse() fails with AttributeError because pools do not have a getresponse method; only low_conn does.",
    "lesson": "When refactoring a single line into a try/except block, double-check that every variable name stayed the same as the original line.",
    "links": [
@@ -44215,10 +44215,10 @@
     "fix": {
      "sha": "e67cd15bc81943cba10786cb3f5de0473d9e8550",
      "url": "https://github.com/psf/requests/commit/e67cd15bc81943cba10786cb3f5de0473d9e8550",
-     "date": "2015-11-05T18:54:40Z",
+     "date": "2015-11-07T17:50:50Z",
      "subject": "Fix breakage introduced by 8f591682"
     },
-    "daysLive": 21,
+    "daysLive": 23,
     "quote": "Fix breakage introduced by 8f591682",
     "files": [
      {
@@ -44431,7 +44431,7 @@
    "original": {
     "sha": "85400d8d6751071ef78f042d1efa72bdcf76cc0e",
     "url": "https://github.com/psf/requests/commit/85400d8d6751071ef78f042d1efa72bdcf76cc0e",
-    "date": "2017-02-10T17:41:54Z",
+    "date": "2017-02-10T21:50:11Z",
     "subject": "Allow use of 'no_proxy' in the proxies argument"
    },
    "files": [
@@ -45707,7 +45707,7 @@
     ],
     "correct": 2
    },
-   "happened": "After 102 days, a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. Requests merged PR #4052 to give no_proxy a default of None in get_environ_proxies.",
+   "happened": "The change merged on 10 February 2017. On 24 May a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. On 27 May Requests merged PR #4052, which gives no_proxy a default of None in get_environ_proxies.",
    "why": "get_environ_proxies used to take only (url), and the body already treated no_proxy=None as falling back to the environment variable. Adding no_proxy without a default value turned an optional parameter into a required one, breaking every existing one-argument caller.",
    "lesson": "When adding an optional parameter to an existing function, give it a default value so existing callers keep working.",
    "links": [
@@ -45721,10 +45721,10 @@
     "fix": {
      "sha": "a9470fe31f0c9590dafeac4b53f91fbf11fd6677",
      "url": "https://github.com/psf/requests/commit/a9470fe31f0c9590dafeac4b53f91fbf11fd6677",
-     "date": "2017-05-24T05:47:46Z",
+     "date": "2017-05-27T01:34:30Z",
      "subject": "Fix regression in API caused by commit 85400d8d6751071ef78f042d1efa72bdcf76cc0e"
     },
-    "daysLive": 102,
+    "daysLive": 105,
     "quote": "The added optional parameter changes API and should default to None",
     "files": [
      {
@@ -48016,7 +48016,7 @@
    "original": {
     "sha": "faf9b1ffe62cbfd83a60731c59addd09c69c3501",
     "url": "https://github.com/scikit-learn/scikit-learn/commit/faf9b1ffe62cbfd83a60731c59addd09c69c3501",
-    "date": "2023-05-05T14:28:05Z",
+    "date": "2023-05-05T14:28:06Z",
     "subject": "FIX fix available_if for MultiOutputRegressor.partial_fit (#26333)"
    },
    "files": [
@@ -49105,7 +49105,7 @@
    "original": {
     "sha": "c8d0c541ae554764d44c01dd015f6ca048ed065d",
     "url": "https://github.com/sympy/sympy/commit/c8d0c541ae554764d44c01dd015f6ca048ed065d",
-    "date": "2021-05-23T20:32:18Z",
+    "date": "2021-05-23T22:16:35Z",
     "subject": "strengthen equality test in replace/bottom_up"
    },
    "files": [
@@ -49667,7 +49667,7 @@
     ],
     "correct": 2
    },
-   "happened": "Three days after it merged, issue #21521 reported a 20x slowdown in diff(), and a CI build was timing out. A maintainer bisected the slowdown to this commit. A follow-up change got that example to within a factor of 2, but SymPy reverted the commit the same day rather than slow every operation down.",
+   "happened": "Two days after it merged, issue #21521 reported a 20x slowdown in diff(), and a CI build was timing out. A maintainer bisected the slowdown to this commit. A follow-up change got that example to within a factor of 2, but SymPy reverted the commit the same day rather than slow every operation down.",
    "why": "Tuple != stops early: unchanged children are the very same objects, and Python checks identity first. _aresame() has no such shortcut. It walks every node of both subtrees. walk() and bottom_up() call it on the children of every node as the recursion unwinds, so each node gets walked again once for every ancestor above it. Work that was linear in the tree size now grows with size times depth, which is quadratic for deep trees.",
    "lesson": "Do not call a full subtree walk at every node inside a recursive tree traversal, or a linear pass becomes quadratic.",
    "links": [
@@ -49681,7 +49681,7 @@
     "fix": {
      "sha": "92e2b2fbcdeb702c672f0baf9ee358cfc3a0c4bd",
      "url": "https://github.com/sympy/sympy/commit/92e2b2fbcdeb702c672f0baf9ee358cfc3a0c4bd",
-     "date": "2021-05-26T17:00:31Z",
+     "date": "2021-05-26T18:17:58Z",
      "subject": "Revert \"strengthen equality test in replace/bottom_up\""
     },
     "daysLive": 2,
@@ -50418,7 +50418,7 @@
    "original": {
     "sha": "4a4d87173b07fc5415e278c2afed0caa4a1c0d36",
     "url": "https://github.com/tornadoweb/tornado/commit/4a4d87173b07fc5415e278c2afed0caa4a1c0d36",
-    "date": "2011-08-18T06:01:50Z",
+    "date": "2011-08-28T06:05:33Z",
     "subject": "Move 'cookies' property from RequestHandler to HTTPRequest"
    },
    "files": [
@@ -51296,7 +51296,7 @@
     ],
     "correct": 0
    },
-   "happened": "Ten days later Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months after the change, a fix commit noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). It set the cookies to an empty dict instead of None.",
+   "happened": "The day the change merged, Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months later a fix merged. Its commit message noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). The fix set the cookies to an empty dict instead of None.",
    "why": "When self._cookies.load() raises, the new code sets self._cookies to None. The attribute now exists, so later reads return None without trying again. get_cookie() then runs 'name in None' and clear_all_cookies() calls None.iterkeys(), and both raise. Separately, deleting RequestHandler.cookies broke any handler that still read self.cookies, which is why the property came back.",
    "lesson": "When a property promises a mapping, return an empty one on error, not None. And before moving a public attribute, keep the old name working for code that already uses it.",
    "links": [],
@@ -51305,10 +51305,10 @@
     "fix": {
      "sha": "756fadac7cd3bb669cc2552a1ef165f2719ba804",
      "url": "https://github.com/tornadoweb/tornado/commit/756fadac7cd3bb669cc2552a1ef165f2719ba804",
-     "date": "2012-01-05T11:17:01Z",
+     "date": "2012-01-22T01:54:35Z",
      "subject": "Set the request cookies property to an empty dict if cookie parsing fails"
     },
-    "daysLive": 140,
+    "daysLive": 146,
     "quote": "The bug results in a 'NoneType is not iterable' error when calling RequestHandler.get_cookie() after a cookie parsing exception.",
     "files": [
      {
@@ -51497,7 +51497,7 @@
    "original": {
     "sha": "c902ced7a7e7c955090c7bc30e6d7793025390f2",
     "url": "https://github.com/twisted/twisted/commit/c902ced7a7e7c955090c7bc30e6d7793025390f2",
-    "date": "2021-04-02T11:01:54Z",
+    "date": "2021-05-10T10:10:37Z",
     "subject": "The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed."
    },
    "files": [
@@ -52120,10 +52120,10 @@
     "fix": {
      "sha": "c16e7af497442a178b91dc5179a59eb0d798c1a8",
      "url": "https://github.com/twisted/twisted/commit/c16e7af497442a178b91dc5179a59eb0d798c1a8",
-     "date": "2021-07-22T16:34:29Z",
+     "date": "2021-07-22T16:56:57Z",
      "subject": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\""
     },
-    "daysLive": 111,
+    "daysLive": 73,
     "quote": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\"",
     "files": [
      {
@@ -52696,7 +52696,7 @@
    "original": {
     "sha": "51d485a558f81397b360a49ce4c87cc1ddabb61c",
     "url": "https://github.com/urllib3/urllib3/commit/51d485a558f81397b360a49ce4c87cc1ddabb61c",
-    "date": "2013-08-06T16:55:38Z",
+    "date": "2013-08-06T17:47:01Z",
     "subject": "Raise special error if connection to proxy fails"
    },
    "files": [
@@ -53459,7 +53459,7 @@
     "fix": {
      "sha": "e74080c073a78a3efb5f242e30d964d6fdc061a2",
      "url": "https://github.com/urllib3/urllib3/commit/e74080c073a78a3efb5f242e30d964d6fdc061a2",
-     "date": "2013-08-30T14:41:43Z",
+     "date": "2013-08-30T16:13:38Z",
      "subject": "don't raise ProxyError in VerifiedHTTPSConnection"
     },
     "daysLive": 23,
@@ -53681,7 +53681,7 @@
    "original": {
     "sha": "2dcfde7bce57d7c0f997dc95d1e2c8fa977595b0",
     "url": "https://github.com/urllib3/urllib3/commit/2dcfde7bce57d7c0f997dc95d1e2c8fa977595b0",
-    "date": "2020-12-10T20:06:25Z",
+    "date": "2020-12-10T20:06:26Z",
     "subject": "Improve message for ProxySchemeUnknown exception"
    },
    "files": [

@@ -43,9 +43,9 @@ class BuildCase(unittest.TestCase):
     def commit(self, sha):
         return self.hub.responses[f"repos/{REPO}/commits/{sha}"]
 
-    def pulls(self, *prs):
-        """The pull requests GitHub lists for the original commit."""
-        self.hub.responses[f"repos/{REPO}/commits/{ORIGINAL}/pulls"] = list(prs)
+    def pulls(self, *prs, of=ORIGINAL):
+        """The pull requests GitHub lists for a commit."""
+        self.hub.responses[f"repos/{REPO}/commits/{of}/pulls"] = list(prs)
 
     def numbered(self, p):
         """A pull request that can be asked for by its number."""
@@ -64,16 +64,21 @@ class SmallPartsTests(BuildCase):
             build_cases.need(False, "the reason")
 
     def test_a_reference_has_the_link_date_and_first_line_of_the_commit(self):
-        self.assertEqual(build_cases.ref(REPO, self.commit(ORIGINAL)), {
+        self.assertEqual(build_cases.ref(REPO, self.commit(ORIGINAL), None), {
             "sha": ORIGINAL, "url": f"https://github.com/{REPO}/commit/{ORIGINAL}",
             "date": "2020-01-01T12:00:00Z", "subject": "Drop a redundant check (#77)"})
+
+    def test_a_reference_is_dated_by_the_merge_when_there_was_a_pull_request(self):
+        merged = {"merged_at": "2020-02-03T04:05:06Z"}
+        self.assertEqual(build_cases.ref(REPO, self.commit(ORIGINAL), merged)["date"], "2020-02-03T04:05:06Z")
 
     def pull(self):
         return build_cases.pull(REPO, self.commit(ORIGINAL))
 
     def test_the_merged_pull_request_of_the_commit_is_used(self):
         self.pulls(pr(75, merged=None), pr(76, repo="someone/click"), pr(77, base="8.1.x"))
-        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "8.1.x"})
+        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "8.1.x",
+                                       "merged_at": "2020-01-01T12:00:00Z"})
 
     def test_the_repository_name_is_compared_without_regard_to_case(self):
         self.pulls(pr(77, repo="Pallets/Click"))
@@ -89,7 +94,8 @@ class SmallPartsTests(BuildCase):
     def test_the_number_in_the_subject_wins_over_a_release_that_contains_the_commit(self):
         self.numbered(pr(77, base="dev"))
         self.pulls(pr(80, base="master"))
-        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev"})
+        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev",
+                                       "merged_at": "2020-01-01T12:00:00Z"})
 
     def test_the_last_number_in_the_subject_is_the_pull_request(self):
         self.commit(ORIGINAL)["commit"]["message"] = 'Revert "Fix (#75)" (#76) (#77)\n\nSee (#74)'
@@ -124,7 +130,7 @@ class BugCaseTests(BuildCase):
         case = self.build(bug())
         self.assertEqual(case["title"], "Drop a redundant check")
         self.assertEqual(case["license"], "BSD-3-Clause")
-        self.assertEqual(case["pr"]["number"], 77)
+        self.assertEqual(case["pr"], {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "main"})
         self.assertEqual(case["original"]["sha"], ORIGINAL)
         self.assertEqual(case["since"], 1)
         self.assertEqual((case["files"][0]["add"], case["files"][0]["del"]), (0, 2))
@@ -267,6 +273,29 @@ class BugCaseTests(BuildCase):
         self.commit(FIX)["commit"]["committer"]["date"] = "2020-01-03T01:00:00+14:00"  # 11:00 on the 2nd, UTC
         self.assertEqual(self.build(bug())["outcome"]["daysLive"], 0)
 
+    def test_dates_and_days_live_go_from_merge_to_merge(self):
+        self.pulls(pr(77, merged="2020-01-05T12:00:00Z"))
+        self.pulls(pr(78, merged="2020-01-20T11:00:00Z"), of=FIX)
+        case = self.build(bug())
+        self.assertEqual(case["original"]["date"], "2020-01-05T12:00:00Z")
+        self.assertEqual(case["outcome"]["fix"]["date"], "2020-01-20T11:00:00Z")
+        self.assertEqual(case["outcome"]["daysLive"], 14)
+
+    def test_a_side_pushed_without_a_pull_request_keeps_its_commit_date(self):
+        self.pulls(pr(77, merged="2020-01-05T12:00:00Z"))
+        case = self.build(bug())
+        self.assertEqual(case["outcome"]["fix"]["date"], "2020-01-13T18:00:00Z")
+        self.assertEqual(case["outcome"]["daysLive"], 8)
+        self.pulls()
+        self.pulls(pr(78, merged="2020-01-20T11:00:00Z"), of=FIX)
+        case = self.build(bug())
+        self.assertEqual(case["original"]["date"], "2020-01-01T12:00:00Z")
+        self.assertEqual(case["outcome"]["daysLive"], 18)
+
+    def test_a_fix_merged_before_the_change_is_rejected_whatever_the_commit_dates_say(self):
+        self.pulls(pr(77, merged="2020-01-14T00:00:00Z"))
+        self.rejects(bug(), "fix is older than the original")
+
     def test_the_outcome_is_a_revert_or_a_hotfix(self):
         self.assertEqual(self.build(bug(outcome="revert"))["outcome"]["type"], "revert")
         self.rejects(bug(outcome="held"), "outcome must be revert or hotfix")
@@ -356,6 +385,8 @@ class CleanCaseTests(BuildCase):
         self.rejects(clean(), "survived two years")
         self.at("2022-01-01T12:00:00")
         self.assertEqual(self.build(clean())["outcome"]["checked"], "2022-01-01")
+        self.pulls(pr(77, merged="2020-01-02T12:00:00Z"))
+        self.rejects(clean(), "survived two years")
 
     @unittest.expectedFailure
     def test_a_clean_case_that_shows_no_file_is_rejected(self):
