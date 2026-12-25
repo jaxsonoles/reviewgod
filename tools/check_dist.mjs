@@ -49,10 +49,121 @@ export function expectedPages(appDir, caseIds) {
 /** @param {string} dist @param {string[]} pages */
 export function checkFiles(dist, pages) {
   const files = new Set(listFiles(dist));
-  for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', ...pages]) {
+  for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', '404.html', '_headers', ...pages]) {
     need(files.has(f), `${f} is missing`);
     need(readFileSync(join(dist, f), 'utf8').trim() !== '', `${f} is empty`);
   }
+  need(!files.has('_sitemap.html'), '_sitemap.html must not be in the export');
+  for (const f of files) {
+    need(!f.split('/').some((s) => /^\(.+\)$/.test(s)), `${f} must not be in the export`);
+  }
+}
+
+/**
+ * @typedef {{ kind: 'set'; name: string; value: string } | { kind: 'detach'; name: string }} HeaderEntry
+ * @typedef {{ pattern: string; entries: HeaderEntry[] }} HeaderRule
+ */
+
+const FOREVER = 'public, max-age=31536000, immutable';
+const NO_CACHE_PATHS = [
+  '/', '/index.html', '/practice', '/about', '/licenses', '/review/some-case',
+  '/sw.js', '/manifest.json', '/404.html', '/no-such-page',
+];
+const IMMUTABLE_PATHS = [
+  '/_expo/static/js/web/entry-abc123.js',
+  '/_expo/static/css/global-def456.css',
+  '/assets/node_modules/@fonts/Mono.abc.ttf',
+];
+
+/**
+ * Parses a Cloudflare Pages `_headers` file and checks its syntax and limits.
+ * @param {string} text
+ * @returns {HeaderRule[]}
+ */
+export function parseHeaders(text) {
+  /** @type {HeaderRule[]} */
+  const rules = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const num = i + 1;
+    need(line.length <= 2000, `_headers line ${num} is over Cloudflare Pages' 2000-character limit`);
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      need(trimmed.startsWith('/'), `_headers line ${num} path must start with /: ${trimmed}`);
+      need((trimmed.match(/\*/g) ?? []).length <= 1, `_headers line ${num} has more than one *: ${trimmed}`);
+      rules.push({ pattern: trimmed, entries: [] });
+    } else {
+      need(rules.length > 0, `_headers line ${num} has a header before any path`);
+      const current = rules[rules.length - 1];
+      if (trimmed.startsWith('!')) {
+        need(/^!\s+\S/.test(trimmed), `_headers line ${num} must put a space after !: ${trimmed}`);
+        const name = trimmed.slice(1).trim();
+        need(!name.includes(':'), `_headers line ${num} detach must name a header only: ${trimmed}`);
+        current.entries.push({ kind: 'detach', name: name.toLowerCase() });
+      } else {
+        const colon = trimmed.indexOf(':');
+        need(colon > 0, `_headers line ${num} is not a Header: value line: ${trimmed}`);
+        const name = trimmed.slice(0, colon).trim().toLowerCase();
+        const value = trimmed.slice(colon + 1).trim();
+        need(name !== '' && value !== '', `_headers line ${num} has an empty header name or value`);
+        current.entries.push({ kind: 'set', name, value });
+      }
+    }
+  }
+  need(rules.length > 0, '_headers has no rules');
+  need(rules.length <= 100, `_headers has ${rules.length} rules, over Cloudflare Pages' limit of 100`);
+  for (const rule of rules) need(rule.entries.length > 0, `_headers rule ${rule.pattern} has no headers`);
+  return rules;
+}
+
+/** @param {string} pattern */
+function patternToRegex(pattern) {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  const withParams = escaped.replace(/:[A-Za-z0-9_]+/g, '[^/]+');
+  return new RegExp(`^${withParams.replace(/\*/g, '.*')}$`);
+}
+
+/**
+ * Computes the headers Cloudflare Pages sends for `pathname` by applying matching rules top to bottom.
+ * @param {HeaderRule[]} rules
+ * @param {string} pathname
+ * @returns {Record<string, string>}
+ */
+export function headersFor(rules, pathname) {
+  /** @type {Map<string, string[]>} */
+  const values = new Map();
+  for (const rule of rules) {
+    if (!patternToRegex(rule.pattern).test(pathname)) continue;
+    for (const entry of rule.entries) {
+      if (entry.kind === 'detach') {
+        values.delete(entry.name);
+      } else {
+        const list = values.get(entry.name) ?? [];
+        list.push(entry.value);
+        values.set(entry.name, list);
+      }
+    }
+  }
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [name, list] of values) out[name] = list.join(', ');
+  return out;
+}
+
+/** @param {string} dist */
+export function checkHeaders(dist) {
+  const rules = parseHeaders(readFileSync(join(dist, '_headers'), 'utf8'));
+  for (const path of NO_CACHE_PATHS) {
+    const cc = headersFor(rules, path)['cache-control'];
+    need(cc === 'no-cache', `_headers must give ${path} Cache-Control: no-cache (got ${cc ?? 'none'})`);
+  }
+  for (const path of IMMUTABLE_PATHS) {
+    const cc = headersFor(rules, path)['cache-control'];
+    need(cc === FOREVER, `_headers must give ${path} Cache-Control: ${FOREVER} (got ${cc ?? 'none'})`);
+  }
+  return rules;
 }
 
 /**
@@ -76,6 +187,9 @@ export function checkServiceWorker(dist) {
   const real = new Set(listFiles(dist).map(toUrl));
   for (const url of urls) need(real.has(url), `sw.js lists ${url}, which is not in the export`);
   need(urls.includes('/index.html'), 'sw.js does not list /index.html');
+  for (const skip of ['/404.html', '/_headers', '/_sitemap.html', '/+not-found.html']) {
+    need(!urls.includes(skip), `sw.js must not list ${skip}`);
+  }
   for (const url of list('REQUIRED')) need(urls.includes(url), `sw.js requires ${url} but does not list it`);
   return urls;
 }
@@ -178,6 +292,7 @@ export function checkNothingLocal(dist, { folders = [ROOT, homedir()], caseText 
 export function checkDist(dist, { pages, budget, folders, caseText }) {
   need(existsSync(dist), `${dist} does not exist. Run: bun run build:web`);
   checkFiles(dist, pages);
+  checkHeaders(dist);
   const urls = checkServiceWorker(dist);
   checkReferences(dist, urls);
   checkWebManifest(dist);

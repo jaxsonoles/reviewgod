@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-  BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkNoSourceMaps, checkNothingLocal, checkReferences,
-  checkServiceWorker, checkWebManifest, expectedPages, listFiles,
+  BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkHeaders, checkNoSourceMaps, checkNothingLocal,
+  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, headersFor, listFiles, parseHeaders,
 } from './check_dist.mjs';
 import { writeServiceWorker } from './make_sw.mjs';
+import { HEADERS } from './prepare_dist.mjs';
 
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
@@ -42,7 +43,7 @@ function put(dir: string, files: Record<string, string>) {
 function fakeExport(changes: Record<string, string> = {}): string {
   const dir = folder({
     ...Object.fromEntries(PAGES.map((p) => [p, page(p)])),
-    '(tabs)/index.html': page('tabs'), '_sitemap.html': page('sitemap'),
+    '404.html': page('404.html'), '_headers': HEADERS,
     'manifest.json': JSON.stringify({ name: 'Got Through', icons: [{ src: '/icon.png' }] }),
     'icon.png': 'PNG', [ENTRY]: 'console.log("app");', [CSS]: 'body{margin:0}', [FONT]: 'TTF',
     ...changes,
@@ -66,6 +67,11 @@ describe('a finished export', () => {
   it('fails as a whole when any one part of it is wrong', () => {
     const broken: [RegExp, (dir: string) => void][] = [
       [/practice\.html is missing/, (d) => rmSync(join(d, 'practice.html'))],
+      [/404\.html is missing/, (d) => rmSync(join(d, '404.html'))],
+      [/_headers is missing/, (d) => rmSync(join(d, '_headers'))],
+      [/_sitemap\.html must not be in the export/, (d) => put(d, { '_sitemap.html': page('sitemap') })],
+      [/\(tabs\)\/index\.html must not be in the export/, (d) => put(d, { '(tabs)/index.html': page('tabs') })],
+      [/Cache-Control: no-cache/, (d) => put(d, { '_headers': '/_expo/*\n  Cache-Control: public, max-age=31536000, immutable\n' })],
       [/sw\.js is not valid JavaScript/, (d) => put(d, { 'sw.js': 'const = 1' })],
       [/not in the export/, (d) => rmSync(join(d, FONT))],
       [/manifest\.json is not valid JSON/, (d) => put(d, { 'manifest.json': '{' })],
@@ -97,13 +103,18 @@ describe('the pages an export must have', () => {
   });
 
   it('must each exist and hold something', () => {
-    for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', 'review/some-case.html']) {
+    for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', '404.html', '_headers', 'review/some-case.html']) {
       const dir = fakeExport();
       put(dir, { [f]: ' \n' });
       expect(() => checkFiles(dir, PAGES)).toThrow(`${f} is empty`);
       rmSync(join(dir, f));
       expect(() => checkFiles(dir, PAGES)).toThrow(`${f} is missing`);
     }
+  });
+
+  it('must not include _sitemap.html or route-group duplicates', () => {
+    expect(() => checkFiles(fakeExport({ '_sitemap.html': '<html>sitemap</html>' }), PAGES)).toThrow('_sitemap.html must not be in the export');
+    expect(() => checkFiles(fakeExport({ '(tabs)/index.html': '<html>tabs</html>' }), PAGES)).toThrow('(tabs)/index.html must not be in the export');
   });
 
   it('must match in upper and lower case, even on a disk that does not care', () => {
@@ -139,13 +150,60 @@ describe('the service worker', () => {
     expect(() => checkServiceWorker(dir)).toThrow('sw.js lists /icon.png, which is not in the export');
   });
 
-  it('must list index.html and everything it requires', () => {
+  it('must list index.html and everything it requires, and never 404.html or _headers', () => {
     const noIndex = fakeExport();
     rewrite(noIndex, /"\/index\.html",/, '');
     expect(() => checkServiceWorker(noIndex)).toThrow('sw.js does not list /index.html');
     const extra = fakeExport();
     rewrite(extra, /REQUIRED = new Set\(\[/, 'REQUIRED = new Set(["/gone.js",');
     expect(() => checkServiceWorker(extra)).toThrow('sw.js requires /gone.js but does not list it');
+    for (const forbidden of ['/404.html', '/_headers']) {
+      const bad = fakeExport();
+      rewrite(bad, /FILES = new Set\(\[/, `FILES = new Set([${JSON.stringify(forbidden)},`);
+      expect(() => checkServiceWorker(bad)).toThrow(`sw.js must not list ${forbidden}`);
+    }
+  });
+});
+
+describe('the Cloudflare Pages _headers file', () => {
+  const withHeaders = (text: string) => folder({ '_headers': text });
+
+  it('passes for the generated cache rules and evaluates Cloudflare rule combining', () => {
+    const rules = checkHeaders(withHeaders(HEADERS));
+    expect(headersFor(rules, '/')['cache-control']).toBe('no-cache');
+    expect(headersFor(rules, '/practice')['cache-control']).toBe('no-cache');
+    expect(headersFor(rules, '/sw.js')['cache-control']).toBe('no-cache');
+    expect(headersFor(rules, '/manifest.json')['cache-control']).toBe('no-cache');
+    expect(headersFor(rules, `/${ENTRY}`)['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(headersFor(rules, `/${FONT}`)['cache-control']).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('catches overlapping Cache-Control rules that forget to detach the earlier value', () => {
+    const combined = `/*\n  Cache-Control: no-cache\n\n/_expo/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`;
+    expect(() => checkHeaders(withHeaders(combined))).toThrow(/got no-cache, public, max-age=31536000, immutable/);
+  });
+
+  it('catches rules that only match .html and miss clean URLs like /practice', () => {
+    const htmlOnly = `/\n  Cache-Control: no-cache\n/*.html\n  Cache-Control: no-cache\n/sw.js\n  Cache-Control: no-cache\n/manifest.json\n  Cache-Control: no-cache\n/_expo/*\n  Cache-Control: public, max-age=31536000, immutable\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`;
+    expect(() => checkHeaders(withHeaders(htmlOnly))).toThrow(/\/practice Cache-Control: no-cache \(got none\)/);
+  });
+
+  it('catches a cached service worker', () => {
+    const cachedSw = `${HEADERS}\n/sw.js\n  ! Cache-Control\n  Cache-Control: public, max-age=3600\n`;
+    expect(() => checkHeaders(withHeaders(cachedSw))).toThrow(/\/sw\.js Cache-Control: no-cache/);
+  });
+
+  it('catches invalid Cloudflare Pages syntax and platform limits', () => {
+    expect(() => parseHeaders('')).toThrow(/has no rules/);
+    expect(() => parseHeaders('  Cache-Control: no-cache\n')).toThrow(/before any path/);
+    expect(() => parseHeaders('practice\n  Cache-Control: no-cache\n')).toThrow(/must start with \//);
+    expect(() => parseHeaders('/*/*\n  Cache-Control: no-cache\n')).toThrow(/more than one \*/);
+    expect(() => parseHeaders('/*\n  !Cache-Control\n')).toThrow(/space after !/);
+    expect(() => parseHeaders('/*\n  bad-line\n')).toThrow(/not a Header: value line/);
+    expect(() => parseHeaders('/*\n')).toThrow(/has no headers/);
+    expect(() => parseHeaders(`/*\n  X-Big: ${'a'.repeat(2000)}\n`)).toThrow(/2000-character limit/);
+    const tooMany = Array.from({ length: 101 }, (_, i) => `/p${i}\n  Cache-Control: no-cache`).join('\n');
+    expect(() => parseHeaders(tooMany)).toThrow(/limit of 100/);
   });
 });
 
