@@ -7,8 +7,8 @@ import { join, relative, sep } from 'node:path';
 export function shouldInclude(rel) {
   const segs = rel.split('/');
   const base = segs[segs.length - 1];
-  if (rel === 'sw.js' || rel === 'metadata.json' || rel.endsWith('.map')) return false;
-  if (base === '_sitemap.html' || base === '+not-found.html') return false;
+  if (rel === 'sw.js' || rel === 'metadata.json' || rel === '_headers' || rel.endsWith('.map')) return false;
+  if (base === '_sitemap.html' || base === '+not-found.html' || base === '404.html') return false;
   if (segs.some((s) => s.startsWith('.') || /^\(.+\)$/.test(s) || /\[.+\]/.test(s))) return false;
   return true;
 }

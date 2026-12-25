@@ -26,7 +26,7 @@
   ],
   "correct": 0
  },
- "happened": "Nine days later the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs.",
+ "happened": "The next day the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs. It went in eight days after the change.",
  "why": "'w+' allows both reading and writing, but like 'w' it empties an existing file the moment open() runs. For COPY FROM, psycopg2 then reads an empty file, so no rows are loaded and the input file is wiped. COPY TO still works, which is why the change looks fine if you only test that direction.",
  "quote": "This PR fixes it by opening a file with 'r+' mode instead of 'w+' to avoid truncating it.",
  "lesson": "Remember that 'w+' truncates existing files on open, even when you plan to read from them. Use 'r+' when an existing file's contents must survive.",

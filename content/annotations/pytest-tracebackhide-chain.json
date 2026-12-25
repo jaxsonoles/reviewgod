@@ -29,7 +29,7 @@
   ],
   "correct": 1
  },
- "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 28 days after merge.",
+ "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 29 days after merge.",
  "why": "Before, getcrashentry() fell back to self[-1], so every exception in the chain got a crash entry and an item in repr_chain. Now it returns None when all frames are hidden, and if reprcrash: skips the append. If that is the main exception and nothing is chained, repr_chain stays empty, and ExceptionChainRepr then reads chain[-1], which raises IndexError.",
  "quote": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\"",
  "lesson": "When changing a helper from returning a fallback value to returning None, check whether callers assume a collection built from it stays non-empty.",

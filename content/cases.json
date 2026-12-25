@@ -1,9 +1,10 @@
 {
- "builtAt": "2026-12-16",
+ "builtAt": "2026-12-24",
  "cases": [
   {
    "id": "airflow-clean-perms-none",
    "kind": "bug",
+   "since": 1,
    "repo": "apache/airflow",
    "license": "Apache-2.0",
    "title": "[AIRFLOW-5490] Fix incorrect None comparison",
@@ -15,7 +16,7 @@
    "original": {
     "sha": "65600048b5b8f235d40a08080e5c7b1721d1d7d6",
     "url": "https://github.com/apache/airflow/commit/65600048b5b8f235d40a08080e5c7b1721d1d7d6",
-    "date": "2019-09-15T21:37:35Z",
+    "date": "2019-09-15T21:37:36Z",
     "subject": "[AIRFLOW-5490] Fix incorrect None comparison (#6109)"
    },
    "files": [
@@ -453,6 +454,7 @@
   {
    "id": "airflow-postgres-copy-expert",
    "kind": "bug",
+   "since": 1,
    "repo": "apache/airflow",
    "license": "Apache-2.0",
    "title": "[AIRFLOW-2525] Fix PostgresHook.copy_expert to work with \"COPY FROM\"",
@@ -464,7 +466,7 @@
    "original": {
     "sha": "dabf1b962dcd4323a6ea723076afcd2a20fcb354",
     "url": "https://github.com/apache/airflow/commit/dabf1b962dcd4323a6ea723076afcd2a20fcb354",
-    "date": "2018-05-25T14:52:14Z",
+    "date": "2018-05-25T17:19:21Z",
     "subject": "[AIRFLOW-2525] Fix PostgresHook.copy_expert to work with \"COPY FROM\""
    },
    "files": [
@@ -712,7 +714,7 @@
     ],
     "correct": 0
    },
-   "happened": "Nine days later the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs.",
+   "happened": "The next day the same contributor sent a follow-up (PR #3423) saying the change 'introduced a new bug on COPY FROM operation'. It creates the file only if it is missing, opens it with 'r+' so existing data survives, and truncates the file after COPY runs. It went in eight days after the change.",
    "why": "'w+' allows both reading and writing, but like 'w' it empties an existing file the moment open() runs. For COPY FROM, psycopg2 then reads an empty file, so no rows are loaded and the input file is wiped. COPY TO still works, which is why the change looks fine if you only test that direction.",
    "lesson": "Remember that 'w+' truncates existing files on open, even when you plan to read from them. Use 'r+' when an existing file's contents must survive.",
    "links": [
@@ -1175,6 +1177,7 @@
   {
    "id": "celery-beat-entry-kwargs",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "Safeguard against schedule entry without kwargs",
@@ -1855,6 +1858,7 @@
   {
    "id": "celery-database-store-children",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "fix(backends.database): store children",
@@ -1866,7 +1870,7 @@
    "original": {
     "sha": "51b28461d0d8b2fdf7db8a7cd2368ba11222bb6d",
     "url": "https://github.com/celery/celery/commit/51b28461d0d8b2fdf7db8a7cd2368ba11222bb6d",
-    "date": "2023-06-27T04:09:00Z",
+    "date": "2023-06-27T04:09:02Z",
     "subject": "fix(backends.database): store children"
    },
    "files": [
@@ -2397,6 +2401,7 @@
   {
    "id": "celery-eager-result-name",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/celery",
    "license": "BSD-3-Clause",
    "title": "Fix eager tasks does not populate name field",
@@ -3139,7 +3144,7 @@
     "fix": {
      "sha": "c08e811b383f72157b98e21e178c5c42762d671d",
      "url": "https://github.com/celery/celery/commit/c08e811b383f72157b98e21e178c5c42762d671d",
-     "date": "2023-09-02T11:50:49Z",
+     "date": "2023-09-02T11:50:50Z",
      "subject": "Revert \"Fix eager tasks does not populate name field (#8383)\" (#8476)"
     },
     "daysLive": 39,
@@ -3821,6 +3826,7 @@
   {
    "id": "click-confirm-none",
    "kind": "clean",
+   "since": 1,
    "repo": "pallets/click",
    "license": "BSD-3-Clause",
    "title": "click.confirm with default=None repeats prompt",
@@ -3832,7 +3838,7 @@
    "original": {
     "sha": "c2a5bb011c17ef18ecb9d8f96102fc6779c32900",
     "url": "https://github.com/pallets/click/commit/c2a5bb011c17ef18ecb9d8f96102fc6779c32900",
-    "date": "2021-02-16T00:22:56Z",
+    "date": "2021-02-16T00:25:36Z",
     "subject": "click.confirm with default=None repeats prompt"
    },
    "files": [
@@ -4264,14 +4270,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "656c391b60c93f2cb052967f7e9c66a8d678900d",
-    "yearsLive": 5.8
+    "checked": "2026-12-25",
+    "headSha": "433aba86a63681012bf7173a8881d3aca0ecc9e8"
    }
   },
   {
    "id": "click-glob-invalid",
    "kind": "clean",
+   "since": 1,
    "repo": "pallets/click",
    "license": "BSD-3-Clause",
    "title": "glob expansion on Windows doesn't fail on invalid values",
@@ -4283,7 +4289,7 @@
    "original": {
     "sha": "3699bcccbad2073e307837a8f8d389bf2530f871",
     "url": "https://github.com/pallets/click/commit/3699bcccbad2073e307837a8f8d389bf2530f871",
-    "date": "2022-02-21T21:25:30Z",
+    "date": "2022-02-21T21:32:06Z",
     "subject": "glob expansion on Windows doesn't fail on invalid values"
    },
    "files": [
@@ -4720,14 +4726,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "656c391b60c93f2cb052967f7e9c66a8d678900d",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "433aba86a63681012bf7173a8881d3aca0ecc9e8"
    }
   },
   {
    "id": "cpython-mimetypes-urlparse",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-22347: Update mimetypes.guess_type to allow proper parsing of URLs (GH-15522)",
@@ -4739,7 +4745,7 @@
    "original": {
     "sha": "87bd2071c756188b6cd577889fb1682831142ceb",
     "url": "https://github.com/python/cpython/commit/87bd2071c756188b6cd577889fb1682831142ceb",
-    "date": "2019-09-05T00:34:35Z",
+    "date": "2019-09-05T00:34:36Z",
     "subject": "bpo-22347: Update mimetypes.guess_type to allow proper parsing of URLs (GH-15522)"
    },
    "files": [
@@ -5155,18 +5161,19 @@
   {
    "id": "cpython-ntpath-abspath-fallback",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)",
    "pr": {
-    "number": 8550,
-    "url": "https://github.com/python/cpython/pull/8550",
-    "base": "3.6"
+    "number": 8544,
+    "url": "https://github.com/python/cpython/pull/8544",
+    "base": "master"
    },
    "original": {
-    "sha": "b0bf51b32240369ccb736dc32ff82bb96f375402",
-    "url": "https://github.com/python/cpython/commit/b0bf51b32240369ccb736dc32ff82bb96f375402",
-    "date": "2018-08-07T00:08:39Z",
+    "sha": "d2e902e4fb304f27e4a72356efbc1fc26be3935d",
+    "url": "https://github.com/python/cpython/commit/d2e902e4fb304f27e4a72356efbc1fc26be3935d",
+    "date": "2018-07-29T12:47:10Z",
     "subject": "bpo-31047: Fix ntpath.abspath for invalid paths (GH-8544)"
    },
    "files": [
@@ -5180,458 +5187,458 @@
        "lines": [
         {
          "t": "ctx",
-         "o": 509,
-         "n": 509,
+         "o": 487,
+         "n": 487,
          "s": "                i -= 1"
         },
         {
          "t": "ctx",
-         "o": 510,
-         "n": 510,
+         "o": 488,
+         "n": 488,
          "s": "            elif i == 0 and prefix.endswith(sep):"
         },
         {
          "t": "ctx",
-         "o": 511,
-         "n": 511,
+         "o": 489,
+         "n": 489,
          "s": "                del comps[i]"
         },
         {
          "t": "ctx",
-         "o": 512,
-         "n": 512,
+         "o": 490,
+         "n": 490,
          "s": "            else:"
         },
         {
          "t": "ctx",
-         "o": 513,
-         "n": 513,
+         "o": 491,
+         "n": 491,
          "s": "                i += 1"
         },
         {
          "t": "ctx",
-         "o": 514,
-         "n": 514,
+         "o": 492,
+         "n": 492,
          "s": "        else:"
         },
         {
          "t": "ctx",
-         "o": 515,
-         "n": 515,
+         "o": 493,
+         "n": 493,
          "s": "            i += 1"
         },
         {
          "t": "ctx",
-         "o": 516,
-         "n": 516,
+         "o": 494,
+         "n": 494,
          "s": "    # If the path is now empty, substitute '.'"
         },
         {
          "t": "ctx",
-         "o": 517,
-         "n": 517,
+         "o": 495,
+         "n": 495,
          "s": "    if not prefix and not comps:"
         },
         {
          "t": "ctx",
-         "o": 518,
-         "n": 518,
+         "o": 496,
+         "n": 496,
          "s": "        comps.append(curdir)"
         },
         {
          "t": "ctx",
-         "o": 519,
-         "n": 519,
+         "o": 497,
+         "n": 497,
          "s": "    return prefix + sep.join(comps)"
         },
         {
          "t": "ctx",
-         "o": 520,
-         "n": 520,
+         "o": 498,
+         "n": 498,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 521,
+         "n": 499,
          "s": "def _abspath_fallback(path):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 522,
+         "n": 500,
          "s": "    \"\"\"Return the absolute version of a path as a fallback function in case"
         },
         {
          "t": "add",
          "o": null,
-         "n": 523,
+         "n": 501,
          "s": "    `nt._getfullpathname` is not available or raises OSError. See bpo-31047 for"
         },
         {
          "t": "add",
          "o": null,
-         "n": 524,
+         "n": 502,
          "s": "    more."
         },
         {
          "t": "add",
          "o": null,
-         "n": 525,
+         "n": 503,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 526,
+         "n": 504,
          "s": "    \"\"\""
         },
         {
          "t": "add",
          "o": null,
-         "n": 527,
+         "n": 505,
          "s": ""
         },
         {
          "t": "add",
          "o": null,
-         "n": 528,
+         "n": 506,
          "s": "    path = os.fspath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 529,
+         "n": 507,
          "s": "    if not isabs(path):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 530,
+         "n": 508,
          "s": "        if isinstance(path, bytes):"
         },
         {
          "t": "add",
          "o": null,
-         "n": 531,
+         "n": 509,
          "s": "            cwd = os.getcwdb()"
         },
         {
          "t": "add",
          "o": null,
-         "n": 532,
+         "n": 510,
          "s": "        else:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 533,
+         "n": 511,
          "s": "            cwd = os.getcwd()"
         },
         {
          "t": "add",
          "o": null,
-         "n": 534,
+         "n": 512,
          "s": "        path = join(cwd, path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 535,
+         "n": 513,
          "s": "    return normpath(path)"
         },
         {
          "t": "ctx",
-         "o": 521,
-         "n": 536,
+         "o": 499,
+         "n": 514,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 522,
-         "n": 537,
+         "o": 500,
+         "n": 515,
          "s": "# Return an absolute path."
         },
         {
          "t": "ctx",
-         "o": 523,
-         "n": 538,
+         "o": 501,
+         "n": 516,
          "s": "try:"
         },
         {
          "t": "ctx",
-         "o": 524,
-         "n": 539,
+         "o": 502,
+         "n": 517,
          "s": "    from nt import _getfullpathname"
         },
         {
          "t": "ctx",
-         "o": 525,
-         "n": 540,
+         "o": 503,
+         "n": 518,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 526,
-         "n": 541,
+         "o": 504,
+         "n": 519,
          "s": "except ImportError: # not running on Windows - mock up something sensible"
         },
         {
          "t": "del",
-         "o": 527,
+         "o": 505,
          "n": null,
          "s": "    def abspath(path):"
         },
         {
          "t": "del",
-         "o": 528,
+         "o": 506,
          "n": null,
          "s": "        \"\"\"Return the absolute version of a path.\"\"\""
         },
         {
          "t": "del",
-         "o": 529,
+         "o": 507,
          "n": null,
          "s": "        path = os.fspath(path)"
         },
         {
          "t": "del",
-         "o": 530,
+         "o": 508,
          "n": null,
          "s": "        if not isabs(path):"
         },
         {
          "t": "del",
-         "o": 531,
+         "o": 509,
          "n": null,
          "s": "            if isinstance(path, bytes):"
         },
         {
          "t": "del",
-         "o": 532,
+         "o": 510,
          "n": null,
          "s": "                cwd = os.getcwdb()"
         },
         {
          "t": "del",
-         "o": 533,
+         "o": 511,
          "n": null,
          "s": "            else:"
         },
         {
          "t": "del",
-         "o": 534,
+         "o": 512,
          "n": null,
          "s": "                cwd = os.getcwd()"
         },
         {
          "t": "del",
-         "o": 535,
+         "o": 513,
          "n": null,
          "s": "            path = join(cwd, path)"
         },
         {
          "t": "del",
-         "o": 536,
+         "o": 514,
          "n": null,
          "s": "        return normpath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 542,
+         "n": 520,
          "s": "    abspath = _abspath_fallback"
         },
         {
          "t": "ctx",
-         "o": 537,
-         "n": 543,
+         "o": 515,
+         "n": 521,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 538,
-         "n": 544,
+         "o": 516,
+         "n": 522,
          "s": "else:  # use native Windows method on Windows"
         },
         {
          "t": "ctx",
-         "o": 539,
-         "n": 545,
+         "o": 517,
+         "n": 523,
          "s": "    def abspath(path):"
         },
         {
          "t": "ctx",
-         "o": 540,
-         "n": 546,
+         "o": 518,
+         "n": 524,
          "s": "        \"\"\"Return the absolute version of a path.\"\"\""
         },
         {
          "t": "del",
-         "o": 541,
+         "o": 519,
          "n": null,
          "s": ""
         },
         {
          "t": "del",
-         "o": 542,
+         "o": 520,
          "n": null,
          "s": "        if path: # Empty path must return current working directory."
         },
         {
          "t": "del",
-         "o": 543,
+         "o": 521,
          "n": null,
          "s": "            path = os.fspath(path)"
         },
         {
          "t": "del",
-         "o": 544,
+         "o": 522,
          "n": null,
          "s": "            try:"
         },
         {
          "t": "del",
-         "o": 545,
+         "o": 523,
          "n": null,
          "s": "                path = _getfullpathname(path)"
         },
         {
          "t": "del",
-         "o": 546,
+         "o": 524,
          "n": null,
          "s": "            except OSError:"
         },
         {
          "t": "del",
-         "o": 547,
+         "o": 525,
          "n": null,
          "s": "                pass # Bad path - return unchanged."
         },
         {
          "t": "del",
-         "o": 548,
+         "o": 526,
          "n": null,
          "s": "        elif isinstance(path, bytes):"
         },
         {
          "t": "del",
-         "o": 549,
+         "o": 527,
          "n": null,
          "s": "            path = os.getcwdb()"
         },
         {
          "t": "del",
-         "o": 550,
+         "o": 528,
          "n": null,
          "s": "        else:"
         },
         {
          "t": "del",
-         "o": 551,
+         "o": 529,
          "n": null,
          "s": "            path = os.getcwd()"
         },
         {
          "t": "del",
-         "o": 552,
+         "o": 530,
          "n": null,
          "s": "        return normpath(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 547,
+         "n": 525,
          "s": "        try:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 548,
+         "n": 526,
          "s": "            return _getfullpathname(path)"
         },
         {
          "t": "add",
          "o": null,
-         "n": 549,
+         "n": 527,
          "s": "        except OSError:"
         },
         {
          "t": "add",
          "o": null,
-         "n": 550,
+         "n": 528,
          "s": "            return _abspath_fallback(path)"
         },
         {
          "t": "ctx",
-         "o": 553,
-         "n": 551,
+         "o": 531,
+         "n": 529,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 554,
-         "n": 552,
+         "o": 532,
+         "n": 530,
          "s": "# realpath is a no-op on systems without islink support"
         },
         {
          "t": "ctx",
-         "o": 555,
-         "n": 553,
+         "o": 533,
+         "n": 531,
          "s": "realpath = abspath"
         },
         {
          "t": "ctx",
-         "o": 556,
-         "n": 554,
+         "o": 534,
+         "n": 532,
          "s": "# Win9x family and earlier have no Unicode filename support."
         },
         {
          "t": "ctx",
-         "o": 557,
-         "n": 555,
+         "o": 535,
+         "n": 533,
          "s": "supports_unicode_filenames = (hasattr(sys, \"getwindowsversion\") and"
         },
         {
          "t": "ctx",
-         "o": 558,
-         "n": 556,
+         "o": 536,
+         "n": 534,
          "s": "                              sys.getwindowsversion()[3] >= 2)"
         },
         {
          "t": "ctx",
-         "o": 559,
-         "n": 557,
+         "o": 537,
+         "n": 535,
          "s": ""
         },
         {
          "t": "ctx",
-         "o": 560,
-         "n": 558,
+         "o": 538,
+         "n": 536,
          "s": "def relpath(path, start=None):"
         },
         {
          "t": "ctx",
-         "o": 561,
-         "n": 559,
+         "o": 539,
+         "n": 537,
          "s": "    \"\"\"Return a relative version of a path\"\"\""
         },
         {
          "t": "ctx",
-         "o": 562,
-         "n": 560,
+         "o": 540,
+         "n": 538,
          "s": "    path = os.fspath(path)"
         },
         {
          "t": "ctx",
-         "o": 563,
-         "n": 561,
+         "o": 541,
+         "n": 539,
          "s": "    if isinstance(path, bytes):"
         },
         {
          "t": "ctx",
-         "o": 564,
-         "n": 562,
+         "o": 542,
+         "n": 540,
          "s": "        sep = b'\\\\'"
         }
        ]
@@ -5648,24 +5655,24 @@
     {
      "path": "Lib/ntpath.py",
      "side": "new",
-     "line": 548
+     "line": 526
     },
     {
      "path": "Lib/ntpath.py",
      "side": "old",
-     "line": 552
+     "line": 530
     }
    ],
    "near": [
     {
      "path": "Lib/ntpath.py",
      "side": "new",
-     "line": 547
+     "line": 525
     },
     {
      "path": "Lib/ntpath.py",
      "side": "old",
-     "line": 545
+     "line": 523
     }
    ],
    "diagnosis": {
@@ -5677,7 +5684,7 @@
     ],
     "correct": 0
    },
-   "happened": "The change shipped in Python 3.6.7. Someone then reported that abspath(\"/abc/\") gave C:\\abc on 3.6.6 but C:\\abc\\ on 3.6.7, which broke a test for Django's safe_join(). A core developer agreed it no longer trimmed the ending separator the way normpath() promises. The fix wraps the result of _getfullpathname in normpath() again.",
+   "happened": "The change was backported and shipped in Python 3.6.7. Someone then reported that abspath(\"/abc/\") gave C:\\abc on 3.6.6 but C:\\abc\\ on 3.6.7, which broke a test for Django's safe_join(). A core developer agreed it no longer trimmed the ending separator the way normpath() promises. The fix wraps the result of _getfullpathname in normpath() again.",
    "why": "The old Windows branch always finished with normpath(path), which among other things removes a trailing separator. The new code returns whatever _getfullpathname gives back, and Windows keeps the trailing backslash. An earlier comment on the issue had called that normpath call redundant. Code that compares paths as strings, like a check that a joined path stays inside a base folder, now gets a different answer.",
    "lesson": "Before you drop a call as redundant, list what it guaranteed. Here normpath was the only thing trimming the trailing separator.",
    "links": [
@@ -5695,10 +5702,10 @@
     "fix": {
      "sha": "d03b7757811ae51277f8ed399a9a0fd78dfd3425",
      "url": "https://github.com/python/cpython/commit/d03b7757811ae51277f8ed399a9a0fd78dfd3425",
-     "date": "2018-10-25T15:26:37Z",
+     "date": "2018-10-25T15:26:38Z",
      "subject": "bpo-31047: Fix ntpath.abspath to trim ending separator (GH-10082)"
     },
-    "daysLive": 79,
+    "daysLive": 88,
     "quote": "Fix ntpath.abspath to trim ending separator",
     "files": [
      {
@@ -5875,6 +5882,7 @@
   {
    "id": "cpython-tracemalloc-total-nframe",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-37961, tracemalloc: add Traceback.total_nframe (GH-15545)",
@@ -5886,7 +5894,7 @@
    "original": {
     "sha": "8d59eb1b66c51b2b918da9881c57d07d08df43b7",
     "url": "https://github.com/python/cpython/commit/8d59eb1b66c51b2b918da9881c57d07d08df43b7",
-    "date": "2019-10-15T12:00:16Z",
+    "date": "2019-10-15T12:00:17Z",
     "subject": "bpo-37961, tracemalloc: add Traceback.total_nframe (GH-15545)"
    },
    "files": [
@@ -7121,7 +7129,7 @@
     "fix": {
      "sha": "051b9818671625d125dee8198e0d2af5ad4c85b8",
      "url": "https://github.com/python/cpython/commit/051b9818671625d125dee8198e0d2af5ad4c85b8",
-     "date": "2020-12-16T21:38:32Z",
+     "date": "2020-12-16T21:38:33Z",
      "subject": "bpo-37961: Fix regression in tracemalloc.Traceback.__repr__ (GH-23805)"
     },
     "daysLive": 428,
@@ -7301,6 +7309,7 @@
   {
    "id": "cpython-unittest-skip-starttest",
    "kind": "bug",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "gh-106584: Fix exit code for unittest in Python 3.12",
@@ -8302,6 +8311,7 @@
   {
    "id": "cpython-urllib-suburi",
    "kind": "clean",
+   "since": 1,
    "repo": "python/cpython",
    "license": "PSF-2.0",
    "title": "bpo-46756: Fix authorization check in urllib.request (GH-31353)",
@@ -8541,14 +8551,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f5806e035b4243517b8573e0212291b1f58f4996",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "b29e39aaaca979f858a05365f7ec47f703e30192"
    }
   },
   {
    "id": "django-alogin-auser",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #36540 -- Updated request.auser() in contrib.auth.alogin() and contrib.auth.alogout().",
@@ -9487,6 +9497,7 @@
   {
    "id": "django-cookie-secure-check",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #33526 -- Made CSRF_COOKIE_SECURE/SESSION_COOKIE_SECURE/SESSION_COOKIE_HTTPONLY don't pass on truthy values.",
@@ -10050,14 +10061,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-field-error-messages",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Made Field.error_messages a cached property.",
@@ -10482,14 +10493,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-list-display-relations",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #34513 -- Added system check for relational fields in ModelAdmin.list_display.",
@@ -10501,7 +10512,7 @@
    "original": {
     "sha": "c61219a7ae051d2baab53f041e00592011fc550c",
     "url": "https://github.com/django/django/commit/c61219a7ae051d2baab53f041e00592011fc550c",
-    "date": "2023-05-02T04:46:22Z",
+    "date": "2023-05-02T04:46:23Z",
     "subject": "Fixed #34513 -- Added system check for relational fields in ModelAdmin.list_display."
    },
    "files": [
@@ -10723,14 +10734,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-m2m-deconstruct-to",
    "kind": "clean",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #33515 -- Prevented recreation of migration for ManyToManyField to lowercased swappable setting.",
@@ -10994,14 +11005,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "976cd713ffcff77d5b51a445c52d17818ff56b6e",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
    }
   },
   {
    "id": "django-method-decorator-partial",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #29253 -- Fixed method_decorator() crash if decorator sets a new attribute.",
@@ -11013,7 +11024,7 @@
    "original": {
     "sha": "f434f5b84f7fcea9a76a551621ecce70786e2899",
     "url": "https://github.com/django/django/commit/f434f5b84f7fcea9a76a551621ecce70786e2899",
-    "date": "2018-06-27T15:46:07Z",
+    "date": "2018-06-27T15:46:08Z",
     "subject": "Refs #29253 -- Fixed method_decorator() crash if decorator sets a new attribute."
    },
    "files": [
@@ -11374,10 +11385,10 @@
     "fix": {
      "sha": "8806e8809e023017e6958b9fa0bbd960938e0a91",
      "url": "https://github.com/django/django/commit/8806e8809e023017e6958b9fa0bbd960938e0a91",
-     "date": "2021-10-20T14:48:00Z",
+     "date": "2021-10-20T16:52:06Z",
      "subject": "Fixed #33043 -- Made method_decorator() preserve wrapper assignments."
     },
-    "daysLive": 1210,
+    "daysLive": 1211,
     "quote": "Made method_decorator() preserve wrapper assignments.",
     "files": [
      {
@@ -11554,6 +11565,7 @@
   {
    "id": "django-options-property-names",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #35270 -- Optimized model's Options._property_names.",
@@ -11565,7 +11577,7 @@
    "original": {
     "sha": "faeb92ea13f0c1b2cc83f45b512f2c41cfb4f02d",
     "url": "https://github.com/django/django/commit/faeb92ea13f0c1b2cc83f45b512f2c41cfb4f02d",
-    "date": "2024-03-09T15:14:18Z",
+    "date": "2024-03-09T18:38:30Z",
     "subject": "Fixed #35270 -- Optimized model's Options._property_names."
    },
    "files": [
@@ -12171,6 +12183,7 @@
   {
    "id": "django-orderby-subset-groupby",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #26434 -- Removed faulty clearing of ordering field when missing from explicit grouping.",
@@ -12998,6 +13011,7 @@
   {
    "id": "django-password-validator-messages",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #35782 -- Allowed overriding password validation error messages.",
@@ -14117,6 +14131,7 @@
   {
    "id": "django-pattern-ops-collation",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #33901 -- Skipped varchar_pattern_ops/text_pattern_ops index creation when db_collation is set.",
@@ -14128,7 +14143,7 @@
    "original": {
     "sha": "f3f9d03edf17ccfa17263c7efa0b1350d1ac9278",
     "url": "https://github.com/django/django/commit/f3f9d03edf17ccfa17263c7efa0b1350d1ac9278",
-    "date": "2022-08-15T04:28:35Z",
+    "date": "2022-08-15T05:30:21Z",
     "subject": "Fixed #33901 -- Skipped varchar_pattern_ops/text_pattern_ops index creation when db_collation is set."
    },
    "files": [
@@ -14369,7 +14384,7 @@
     "fix": {
      "sha": "34b411762b50883d768d7b67e0a158ec39da8b09",
      "url": "https://github.com/django/django/commit/34b411762b50883d768d7b67e0a158ec39da8b09",
-     "date": "2023-10-30T06:37:40Z",
+     "date": "2023-10-30T10:08:06Z",
      "subject": "Fixed #34932 -- Restored varchar_pattern_ops/text_pattern_ops index creation when deterministic collaction is set."
     },
     "daysLive": 441,
@@ -14734,6 +14749,7 @@
   {
    "id": "django-shallow-where-clone",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children.",
@@ -14745,7 +14761,7 @@
    "original": {
     "sha": "e441847ecae99dd1ccd0d9ce76dbcff51afa863c",
     "url": "https://github.com/django/django/commit/e441847ecae99dd1ccd0d9ce76dbcff51afa863c",
-    "date": "2021-09-20T05:03:10Z",
+    "date": "2021-09-20T07:45:24Z",
     "subject": "Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children."
    },
    "files": [
@@ -15012,7 +15028,7 @@
     "fix": {
      "sha": "903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4",
      "url": "https://github.com/django/django/commit/903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4",
-     "date": "2021-09-30T09:26:17Z",
+     "date": "2021-09-30T09:26:18Z",
      "subject": "Fixed #33159 -- Reverted \"Fixed #32970 -- Changed WhereNode.clone() to create a shallow copy of children.\""
     },
     "daysLive": 10,
@@ -15216,6 +15232,7 @@
   {
    "id": "django-sqlite-add-field-alter",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Refs #32502 -- Avoided table rebuild when adding fields with no default on SQLite.",
@@ -15227,7 +15244,7 @@
    "original": {
     "sha": "2f73e5406d54cb8945e187eff302a3a3373350be",
     "url": "https://github.com/django/django/commit/2f73e5406d54cb8945e187eff302a3a3373350be",
-    "date": "2021-12-10T16:13:05Z",
+    "date": "2021-12-11T15:29:14Z",
     "subject": "Refs #32502 -- Avoided table rebuild when adding fields with no default on SQLite."
    },
    "files": [
@@ -15704,7 +15721,7 @@
      "date": "2022-11-04T08:30:23Z",
      "subject": "Fixed #34138 -- Avoided table rebuild when adding inline m2m fields on SQLite."
     },
-    "daysLive": 328,
+    "daysLive": 327,
     "quote": "Avoided table rebuild when adding inline m2m fields on SQLite.",
     "files": [
      {
@@ -15899,6 +15916,7 @@
   {
    "id": "django-sqlite-mkdir-parent",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #36496 -- Ensured the parent path to a sqlite file exists.",
@@ -16324,7 +16342,7 @@
     "fix": {
      "sha": "53155300b4967a7adff142b73b32add8ade44563",
      "url": "https://github.com/django/django/commit/53155300b4967a7adff142b73b32add8ade44563",
-     "date": "2026-12-10T08:13:25Z",
+     "date": "2026-12-10T08:13:26Z",
      "subject": "Fixed #37521, Refs #36496 -- Prevented the SQLite backend from creating directories for URI database names."
     },
     "daysLive": 71,
@@ -16534,6 +16552,7 @@
   {
    "id": "django-usercreationform-iexact",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed #25617 -- Added case-insensitive unique username validation in UserCreationForm.",
@@ -16545,7 +16564,7 @@
    "original": {
     "sha": "298d02a77a69321af8c0023df3250663e9d1362d",
     "url": "https://github.com/django/django/commit/298d02a77a69321af8c0023df3250663e9d1362d",
-    "date": "2022-12-29T08:42:22Z",
+    "date": "2022-12-29T09:52:49Z",
     "subject": "Fixed #25617 -- Added case-insensitive unique username validation in UserCreationForm."
    },
    "files": [
@@ -17004,7 +17023,7 @@
     "fix": {
      "sha": "fcc7dc5781667932bf0bf8bec76df458836e5e95",
      "url": "https://github.com/django/django/commit/fcc7dc5781667932bf0bf8bec76df458836e5e95",
-     "date": "2023-03-28T09:33:20Z",
+     "date": "2023-03-28T10:48:53Z",
      "subject": "Fixed #34438 -- Reallowed extending UserCreationForm."
     },
     "daysLive": 89,
@@ -17310,6 +17329,7 @@
   {
    "id": "django-wordwrap-textwrap",
    "kind": "bug",
+   "since": 1,
    "repo": "django/django",
    "license": "BSD-3-Clause",
    "title": "Fixed CVE-2025-26699 -- Mitigated potential DoS in wordwrap template filter.",
@@ -17793,7 +17813,7 @@
     "fix": {
      "sha": "1e9db35836d42a3c72f3d1015c2f302eb6fee046",
      "url": "https://github.com/django/django/commit/1e9db35836d42a3c72f3d1015c2f302eb6fee046",
-     "date": "2025-04-23T19:14:03Z",
+     "date": "2025-04-23T19:14:05Z",
      "subject": "Fixed #36341 -- Preserved whitespaces in wordwrap template filter."
     },
     "daysLive": 48,
@@ -18051,6 +18071,7 @@
   {
    "id": "drf-boolean-html-default",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Only HTML forms should have implicit default False for boolean fields",
@@ -18499,7 +18520,7 @@
     "fix": {
      "sha": "90edcbf938ed8d6f3b783372c17e60bbf0761b61",
      "url": "https://github.com/encode/django-rest-framework/commit/90edcbf938ed8d6f3b783372c17e60bbf0761b61",
-     "date": "2013-12-13T18:20:29Z",
+     "date": "2013-12-13T20:15:23Z",
      "subject": "Fix default values always being False for browsable API"
     },
     "daysLive": 115,
@@ -18679,6 +18700,7 @@
   {
    "id": "drf-cursor-pagination-nulls",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Ensure CursorPagination respects nulls in the ordering field",
@@ -18690,7 +18712,7 @@
    "original": {
     "sha": "b1cec517ff33d633d3ebcf5794a5f0f0583fabe6",
     "url": "https://github.com/encode/django-rest-framework/commit/b1cec517ff33d633d3ebcf5794a5f0f0583fabe6",
-    "date": "2023-04-08T10:42:28Z",
+    "date": "2023-04-08T10:42:29Z",
     "subject": "Ensure CursorPagination respects nulls in the ordering field (#8912)"
    },
    "files": [
@@ -19659,7 +19681,7 @@
     "fix": {
      "sha": "7f18ec1b536a90b1fc194ef6140a6dcd8b605051",
      "url": "https://github.com/encode/django-rest-framework/commit/7f18ec1b536a90b1fc194ef6140a6dcd8b605051",
-     "date": "2024-04-27T11:07:05Z",
+     "date": "2024-04-27T11:07:06Z",
      "subject": "Revert \"Ensure CursorPagination respects nulls in the ordering field (#8912)\" (#9381)"
     },
     "daysLive": 385,
@@ -20579,6 +20601,7 @@
   {
    "id": "drf-field-root-cache",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Cached the field's root and context property.",
@@ -20590,7 +20613,7 @@
    "original": {
     "sha": "792005806b50f8aad086a76ff5a742c66a98428e",
     "url": "https://github.com/encode/django-rest-framework/commit/792005806b50f8aad086a76ff5a742c66a98428e",
-    "date": "2015-08-18T09:38:13Z",
+    "date": "2015-08-18T09:50:32Z",
     "subject": "Cached the field's root and context property."
    },
    "files": [
@@ -21446,6 +21469,7 @@
   {
    "id": "drf-throttle-history-deque",
    "kind": "bug",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "pick deque instead of list",
@@ -22066,6 +22090,7 @@
   {
    "id": "drf-validationerror-tuple",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/django-rest-framework",
    "license": "BSD-3-Clause",
    "title": "Handle tuples same as lists in ValidationError detail context",
@@ -22442,14 +22467,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "badb326883074e8f6ea633e853f1dbcf5bd6d67a",
-    "yearsLive": 5.9
+    "checked": "2026-12-25",
+    "headSha": "48c6f99ac69442e47e79ade831eed0b8fba34b83"
    }
   },
   {
    "id": "flask-static-folder-sep",
    "kind": "bug",
+   "since": 1,
    "repo": "pallets/flask",
    "license": "BSD-3-Clause",
    "title": "Handle different sep across os",
@@ -22461,7 +22486,7 @@
    "original": {
     "sha": "e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
     "url": "https://github.com/pallets/flask/commit/e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
-    "date": "2020-02-12T05:17:03Z",
+    "date": "2020-02-12T15:09:32Z",
     "subject": "Handle different sep across os"
    },
    "files": [
@@ -22771,7 +22796,7 @@
     "fix": {
      "sha": "7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
      "url": "https://github.com/pallets/flask/commit/7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
-     "date": "2020-07-06T12:55:19Z",
+     "date": "2020-07-06T17:45:04Z",
      "subject": "Restore support for using pathlib.Path for static_folder."
     },
     "daysLive": 145,
@@ -22951,18 +22976,19 @@
   {
    "id": "homeassistant-zwave-setpoint",
    "kind": "bug",
+   "since": 1,
    "repo": "home-assistant/core",
    "license": "Apache-2.0",
    "title": "Fix temperature setting for multi-setpoint z-wave device",
    "pr": {
-    "number": 102397,
-    "url": "https://github.com/home-assistant/core/pull/102397",
-    "base": "master"
+    "number": 102395,
+    "url": "https://github.com/home-assistant/core/pull/102395",
+    "base": "dev"
    },
    "original": {
-    "sha": "2d6dc2bcccff7518366655a67947d73506fc1e50",
-    "url": "https://github.com/home-assistant/core/commit/2d6dc2bcccff7518366655a67947d73506fc1e50",
-    "date": "2023-10-20T18:04:45Z",
+    "sha": "c7affa75d4bbf75bd2a8c1f98113211912857e2b",
+    "url": "https://github.com/home-assistant/core/commit/c7affa75d4bbf75bd2a8c1f98113211912857e2b",
+    "date": "2023-10-20T17:57:01Z",
     "subject": "Fix temperature setting for multi-setpoint z-wave device (#102395)"
    },
    "files": [
@@ -23443,6 +23469,7 @@
   {
    "id": "httpx-asgi-app-exception",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/httpx",
    "license": "BSD-3-Clause",
    "title": "Fix exception suppression in asgi transport",
@@ -23664,14 +23691,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
    }
   },
   {
    "id": "httpx-url-pattern-elif",
    "kind": "clean",
+   "since": 1,
    "repo": "encode/httpx",
    "license": "BSD-3-Clause",
    "title": "Refactor `httpx/_utils.py`",
@@ -24007,14 +24034,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
    }
   },
   {
    "id": "kombu-channel-id-alloc",
    "kind": "clean",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "reduce memory usage of Transport",
@@ -24780,14 +24807,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f2f076e82333df4bafb7139c211abbdedf8d2d66",
-    "yearsLive": 5.0
+    "checked": "2026-12-25",
+    "headSha": "93f1a752d7d50ea26e850473edd560479a3fdfb9"
    }
   },
   {
    "id": "kombu-code-quality-refactor",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "chore: Refactor code quality issues",
@@ -25556,6 +25583,7 @@
   {
    "id": "kombu-redis-restore-visible",
    "kind": "bug",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "on worker restart - restore visible regardless to time",
@@ -25567,7 +25595,7 @@
    "original": {
     "sha": "a307726faa8b64a71e04932b762498f51c1d7208",
     "url": "https://github.com/celery/kombu/commit/a307726faa8b64a71e04932b762498f51c1d7208",
-    "date": "2018-08-15T11:12:45Z",
+    "date": "2018-08-15T11:12:46Z",
     "subject": "on worker restart - restore visible regardless to time (#905)"
    },
    "files": [
@@ -25967,7 +25995,7 @@
     "fix": {
      "sha": "c70c115c2b174a7b8f90e8421f3c711e3cb1d4e6",
      "url": "https://github.com/celery/kombu/commit/c70c115c2b174a7b8f90e8421f3c711e3cb1d4e6",
-     "date": "2020-10-15T09:29:47Z",
+     "date": "2020-10-15T09:29:48Z",
      "subject": "Revert \"on worker restart - restore visible regardless to time (#905)\""
     },
     "daysLive": 791,
@@ -26308,6 +26336,7 @@
   {
    "id": "kombu-sentinel-ssl",
    "kind": "clean",
+   "since": 1,
    "repo": "celery/kombu",
    "license": "BSD-3-Clause",
    "title": "redis: Support Sentinel with SSL",
@@ -26319,7 +26348,7 @@
    "original": {
     "sha": "6cb9d6639e800012e733a0535db34653705290b9",
     "url": "https://github.com/celery/kombu/commit/6cb9d6639e800012e733a0535db34653705290b9",
-    "date": "2020-12-03T06:50:15Z",
+    "date": "2020-12-03T06:50:16Z",
     "subject": "redis: Support Sentinel with SSL"
    },
    "files": [
@@ -27054,14 +27083,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "f2f076e82333df4bafb7139c211abbdedf8d2d66",
-    "yearsLive": 6.0
+    "checked": "2026-12-25",
+    "headSha": "93f1a752d7d50ea26e850473edd560479a3fdfb9"
    }
   },
   {
    "id": "mypy-builtin-typeshed-check",
    "kind": "bug",
+   "since": 1,
    "repo": "python/mypy",
    "license": "MIT",
    "title": "Ensure builtin modules are from typeshed sooner",
@@ -27073,7 +27102,7 @@
    "original": {
     "sha": "cbabbf7f1450eb1098d947386bcac92e90ff5909",
     "url": "https://github.com/python/mypy/commit/cbabbf7f1450eb1098d947386bcac92e90ff5909",
-    "date": "2022-07-31T15:50:03Z",
+    "date": "2022-07-31T15:50:04Z",
     "subject": "Ensure builtin modules are from typeshed sooner (#13155)"
    },
    "files": [
@@ -27848,6 +27877,7 @@
   {
    "id": "mypy-missing-stubs-cache",
    "kind": "bug",
+   "since": 1,
    "repo": "python/mypy",
    "license": "MIT",
    "title": "Invalidate cache when previously missing stubs are added",
@@ -27859,7 +27889,7 @@
    "original": {
     "sha": "e402c1316cf7f31e1ffa37b32fb8b932d79de07c",
     "url": "https://github.com/python/mypy/commit/e402c1316cf7f31e1ffa37b32fb8b932d79de07c",
-    "date": "2018-08-13T23:27:03Z",
+    "date": "2018-08-13T23:27:04Z",
     "subject": "Invalidate cache when previously missing stubs are added (#5465)"
    },
    "files": [
@@ -28415,7 +28445,7 @@
     "fix": {
      "sha": "d77e1c23aae899dde9925e62891efc246e95b838",
      "url": "https://github.com/python/mypy/commit/d77e1c23aae899dde9925e62891efc246e95b838",
-     "date": "2018-09-03T20:06:51Z",
+     "date": "2018-09-03T20:06:52Z",
      "subject": "Fix performance regression caused by #5465: non-daemon part (#5544)"
     },
     "daysLive": 20,
@@ -29091,6 +29121,7 @@
   {
    "id": "pandas-corrwith-fastpath",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "PERF: faster corrwith method for pearson and spearman correlation when other is a Series and axis = 0 (column-wise)",
@@ -29497,7 +29528,7 @@
     ],
     "correct": 0
    },
-   "happened": "The speedup shipped in pandas 1.5.0. After 227 days, users filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1.",
+   "happened": "The speedup shipped in pandas 1.5.0. Users then filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1, 227 days after it merged.",
    "why": "Double argsort() gives tied values distinct ranks (for example, [10, 10, 20] becomes [0, 1, 2] instead of [0.5, 0.5, 2]), which corrupts Spearman correlation. On top of that, select_dtypes(include=np.number) skips bool columns even though _get_numeric_data() above includes them.",
    "lesson": "When replacing a library call with a manual NumPy shortcut, test ties, edge dtypes, and missing values against the old implementation.",
    "links": [
@@ -29897,6 +29928,7 @@
   {
    "id": "pandas-nargminmax-argsort",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "REF: define nanargminmax without values_for_argsort",
@@ -29908,7 +29940,7 @@
    "original": {
     "sha": "840c1425541917ae820660cd66f6b8b5f4db2387",
     "url": "https://github.com/pandas-dev/pandas/commit/840c1425541917ae820660cd66f6b8b5f4db2387",
-    "date": "2020-11-14T17:49:29Z",
+    "date": "2020-11-14T17:49:30Z",
     "subject": "REF: define nanargminmax without values_for_argsort (#37815)"
    },
    "files": [
@@ -30507,7 +30539,7 @@
     "fix": {
      "sha": "dda8c3529a1e7af5fdef016d2227460131408334",
      "url": "https://github.com/pandas-dev/pandas/commit/dda8c3529a1e7af5fdef016d2227460131408334",
-     "date": "2020-11-30T13:21:20Z",
+     "date": "2020-11-30T13:21:21Z",
      "subject": "Revert \"REF: define nanargminmax without values_for_argsort (#37815)\" (#38177)"
     },
     "daysLive": 15,
@@ -31052,6 +31084,7 @@
   {
    "id": "pandas-resample-origin",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "BUG: Timestamp origin takes no effect in resample for 'MS' frequency",
@@ -31063,7 +31096,7 @@
    "original": {
     "sha": "dfc4c3900a181e8a9dff724217d5a14e59ca2e4f",
     "url": "https://github.com/pandas-dev/pandas/commit/dfc4c3900a181e8a9dff724217d5a14e59ca2e4f",
-    "date": "2023-07-25T07:28:59Z",
+    "date": "2023-07-25T07:29:00Z",
     "subject": "BUG: Timestamp origin takes no effect in resample for 'MS' frequency (#53938)"
    },
    "files": [
@@ -32963,6 +32996,7 @@
   {
    "id": "pandas-to-sql-multivalues",
    "kind": "bug",
+   "since": 1,
    "repo": "pandas-dev/pandas",
    "license": "BSD-3-Clause",
    "title": "enable multivalues insert",
@@ -33519,7 +33553,7 @@
     "fix": {
      "sha": "c460710f32193c65e33d366921f9eaf919bc8da4",
      "url": "https://github.com/pandas-dev/pandas/commit/c460710f32193c65e33d366921f9eaf919bc8da4",
-     "date": "2018-06-07T21:25:37Z",
+     "date": "2018-06-07T21:25:38Z",
      "subject": "Revert \"enable multivalues insert (#19664)\" (#21355)"
     },
     "daysLive": 91,
@@ -34010,6 +34044,7 @@
   {
    "id": "pip-build-env-cert",
    "kind": "bug",
+   "since": 1,
    "repo": "pypa/pip",
    "license": "MIT",
    "title": "Pass CA and client TLS certificates to build subprocesses",
@@ -34885,10 +34920,10 @@
     "fix": {
      "sha": "519c21210b24fc2b884741262ea3274827b4a9c5",
      "url": "https://github.com/pypa/pip/commit/519c21210b24fc2b884741262ea3274827b4a9c5",
-     "date": "2025-01-31T00:03:10Z",
+     "date": "2025-02-01T15:55:21Z",
      "subject": "Don't pass --cert to build subprocesses unless also given on CLI"
     },
-    "daysLive": 47,
+    "daysLive": 48,
     "quote": "After that patch, --cert would always be given to the nested pip call, either pointing to pip's CA bundle, or to whatever the user had set on the CLI. This means truststore is always disabled",
     "files": [
      {
@@ -35381,6 +35416,7 @@
   {
    "id": "pydantic-anyurl-build-quote",
    "kind": "bug",
+   "since": 1,
    "repo": "pydantic/pydantic",
    "license": "MIT",
    "title": "Fix `AnyUrl.build` doesn't do percent encoding (#3061)",
@@ -37391,6 +37427,7 @@
   {
    "id": "pytest-cache-warn-reason",
    "kind": "clean",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Include reason in cache path warnings to aid debugging",
@@ -37702,14 +37739,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "49ea458e0338e9911d2739fb8474aeccf25eab4b",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "083dabb1e5bd283e70a1fa1ed46cb44aecb95e61"
    }
   },
   {
    "id": "pytest-caplog-handler-level",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Allow tests to override \"global\" `log_level` (rebased)",
@@ -37721,7 +37758,7 @@
    "original": {
     "sha": "fcbaab8b0b89abc622dbfb7982cf9bd8c91ef301",
     "url": "https://github.com/pytest-dev/pytest/commit/fcbaab8b0b89abc622dbfb7982cf9bd8c91ef301",
-    "date": "2020-06-09T01:05:46Z",
+    "date": "2020-06-09T01:05:47Z",
     "subject": "Allow tests to override \"global\" `log_level` (rebased) (#7340)"
    },
    "files": [
@@ -38308,7 +38345,7 @@
     "fix": {
      "sha": "0e0275d8d999863921121d08baab8231f8fa27d8",
      "url": "https://github.com/pytest-dev/pytest/commit/0e0275d8d999863921121d08baab8231f8fa27d8",
-     "date": "2020-07-29T11:59:29Z",
+     "date": "2020-07-29T12:37:58Z",
      "subject": "logging: fix capture handler level not reset on teardown after caplog.set_level()"
     },
     "daysLive": 50,
@@ -38697,6 +38734,7 @@
   {
    "id": "pytest-eager-version-flag",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Handle --version eagerly to avoid loading the entire infrastructure",
@@ -38708,7 +38746,7 @@
    "original": {
     "sha": "661682c25a9ff844a66ebd9b95d9925b8c4b65c8",
     "url": "https://github.com/pytest-dev/pytest/commit/661682c25a9ff844a66ebd9b95d9925b8c4b65c8",
-    "date": "2025-10-11T21:20:18Z",
+    "date": "2025-10-11T21:20:19Z",
     "subject": "Handle --version eagerly to avoid loading the entire infrastructure (#13575)"
    },
    "files": [
@@ -39793,7 +39831,7 @@
     "fix": {
      "sha": "d72943a57266ef368fb3498a3fd136cbf1c7aee6",
      "url": "https://github.com/pytest-dev/pytest/commit/d72943a57266ef368fb3498a3fd136cbf1c7aee6",
-     "date": "2026-04-21T11:54:17Z",
+     "date": "2026-04-21T11:54:18Z",
      "subject": "Fix `-V` to show version information (#14382)"
     },
     "daysLive": 191,
@@ -40009,6 +40047,7 @@
   {
    "id": "pytest-nodekeywords-iter",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "mark/structures: micro-optimize item.keywords/NodeKeywords",
@@ -40020,7 +40059,7 @@
    "original": {
     "sha": "c4b9b14a44339ffd440572ad09427876c87ffc61",
     "url": "https://github.com/pytest-dev/pytest/commit/c4b9b14a44339ffd440572ad09427876c87ffc61",
-    "date": "2021-10-05T13:50:22Z",
+    "date": "2021-10-05T17:03:42Z",
     "subject": "mark/structures: micro-optimize item.keywords/NodeKeywords"
    },
    "files": [
@@ -40525,7 +40564,7 @@
     "fix": {
      "sha": "cf4495ffe1e681db02bb932b9d04d15052667ce4",
      "url": "https://github.com/pytest-dev/pytest/commit/cf4495ffe1e681db02bb932b9d04d15052667ce4",
-     "date": "2021-10-06T08:24:28Z",
+     "date": "2021-10-06T09:01:05Z",
      "subject": "mark/structures: fix NodeKeywords.{__iter__,__len__} given duplicates"
     },
     "daysLive": 0,
@@ -40729,6 +40768,7 @@
   {
    "id": "pytest-nose-cleanup",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Remove unused code related to `nose`",
@@ -41016,7 +41056,7 @@
     ],
     "correct": 2
    },
-   "happened": "The removal shipped in pytest 9.0.0. After 146 days, a user reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler and added tests for it.",
+   "happened": "The removal shipped in pytest 9.0.0. A user then reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler 146 days after the removal merged, and added tests for it.",
    "why": "The old comment claimed only nose needed the conversion because unittest.TestCase handles SkipTest internally. It overlooked plain pytest test functions and shared helpers that raise unittest.SkipTest directly without subclassing TestCase.",
    "lesson": "Do not trust a stale comment claiming code is dead; verify every caller and code path before deleting a fallback handler.",
    "links": [
@@ -41250,6 +41290,7 @@
   {
    "id": "pytest-tracebackhide-chain",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Correctly handle tracebackhide for chained exceptions",
@@ -41261,7 +41302,7 @@
    "original": {
     "sha": "431ec6d34ef99d80f90b330876ed6231144a3ce7",
     "url": "https://github.com/pytest-dev/pytest/commit/431ec6d34ef99d80f90b330876ed6231144a3ce7",
-    "date": "2023-03-15T11:10:25Z",
+    "date": "2023-03-15T11:10:26Z",
     "subject": "Correctly handle tracebackhide for chained exceptions (#10772)"
    },
    "files": [
@@ -42349,7 +42390,7 @@
     ],
     "correct": 1
    },
-   "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 28 days after merge.",
+   "happened": "After pytest 7.3.0 shipped, Fedora package testing hit INTERNALERROR: IndexError: list index out of range in hypothesis and pytest-bdd. A minimal repro was a test with __tracebackhide__ = True and 1 / 0. Pytest reverted the change 29 days after merge.",
    "why": "Before, getcrashentry() fell back to self[-1], so every exception in the chain got a crash entry and an item in repr_chain. Now it returns None when all frames are hidden, and if reprcrash: skips the append. If that is the main exception and nothing is chained, repr_chain stays empty, and ExceptionChainRepr then reads chain[-1], which raises IndexError.",
    "lesson": "When changing a helper from returning a fallback value to returning None, check whether callers assume a collection built from it stays non-empty.",
    "links": [
@@ -42367,10 +42408,10 @@
     "fix": {
      "sha": "90412827c3c87ceb1a903743110f0b892f13feec",
      "url": "https://github.com/pytest-dev/pytest/commit/90412827c3c87ceb1a903743110f0b892f13feec",
-     "date": "2023-04-12T16:23:25Z",
+     "date": "2023-04-13T11:51:58Z",
      "subject": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\""
     },
-    "daysLive": 28,
+    "daysLive": 29,
     "quote": "Revert \"Correctly handle tracebackhide for chained exceptions (#10772)\"",
     "files": [
      {
@@ -43414,6 +43455,7 @@
   {
    "id": "pytest-windows-samefile",
    "kind": "bug",
+   "since": 1,
    "repo": "pytest-dev/pytest",
    "license": "MIT",
    "title": "Fix collection of short paths on Windows",
@@ -43661,7 +43703,7 @@
     "fix": {
      "sha": "8248946a552635f5751a58c7a6dfd24e98db7404",
      "url": "https://github.com/pytest-dev/pytest/commit/8248946a552635f5751a58c7a6dfd24e98db7404",
-     "date": "2024-03-03T12:41:31Z",
+     "date": "2024-03-03T12:41:32Z",
      "subject": "Do not collect symlinked tests under Windows (#12050)"
     },
     "daysLive": 9,
@@ -43883,6 +43925,7 @@
   {
    "id": "requests-chunked-buffering",
    "kind": "bug",
+   "since": 1,
    "repo": "psf/requests",
    "license": "Apache-2.0",
    "title": "Use buffering for HTTP responses on chunked requests",
@@ -43894,7 +43937,7 @@
    "original": {
     "sha": "8f591682e6a901baf0cc8a0393b5930252f0318a",
     "url": "https://github.com/psf/requests/commit/8f591682e6a901baf0cc8a0393b5930252f0318a",
-    "date": "2015-10-15T13:58:07Z",
+    "date": "2015-10-15T14:37:06Z",
     "subject": "Use buffering for HTTP responses on chunked requests"
    },
    "files": [
@@ -44158,7 +44201,7 @@
     ],
     "correct": 0
    },
-   "happened": "Chunked uploads were broken on the main branch for 21 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
+   "happened": "Chunked uploads were broken on the main branch for 23 days. A maintainer found it while investigating another issue and wrote that \"we broke chunked uploads\". The fix switched both calls back to low_conn. The breakage never reached a released version of Requests.",
    "why": "In HTTPAdapter.send, conn is a urllib3 connection pool and low_conn is the individual HTTP connection checked out from it. Calling conn.getresponse() fails with AttributeError because pools do not have a getresponse method; only low_conn does.",
    "lesson": "When refactoring a single line into a try/except block, double-check that every variable name stayed the same as the original line.",
    "links": [
@@ -44172,10 +44215,10 @@
     "fix": {
      "sha": "e67cd15bc81943cba10786cb3f5de0473d9e8550",
      "url": "https://github.com/psf/requests/commit/e67cd15bc81943cba10786cb3f5de0473d9e8550",
-     "date": "2015-11-05T18:54:40Z",
+     "date": "2015-11-07T17:50:50Z",
      "subject": "Fix breakage introduced by 8f591682"
     },
-    "daysLive": 21,
+    "daysLive": 23,
     "quote": "Fix breakage introduced by 8f591682",
     "files": [
      {
@@ -44376,6 +44419,7 @@
   {
    "id": "requests-no-proxy-arg",
    "kind": "bug",
+   "since": 1,
    "repo": "psf/requests",
    "license": "Apache-2.0",
    "title": "Allow use of 'no_proxy' in the proxies argument",
@@ -44387,7 +44431,7 @@
    "original": {
     "sha": "85400d8d6751071ef78f042d1efa72bdcf76cc0e",
     "url": "https://github.com/psf/requests/commit/85400d8d6751071ef78f042d1efa72bdcf76cc0e",
-    "date": "2017-02-10T17:41:54Z",
+    "date": "2017-02-10T21:50:11Z",
     "subject": "Allow use of 'no_proxy' in the proxies argument"
    },
    "files": [
@@ -45663,7 +45707,7 @@
     ],
     "correct": 2
    },
-   "happened": "After 102 days, a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. Requests merged PR #4052 to give no_proxy a default of None in get_environ_proxies.",
+   "happened": "The change merged on 10 February 2017. On 24 May a contributor reported that packages such as requestbuilder call get_environ_proxies(url) directly with one argument, so they broke. On 27 May Requests merged PR #4052, which gives no_proxy a default of None in get_environ_proxies.",
    "why": "get_environ_proxies used to take only (url), and the body already treated no_proxy=None as falling back to the environment variable. Adding no_proxy without a default value turned an optional parameter into a required one, breaking every existing one-argument caller.",
    "lesson": "When adding an optional parameter to an existing function, give it a default value so existing callers keep working.",
    "links": [
@@ -45677,10 +45721,10 @@
     "fix": {
      "sha": "a9470fe31f0c9590dafeac4b53f91fbf11fd6677",
      "url": "https://github.com/psf/requests/commit/a9470fe31f0c9590dafeac4b53f91fbf11fd6677",
-     "date": "2017-05-24T05:47:46Z",
+     "date": "2017-05-27T01:34:30Z",
      "subject": "Fix regression in API caused by commit 85400d8d6751071ef78f042d1efa72bdcf76cc0e"
     },
-    "daysLive": 102,
+    "daysLive": 105,
     "quote": "The added optional parameter changes API and should default to None",
     "files": [
      {
@@ -45857,6 +45901,7 @@
   {
    "id": "sklearn-gridsearch-predict-proba",
    "kind": "bug",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "ENH: GridSearchCV can has predict_proba",
@@ -46259,6 +46304,7 @@
   {
    "id": "sklearn-load-files-extensions",
    "kind": "clean",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "ENH Adds file extension selection to load_files",
@@ -47215,14 +47261,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "107d174fb2895d58b10e702f5e85eed51208d37d",
-    "yearsLive": 4.8
+    "checked": "2026-12-25",
+    "headSha": "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391"
    }
   },
   {
    "id": "sklearn-minibatch-kmeans-reassign",
    "kind": "bug",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "COSMIT skip some repeated computations in k-means",
@@ -47958,6 +48004,7 @@
   {
    "id": "sklearn-multioutput-available-if",
    "kind": "clean",
+   "since": 1,
    "repo": "scikit-learn/scikit-learn",
    "license": "BSD-3-Clause",
    "title": "FIX fix available_if for MultiOutputRegressor.partial_fit",
@@ -47969,7 +48016,7 @@
    "original": {
     "sha": "faf9b1ffe62cbfd83a60731c59addd09c69c3501",
     "url": "https://github.com/scikit-learn/scikit-learn/commit/faf9b1ffe62cbfd83a60731c59addd09c69c3501",
-    "date": "2023-05-05T14:28:05Z",
+    "date": "2023-05-05T14:28:06Z",
     "subject": "FIX fix available_if for MultiOutputRegressor.partial_fit (#26333)"
    },
    "files": [
@@ -48251,14 +48298,14 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "107d174fb2895d58b10e702f5e85eed51208d37d",
-    "yearsLive": 3.6
+    "checked": "2026-12-25",
+    "headSha": "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391"
    }
   },
   {
    "id": "sqlalchemy-url-quote-plus",
    "kind": "bug",
+   "since": 1,
    "repo": "sqlalchemy/sqlalchemy",
    "license": "MIT",
    "title": "Replace custom URL-encoding method with quote_plus",
@@ -49046,6 +49093,7 @@
   {
    "id": "sympy-replace-equality",
    "kind": "bug",
+   "since": 1,
    "repo": "sympy/sympy",
    "license": "BSD-3-Clause",
    "title": "strengthen equality test in replace/bottom_up",
@@ -49057,7 +49105,7 @@
    "original": {
     "sha": "c8d0c541ae554764d44c01dd015f6ca048ed065d",
     "url": "https://github.com/sympy/sympy/commit/c8d0c541ae554764d44c01dd015f6ca048ed065d",
-    "date": "2021-05-23T20:32:18Z",
+    "date": "2021-05-23T22:16:35Z",
     "subject": "strengthen equality test in replace/bottom_up"
    },
    "files": [
@@ -49619,7 +49667,7 @@
     ],
     "correct": 2
    },
-   "happened": "Three days after it merged, issue #21521 reported a 20x slowdown in diff(), and a CI build was timing out. A maintainer bisected the slowdown to this commit. A follow-up change got that example to within a factor of 2, but SymPy reverted the commit the same day rather than slow every operation down.",
+   "happened": "Two days after it merged, issue #21521 reported a 20x slowdown in diff(), and a CI build was timing out. A maintainer bisected the slowdown to this commit. A follow-up change got that example to within a factor of 2, but SymPy reverted the commit the same day rather than slow every operation down.",
    "why": "Tuple != stops early: unchanged children are the very same objects, and Python checks identity first. _aresame() has no such shortcut. It walks every node of both subtrees. walk() and bottom_up() call it on the children of every node as the recursion unwinds, so each node gets walked again once for every ancestor above it. Work that was linear in the tree size now grows with size times depth, which is quadratic for deep trees.",
    "lesson": "Do not call a full subtree walk at every node inside a recursive tree traversal, or a linear pass becomes quadratic.",
    "links": [
@@ -49633,7 +49681,7 @@
     "fix": {
      "sha": "92e2b2fbcdeb702c672f0baf9ee358cfc3a0c4bd",
      "url": "https://github.com/sympy/sympy/commit/92e2b2fbcdeb702c672f0baf9ee358cfc3a0c4bd",
-     "date": "2021-05-26T17:00:31Z",
+     "date": "2021-05-26T18:17:58Z",
      "subject": "Revert \"strengthen equality test in replace/bottom_up\""
     },
     "daysLive": 2,
@@ -50358,6 +50406,7 @@
   {
    "id": "tornado-request-cookies",
    "kind": "bug",
+   "since": 1,
    "repo": "tornadoweb/tornado",
    "license": "Apache-2.0",
    "title": "Move 'cookies' property from RequestHandler to HTTPRequest",
@@ -50369,7 +50418,7 @@
    "original": {
     "sha": "4a4d87173b07fc5415e278c2afed0caa4a1c0d36",
     "url": "https://github.com/tornadoweb/tornado/commit/4a4d87173b07fc5415e278c2afed0caa4a1c0d36",
-    "date": "2011-08-18T06:01:50Z",
+    "date": "2011-08-28T06:05:33Z",
     "subject": "Move 'cookies' property from RequestHandler to HTTPRequest"
    },
    "files": [
@@ -51247,7 +51296,7 @@
     ],
     "correct": 0
    },
-   "happened": "Ten days later Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months after the change, a fix commit noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). It set the cookies to an empty dict instead of None.",
+   "happened": "The day the change merged, Tornado put RequestHandler.cookies back as a property that returns self.request.cookies. Nearly five months later a fix merged. Its commit message noted that a cookie parsing error led to a 'NoneType is not iterable' error in RequestHandler.get_cookie(). The fix set the cookies to an empty dict instead of None.",
    "why": "When self._cookies.load() raises, the new code sets self._cookies to None. The attribute now exists, so later reads return None without trying again. get_cookie() then runs 'name in None' and clear_all_cookies() calls None.iterkeys(), and both raise. Separately, deleting RequestHandler.cookies broke any handler that still read self.cookies, which is why the property came back.",
    "lesson": "When a property promises a mapping, return an empty one on error, not None. And before moving a public attribute, keep the old name working for code that already uses it.",
    "links": [],
@@ -51256,10 +51305,10 @@
     "fix": {
      "sha": "756fadac7cd3bb669cc2552a1ef165f2719ba804",
      "url": "https://github.com/tornadoweb/tornado/commit/756fadac7cd3bb669cc2552a1ef165f2719ba804",
-     "date": "2012-01-05T11:17:01Z",
+     "date": "2012-01-22T01:54:35Z",
      "subject": "Set the request cookies property to an empty dict if cookie parsing fails"
     },
-    "daysLive": 140,
+    "daysLive": 146,
     "quote": "The bug results in a 'NoneType is not iterable' error when calling RequestHandler.get_cookie() after a cookie parsing exception.",
     "files": [
      {
@@ -51436,6 +51485,7 @@
   {
    "id": "twisted-repr-qualname",
    "kind": "bug",
+   "since": 1,
    "repo": "twisted/twisted",
    "license": "MIT",
    "title": "The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.",
@@ -51447,7 +51497,7 @@
    "original": {
     "sha": "c902ced7a7e7c955090c7bc30e6d7793025390f2",
     "url": "https://github.com/twisted/twisted/commit/c902ced7a7e7c955090c7bc30e6d7793025390f2",
-    "date": "2021-04-02T11:01:54Z",
+    "date": "2021-05-10T10:10:37Z",
     "subject": "The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed."
    },
    "files": [
@@ -52052,7 +52102,7 @@
     ],
     "correct": 0
    },
-   "happened": "The bug was caught in the Twisted 21.7.0 release candidate. A user showed that LoopingCall(Foo()), where Foo is a class with __call__, crashed with AttributeError in __repr__, and filed it as a release-blocking regression. The cleanup was reverted the same day.",
+   "happened": "The change you reviewed is one commit from pull request #1570, which added type hints to twisted.internet.task. The bug was caught in the Twisted 21.7.0 release candidate. A user showed that LoopingCall(Foo()), where Foo is a class with __call__, crashed with AttributeError in __repr__, and filed it as a release-blocking regression. The cleanup was reverted the same day.",
    "why": "Functions, methods and classes have __qualname__, but other callables do not. A functools.partial object, or an instance of a class that defines __call__, has no __qualname__ attribute. Removing the getattr() and safe_repr() fallback made __repr__ raise AttributeError whenever such a callback was logged or printed.",
    "lesson": "Being callable in Python does not guarantee __qualname__ or __name__; always guard attribute lookups on arbitrary user-supplied callables, especially inside __repr__.",
    "links": [
@@ -52070,10 +52120,10 @@
     "fix": {
      "sha": "c16e7af497442a178b91dc5179a59eb0d798c1a8",
      "url": "https://github.com/twisted/twisted/commit/c16e7af497442a178b91dc5179a59eb0d798c1a8",
-     "date": "2021-07-22T16:34:29Z",
+     "date": "2021-07-22T16:56:57Z",
      "subject": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\""
     },
-    "daysLive": 111,
+    "daysLive": 73,
     "quote": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\"",
     "files": [
      {
@@ -52634,6 +52684,7 @@
   {
    "id": "urllib3-proxy-connect-error",
    "kind": "bug",
+   "since": 1,
    "repo": "urllib3/urllib3",
    "license": "MIT",
    "title": "Raise special error if connection to proxy fails",
@@ -52645,7 +52696,7 @@
    "original": {
     "sha": "51d485a558f81397b360a49ce4c87cc1ddabb61c",
     "url": "https://github.com/urllib3/urllib3/commit/51d485a558f81397b360a49ce4c87cc1ddabb61c",
-    "date": "2013-08-06T16:55:38Z",
+    "date": "2013-08-06T17:47:01Z",
     "subject": "Raise special error if connection to proxy fails"
    },
    "files": [
@@ -53408,7 +53459,7 @@
     "fix": {
      "sha": "e74080c073a78a3efb5f242e30d964d6fdc061a2",
      "url": "https://github.com/urllib3/urllib3/commit/e74080c073a78a3efb5f242e30d964d6fdc061a2",
-     "date": "2013-08-30T14:41:43Z",
+     "date": "2013-08-30T16:13:38Z",
      "subject": "don't raise ProxyError in VerifiedHTTPSConnection"
     },
     "daysLive": 23,
@@ -53618,6 +53669,7 @@
   {
    "id": "urllib3-proxy-scheme-msg",
    "kind": "clean",
+   "since": 1,
    "repo": "urllib3/urllib3",
    "license": "MIT",
    "title": "Improve message for ProxySchemeUnknown exception",
@@ -53629,7 +53681,7 @@
    "original": {
     "sha": "2dcfde7bce57d7c0f997dc95d1e2c8fa977595b0",
     "url": "https://github.com/urllib3/urllib3/commit/2dcfde7bce57d7c0f997dc95d1e2c8fa977595b0",
-    "date": "2020-12-10T20:06:25Z",
+    "date": "2020-12-10T20:06:26Z",
     "subject": "Improve message for ProxySchemeUnknown exception"
    },
    "files": [
@@ -53863,10 +53915,10 @@
    ],
    "outcome": {
     "type": "held",
-    "checked": "2026-12-16",
-    "headSha": "2cb4be9effbdb919d95b20b7142d71826f5d103b",
-    "yearsLive": 6.0
+    "checked": "2026-12-25",
+    "headSha": "2cb4be9effbdb919d95b20b7142d71826f5d103b"
    }
   }
- ]
+ ],
+ "retired": []
 }

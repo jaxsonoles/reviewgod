@@ -59,6 +59,19 @@ describe('the list of files to keep', () => {
     expect(shouldInclude('assets/sw.js')).toBe(true);
   });
 
+  it('leaves out 404.html and the host _headers file', () => {
+    expect(shouldInclude('404.html')).toBe(false);
+    expect(shouldInclude('sub/404.html')).toBe(false);
+    expect(shouldInclude('_headers')).toBe(false);
+    const m = buildManifest(folder({
+      'index.html': '<script src="/boot.js"></script>',
+      'boot.js': '1',
+      '404.html': '<html>404</html>',
+      '_headers': '/*\n  Cache-Control: no-cache\n',
+    }));
+    expect(m.urls).toEqual(['/boot.js', '/index.html']);
+  });
+
   it('cannot be made without a start page', () => {
     expect(() => buildManifest(folder({ 'about.html': 'x' }))).toThrow(/Missing index\.html/);
   });

@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
+import { CASES } from './cases';
 import { withEarned, type EarnedDates } from './commendations';
-import { SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
-import { newRun, onCallState, type OnCallRun } from './oncall';
+import { dayKey, savedShiftFor, SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
+import { newRun, onCallState, unplayedShiftIds, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
 import { shiftDone, type Review } from './stats';
@@ -51,7 +52,7 @@ export interface GameState extends PersistedGameState {
   addReview: (review: Review) => void;
   setSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
   openShift: (day: string) => void;
-  startOnCall: () => void;
+  startOnCall: (day?: string) => void;
   finishOnCall: () => void;
   reset: () => void;
   /** Saves the progress in memory over a save that could not be loaded. */
@@ -776,11 +777,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             if (!DAY_RE.test(day)) return state;
             const kept = state.packs.find((p) => p.day === day);
             const done = shiftDone(state.reviews, day);
-            // A day played before packs were saved has none. Its pack is what was reviewed that day, with any
-            // empty slots dealt now: a pack dealt from scratch would stop those reviews from counting.
-            const reviewed: SavedShift | null = done.size > 0 ? { day, ids: [...done] } : null;
-            // After a clock or time zone change, a day that was opened before gets its own pack back.
-            const saved = state.shift?.day === day ? state.shift : (kept ?? reviewed);
+            const saved = savedShiftFor(day, state.shift, state.packs, done);
             const ids = shiftIds(day, saved, done);
             if (ids.length === 0) return state;
             if (state.shift?.day === day && sameIds(state.shift.ids, ids) && kept && sameIds(kept.ids, ids)) {
@@ -791,10 +788,12 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             const shift: SavedShift = { day, ids, scheduleVersion };
             return { shift, packs: addPack(state.packs, shift), ...edited(state, 'shift') };
           }),
-        startOnCall: () =>
+        startOnCall: (day) =>
           set((state) => {
+            const today = day && DAY_RE.test(day) ? day : dayKey();
             const seed = Math.max(Date.now(), (state.onCall.run?.startedAt ?? 0) + 1);
-            const run = newRun(seed, state.reviews);
+            const defer = unplayedShiftIds(today, state.reviews, state.shift, state.packs);
+            const run = newRun(seed, state.reviews, CASES, defer);
             return { onCall: { ...state.onCall, run } };
           }),
         finishOnCall: () =>

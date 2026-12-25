@@ -1,9 +1,9 @@
 /// <reference types="bun" />
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
-import { CASES } from '@/lib/game/cases';
+import { CASES, TUTORIAL_CASE_ID } from '@/lib/game/cases';
 import { LAUNCH_DAY } from '@/lib/game/daily';
-import { ERROR_BUDGET, onCallState } from '@/lib/game/oncall';
+import { ERROR_BUDGET, onCallState, unplayedShiftIds } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 import { createSafePersistStorage, useGame } from '@/lib/game/store';
 import { mockExpoRouter, mockReactNative, resetRouterCalls, routerCalls } from '../test-mocks';
@@ -39,6 +39,7 @@ describe('startRun and continueRun', () => {
   };
 
   beforeEach(() => {
+    setSystemTime(new Date(2026, 11, 16, 12, 0, 0));
     saved.clear();
     resetRouterCalls();
     useGame.persist.setOptions({ storage: createSafePersistStorage(storage) });
@@ -52,6 +53,7 @@ describe('startRun and continueRun', () => {
   });
 
   afterEach(async () => {
+    setSystemTime();
     resetRouterCalls();
     useGame.setState({
       reviews: [],
@@ -154,5 +156,80 @@ describe('startRun and continueRun', () => {
 
     continueRun();
     expect(routerCalls).toEqual([]);
+  });
+
+  it('startRun puts today’s unplayed shift cases at the end and never opens one first', () => {
+    const today = LAUNCH_DAY;
+    const shiftCaseIds = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 5).map((c) => c.id);
+    useGame.setState({ shift: { day: today, ids: shiftCaseIds }, packs: [{ day: today, ids: shiftCaseIds }] });
+
+    startRun();
+
+    const run = useGame.getState().onCall.run!;
+    const pending = new Set(shiftCaseIds);
+    expect(new Set(run.order.slice(-pending.size))).toEqual(pending);
+    expect(routerCalls).toEqual([
+      {
+        method: 'push',
+        target: {
+          pathname: '/review/[id]',
+          params: { id: run.order[0], mode: 'oncall', run: run.id },
+        },
+      },
+    ]);
+    expect(pending.has(run.order[0])).toBe(false);
+  });
+
+  it('continueRun skips today’s unplayed shift cases on a carried-over run until today’s shift finishes', () => {
+    const today = LAUNCH_DAY;
+    const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 8).map((c) => c.id);
+    const shiftCaseIds = pool.slice(0, 5);
+    const nonShiftFirst = pool[5];
+    // Simulate a run started yesterday whose order puts today's shift cases first
+    useGame.setState({
+      shift: { day: today, ids: shiftCaseIds },
+      packs: [{ day: today, ids: shiftCaseIds }],
+      onCall: { run: { id: 'run-yesterday', startedAt: 1000, order: pool }, best: null },
+    });
+
+    continueRun();
+    expect(routerCalls).toEqual([
+      {
+        method: 'push',
+        target: {
+          pathname: '/review/[id]',
+          params: { id: nonShiftFirst, mode: 'oncall', run: 'run-yesterday' },
+        },
+      },
+    ]);
+
+    // Once today's shift is finished, continueRun resumes at pool[0]
+    for (const caseId of shiftCaseIds) {
+      useGame.getState().addReview({
+        caseId,
+        day: today,
+        mode: 'shift',
+        at: 2000,
+        seconds: 15,
+        decision: { type: 'approve' },
+        verdict: 'clean-approve',
+        hintUsed: false,
+        diagnosisCorrect: null,
+        points: 100,
+      });
+    }
+    expect(unplayedShiftIds(today, useGame.getState().reviews, useGame.getState().shift, useGame.getState().packs).size).toBe(0);
+    resetRouterCalls();
+
+    continueRun();
+    expect(routerCalls).toEqual([
+      {
+        method: 'push',
+        target: {
+          pathname: '/review/[id]',
+          params: { id: pool[0], mode: 'oncall', run: 'run-yesterday' },
+        },
+      },
+    ]);
   });
 });
