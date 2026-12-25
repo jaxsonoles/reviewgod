@@ -27,6 +27,21 @@ export function toAddress(rel) {
   return toUrl(rel.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, ''));
 }
 
+// The names `wrangler pages deploy` leaves out when it uploads a folder: IGNORE_LIST in its src/pages/validate.ts.
+const SKIPPED_AT_THE_TOP = ['_worker.js', '_redirects', '_headers', '_routes.json', 'functions', '.wrangler'];
+const SKIPPED_ANYWHERE = ['.DS_Store', 'node_modules', '.git'];
+
+/**
+ * The part of a path that makes the upload to Cloudflare Pages leave the file out, or null when it is uploaded.
+ * @param {string} rel POSIX relative path inside dist/
+ * @returns {string | null}
+ */
+export function skippedByUpload(rel) {
+  const segs = rel.split('/');
+  if (SKIPPED_AT_THE_TOP.includes(segs[0])) return segs[0];
+  return segs.find((s) => SKIPPED_ANYWHERE.includes(s)) ?? null;
+}
+
 function normalizeLocalUrl(raw) {
   if (!raw) return null;
   const trimmed = raw.trim();

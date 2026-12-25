@@ -15,7 +15,7 @@ import { prepareDist } from './prepare_dist.mjs';
 
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
-const FONT = 'assets/node_modules/@fonts/Mono_400.abc.ttf';
+const FONT = 'assets/packages/@fonts/Mono_400.abc.ttf';
 const PAGES = ['index.html', 'practice.html', 'review/[id].html', 'review/some-case.html', '+not-found.html'];
 const INLINE = INLINE_SCRIPTS.map((s) => `<script type="module">${s}</script>`).join('');
 const page = (body: string) => `<html><head><title data-rh="true">${body} - Got Through</title><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
@@ -76,6 +76,7 @@ describe('a finished export', () => {
       [/_headers is missing/, (d) => rmSync(join(d, '_headers'))],
       [/_sitemap\.html must not be in the export/, (d) => put(d, { '_sitemap.html': page('sitemap') })],
       [/\(tabs\)\/index\.html must not be in the export/, (d) => put(d, { '(tabs)/index.html': page('tabs') })],
+      [/upload to Cloudflare Pages skips node_modules/, (d) => put(d, { 'assets/node_modules/a.ttf': 'TTF' })],
       [/Cache-Control: no-cache/, (d) => put(d, { '_headers': '/_expo/*\n  Cache-Control: public, max-age=31536000, immutable\n' })],
       [/sw\.js is not valid JavaScript/, (d) => put(d, { 'sw.js': 'const = 1' })],
       [/not in the export/, (d) => rmSync(join(d, FONT))],
@@ -121,6 +122,21 @@ describe('the pages an export must have', () => {
   it('must not include _sitemap.html or route-group duplicates', () => {
     expect(() => checkFiles(fakeExport({ '_sitemap.html': '<html>sitemap</html>' }), PAGES)).toThrow('_sitemap.html must not be in the export');
     expect(() => checkFiles(fakeExport({ '(tabs)/index.html': '<html>tabs</html>' }), PAGES)).toThrow('(tabs)/index.html must not be in the export');
+  });
+
+  it('must not include a file the upload to the host skips, wherever that name is in its path', () => {
+    for (const [f, name] of [
+      ['assets/node_modules/@fonts/Mono.abc.ttf', 'node_modules'], ['node_modules/a.png', 'node_modules'], ['assets/.git/config', '.git'],
+      ['assets/.DS_Store', '.DS_Store'], ['functions/api.js', 'functions'], ['_worker.js', '_worker.js'], ['_worker.js/index.js', '_worker.js'],
+      ['_routes.json', '_routes.json'], ['.wrangler/x', '.wrangler'],
+    ]) {
+      expect(() => checkFiles(fakeExport({ [f]: 'x' }), PAGES)).toThrow(`${f} would be missing on the site: the upload to Cloudflare Pages skips ${name}`);
+    }
+  });
+
+  it('may include names that only look like those, and the settings of the host', () => {
+    const fine = ['_redirects', 'functions.html', 'assets/functions/a.png', 'assets/_worker.js', 'assets/my_node_modules/a.png', 'assets/node_modules.png', '.gitignore'];
+    expect(() => checkFiles(fakeExport(Object.fromEntries(fine.map((f) => [f, 'x']))), PAGES)).not.toThrow();
   });
 
   it('must match in upper and lower case, even on a disk that does not care', () => {
@@ -218,6 +234,17 @@ describe('the service worker', () => {
       rewrite(bad, /FILES = new Set\(\[/, `FILES = new Set([${JSON.stringify(forbidden)},`);
       expect(() => checkServiceWorker(bad)).toThrow(`sw.js must not list ${forbidden}`);
     }
+  });
+
+  it('may not list a file the upload to the host skips, because it would answer 404 there', () => {
+    expect(() => checkServiceWorker(fakeExport({ 'assets/node_modules/@fonts/Mono.abc.ttf': 'TTF' }))).toThrow(
+      'sw.js lists /assets/node_modules/@fonts/Mono.abc.ttf, but the upload to Cloudflare Pages skips node_modules',
+    );
+    const encoded = fakeExport();
+    rewrite(encoded, /"\/practice"/, '"/assets/node%5Fmodules/a.ttf"');
+    expect(() => checkServiceWorker(encoded)).toThrow('but the upload to Cloudflare Pages skips node_modules');
+    // The page is functions.html, which is uploaded. Only the folder is not.
+    expect(checkServiceWorker(fakeExport({ 'functions.html': page('Functions') }))).toContain('/functions');
   });
 
   it('may not list a page by its .html name, which the host redirects', () => {

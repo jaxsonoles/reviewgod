@@ -7,7 +7,7 @@ import { extname, join, normalize, posix, relative, resolve, sep } from 'node:pa
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { headersFor, parseHeaders } from './headers.mjs';
-import { toAddress } from './sw_manifest.mjs';
+import { skippedByUpload, toAddress } from './sw_manifest.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -70,11 +70,12 @@ export function redirectFor(dist, pathname) {
 
 /**
  * @param {string} distDir
- * @param {{ open?: (file: string) => import('node:fs').ReadStream; cleanUrls?: boolean }} [options] Used in tests:
- *   `open` replaces how a file is read, `cleanUrls` answers /about.html with a redirect to /about as the host does.
+ * @param {{ open?: (file: string) => import('node:fs').ReadStream; cleanUrls?: boolean; uploadedOnly?: boolean }} [options] Used in tests:
+ *   `open` replaces how a file is read, `cleanUrls` answers /about.html with a redirect to /about as the host does,
+ *   `uploadedOnly` answers 404 for a file that the upload to the host skips.
  * @returns {import('node:http').RequestListener}
  */
-export function createHandler(distDir, { open = createReadStream, cleanUrls = false } = {}) {
+export function createHandler(distDir, { open = createReadStream, cleanUrls = false, uploadedOnly = false } = {}) {
   const dist = resolve(distDir);
   return (req, res) => {
     let pathname;
@@ -87,7 +88,9 @@ export function createHandler(distDir, { open = createReadStream, cleanUrls = fa
       res.writeHead(400).end();
       return;
     }
-    const hit = resolveFile(dist, pathname);
+    const found = resolveFile(dist, pathname);
+    const missing = uploadedOnly && found !== null && skippedByUpload(relative(dist, found).split(sep).join('/')) !== null;
+    const hit = missing ? null : found;
     const file = hit ?? join(dist, '404.html');
     let headers;
     try {
@@ -99,7 +102,7 @@ export function createHandler(distDir, { open = createReadStream, cleanUrls = fa
       res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end('dist/_headers is missing or wrong. Run: bun run build:web');
       return;
     }
-    const address = cleanUrls ? redirectFor(dist, pathname) : null;
+    const address = cleanUrls && !missing ? redirectFor(dist, pathname) : null;
     if (address !== null) {
       res.writeHead(308, { ...headers, location: address + search }).end();
       return;
