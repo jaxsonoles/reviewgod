@@ -1,7 +1,7 @@
 import '@/global.css';
 
 import { AppErrorBoundary } from '@/components/common/error-view';
-import { markOpened } from '@/components/hooks/use-title-focus';
+import { useNoteMoves } from '@/components/hooks/use-title-focus';
 import { FONTS } from '@/components/shell/fonts';
 import { SkipLink } from '@/components/shell/main';
 import { pageTitle } from '@/components/shell/page-title';
@@ -29,11 +29,10 @@ export default function RootLayout() {
   const { theme } = useUniwind();
   const [fontsLoaded, fontError] = useFonts(FONTS);
   const ready = fontsLoaded || !!fontError;
+  useNoteMoves();
 
   React.useEffect(() => {
-    if (!ready) return;
-    SplashScreen.hideAsync().catch(() => {});
-    markOpened();
+    if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
 
   if (!ready) return null;
