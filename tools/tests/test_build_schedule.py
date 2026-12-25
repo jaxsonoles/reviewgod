@@ -86,6 +86,18 @@ class DealtOtherwiseTests(unittest.TestCase):
         self.assertEqual(self.flagged([{"id": "x"}], [{"id": "x", "since": 1}], 3), [])
         self.assertEqual(self.flagged([{"id": "x"}], [{"id": "x", "since": 9}], 3), ["x"])
 
+    def test_a_case_that_is_taken_out_is_flagged_once_its_season_was_dealt(self):
+        for since, flagged in ((None, True), (1, True), (2, True), (3, False)):
+            old = [{"id": "x", **({"since": since} if since else {})}, {"id": "y", "since": 1}]
+            with self.subTest(since=since):
+                self.assertEqual(self.flagged(old, [{"id": "y", "since": 1}], 2), ["x"] if flagged else [])
+                # With --only, the cases that were not built stay in the bundle.
+                self.assertEqual(self.flagged(old, [{"id": "y", "since": 1}], 2, only=True), [])
+        self.assertEqual(self.flagged([{"id": "x", "since": 1}], [], 0), [])  # four days before the launch
+
+    def test_another_id_for_a_case_that_was_dealt_is_flagged(self):
+        self.assertEqual(self.flagged([{"id": "x", "since": 1}], [{"id": "y", "since": 3}], 2), ["x"])
+
     def test_only_the_cases_that_changed_are_named(self):
         old = [{"id": "a", "since": 1}, {"id": "b", "since": 1}]
         new = [{"id": "a", "since": 1}, {"id": "b", "since": 2}, {"id": "c", "since": 1}, {"id": "d", "since": 3}]

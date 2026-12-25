@@ -337,6 +337,28 @@ class MainTests(unittest.TestCase):
         self.only("flask-case")
         self.assertEqual(self.licences.read_bytes(), self.texts)
 
+    def test_a_licence_or_notice_that_is_not_utf_8_is_refused_by_name_and_the_check_says_the_same(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the full build works too
+        files, before = dict(self.hub.files), self.both()
+        for name in ("LICENSE.txt", "NOTICE.md"):
+            self.hub.files = {**files, (fakes.HEAD, name): "Copyright Jos\u00e9".encode("latin-1")}
+            for repo, args in ((fakes.REPO, []), (flask, ["--only", "flask-case"])):
+                with self.subTest(name=name, args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual((code, self.both()), (1, before))
+                    (said,) = re.findall(r"^NOT WRITTEN: (.*)$", out, re.M)
+                    self.assertIn(f"{name} of {repo} is not UTF-8 text (byte 0xe9 at position 13)", said)
+                    self.assertIn("ask in an issue", said)
+                    licence = {repo: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{repo}/blob/main/LICENSE.txt"}}
+                    for known in (set(), {repo}):
+                        self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), known), [f"{repo}: {said}"])
+
     def check_against(self, base):
         """check_bundle.py --base, where the base has these two files. GitHub answers as before."""
         cases, licences = (json.loads(b.decode("utf-8")) for b in base)
@@ -472,6 +494,28 @@ class MainTests(unittest.TestCase):
                 self.assertIn("Put it back, or ask in an issue", out)
         self.assertEqual(self.run_main()[0], 0)  # in season 1 nobody has been dealt it yet
 
+    def test_a_case_is_not_taken_out_of_a_season_that_begins_within_three_days(self):
+        self.annotate(fakes.bug(id="another-case", since=1))
+        gone = self.annotate(fakes.bug(since=2))
+        self.assertEqual(self.run_main("--reshuffle")[0], 0)
+        before = self.both()
+        for rejected in (False, True):  # its file is gone, or --skip-bad leaves it out
+            self.annotate(fakes.bug(since=2, why="")) if rejected else Path(gone).unlink()
+            args = ["--skip-bad"] if rejected else []
+            with self.subTest(rejected=rejected):
+                self.at("2027-01-10T09:00:00")
+                code, out = self.run_main(*args)
+                self.assertEqual((code, self.both()), (1, before), out)
+                self.assertIn("NOT WRITTEN: this would change shifts already dealt:\n  - click-total-none is in the bundle and would be taken out", out)
+                self.assertIn("Put content/annotations/click-total-none.json back", out)
+                self.assertIn('Only a case with "since": 3 or later can be taken out now', out)
+                self.assertNotIn("another-case is", out)
+                self.at("2027-01-09T09:00:00")  # four days before
+                self.assertEqual(self.run_main(*args)[0], int(rejected))
+                self.assertEqual([c["id"] for c in self.read_bundle()["retired"]], ["click-total-none"])
+            for path, content in zip((self.bundle, self.licences), before):
+                path.write_bytes(content)
+
     def test_reshuffle_writes_it_anyway(self):
         self.annotate(fakes.bug(since=1))
         self.keep_old_bundle()
@@ -545,6 +589,14 @@ class MainTests(unittest.TestCase):
         self.assertLess(out.index("--- FIX"), out.index("hint is missing"))
         self.assertIn("0 ok, 1 rejected", out)
         self.assert_nothing_written()
+
+    def test_show_lists_keys_that_should_not_be_there_next_to_other_failed_checks(self):
+        link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        path = self.annotate(fakes.bug(hint="", links=[{**link, "note": "x"}], diagnosis={**fakes.bug()["diagnosis"], "note": "x"}))
+        out = self.run_main("--show", path)[1]
+        for why in ("hint is missing", "a link has a label and a url, and nothing else", "diagnosis has a question, options and correct, and nothing else"):
+            self.assertIn(f"  - {why}", out)
+        self.assertIn("REJECTED click-total-none.json: 3 checks failed", self.run_main("--blind", path)[1])
 
     def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
         for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):

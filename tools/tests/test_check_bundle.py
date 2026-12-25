@@ -667,6 +667,31 @@ class UpstreamLicenceTests(BundleCase):
                 self.hub.changed(path, "2026-12-19T00:00:00Z", "Copyright 2027")
                 self.assertEqual(self.online() + self.online(known=True), [])
 
+    def test_the_text_of_another_file_whose_path_ends_the_same_is_refused(self):
+        for branch in ("main", "release/1.0"):
+            url = self.licence["url"] = f"https://github.com/{fakes.REPO}/blob/{branch}/docs/LICENSE.txt"
+            self.hub.responses[f"repos/{fakes.REPO}/license"] = {"path": "docs/LICENSE.txt", "html_url": url}
+            self.hub.files.update({(fakes.HEAD, "docs/LICENSE.txt"): self.licence["text"], (fakes.HEAD, "LICENSE.txt"): "Do what you like.\n"})
+            self.hub.touched = [(path, fakes.HEAD) for path in ("NOTICE", "docs/LICENSE.txt", "LICENSE.txt")]
+            with self.subTest(branch=branch):
+                self.assertEqual(self.online(), [])
+                with mock.patch.dict(self.licence, {"text": "Do what you like.\n"}):
+                    self.assertRegex(" ".join(self.online()), '^pallets/click: text is not what .*"Do what you like')
+
+    def test_a_link_that_is_made_up_costs_no_more_requests_than_a_right_one(self):
+        right = self.licence["url"]
+        self.online()
+        most = len(self.api_requests())
+        self.licence["text"] = "Do what you like.\n"
+        for url in (right.replace("LICENSE.txt", "a/" * 400 + "LICENSE.txt"), right.replace("main", "master")):
+            self.licence["url"] = url
+            self.hub.asked.clear()
+            with self.subTest(length=len(url)):
+                self.assertEqual(self.problems_offline(), [])  # only GitHub knows which link is right
+                self.assertEqual(self.online(), [f"pallets/click: url is {url!r}, but should be {right!r}"])
+                self.assertEqual(self.hub.asked, [f"repos/{fakes.REPO}/license"])
+                self.assertLess(len(self.hub.asked), most)
+
     def problems_offline(self):
         return check_bundle.licence_problems(self.licences, self.bundle)
 

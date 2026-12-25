@@ -19,6 +19,7 @@ Naming files checks them and writes nothing, whatever the other options are.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -27,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import gh
@@ -220,36 +222,147 @@ def moment(date: str) -> dt.datetime:
     return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
 
+def is_hash(sha: object) -> bool:
+    """Whether it is a commit hash, whole or the start of one."""
+    return isinstance(sha, str) and HEX_SHA.fullmatch(sha) is not None
+
+
+class StopAtFirst:
+    """How build() runs the rules in examine(): the first one that is broken ends it."""
+
+    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
+        need(rule() if callable(rule) else rule, why)
+        return True
+
+    def shaped(self, ok: bool, why: str) -> bool:
+        return True
+
+    def part(self, listed: bool = True) -> contextlib.AbstractContextManager:
+        return contextlib.nullcontext()
+
+    def note(self, text: str) -> None:
+        print(text)
+
+
+class ListAll:
+    """How draft() runs the same rules: every one that is broken goes on a list, and the rest are still looked at."""
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+
+    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
+        """A rule that cannot be looked at, because the field is missing or of another sort, is broken too. `shaped` is for
+        a field of a sort on which the rule means nothing, such as a text in place of a list."""
+        try:
+            ok = all(x() if callable(x) else x for x in (shaped, rule))
+        except (AttributeError, KeyError, IndexError, TypeError):
+            ok = False
+        return self.shaped(ok, why)
+
+    def shaped(self, ok: bool, why: str) -> bool:
+        """Not a rule of its own: a clearer word for a field that is not filled in yet, on which build() fails in its own way."""
+        if not ok:
+            self.errors.append(why)
+        return ok
+
+    @contextlib.contextmanager
+    def part(self, listed: bool = True) -> Iterator[None]:
+        """What goes wrong in here ends this part only."""
+        try:
+            yield
+        except (Bad, AttributeError, KeyError, TypeError, gh.NotFound) as err:
+            if listed:
+                self.errors.append(str(err) if isinstance(err, Bad) else f"{type(err).__name__}: {err}")
+
+    def note(self, text: str) -> None:
+        pass
+
+
+class Unfinished(dict):
+    """A draft: a field that is not there yet reads as None."""
+
+    def __missing__(self, key: str) -> None:
+        return None
+
+
 def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
     """The case an annotation makes. A clean case is checked against the main branch as it is now, unless `held`
     names a commit of that branch and the moment to check it at: then the answer does not depend on the day."""
+    return examine(a, StopAtFirst(), held)
+
+
+def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
+    """Build a diff preview and collect every failed check for a draft annotation."""
+    case = examine(Unfinished(a), ListAll(errors))
+    if not case or not case["files"]:
+        return None
+    if not (isinstance(case["id"], str) and case["id"]):
+        case["id"] = fallback_id
+    if not (isinstance(case["prompt"], str) and case["prompt"].strip()):
+        case["prompt"] = "(no prompt yet)"
+    case.setdefault("outcome", {})
+    return case
+
+
+def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] | None = None) -> dict | None:
+    """Every rule for an annotation, written once for build() and draft(). Add a rule here, with run.check(), and a way to
+    break it in tools/tests/test_build_agree.py. A helper that can raise Bad, as find() and diff_file() do with need(), must be
+    called inside run.part(): called bare, it ends a draft at its first fault, with no list and no diff, and no test sees it.
+    Only a draft can come back as None, or without its answer and outcome."""
+    def links() -> None:
+        listed = a.get("links", [])
+        if run.shaped(isinstance(listed, list), "links must be a list"):
+            for link in listed:
+                run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
+                run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")
+
+    repo_ok = (run.shaped(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
+               and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
     repo = a["repo"]
-    need(repo in REPOS, f"{repo} is not on the permissive licence list")
-    need(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
+    run.check(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
     for field, limit in LIMITS.items():
-        need(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing")
-        need(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
+        if run.check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
+            run.check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
     # In Python True == 1, so a plain "in" would take true for a number.
-    need(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
+    run.check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
-    need(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
-    orig = gh.commit(repo, a["original"])
-    need(len(orig["parents"]) == 1, "original must have one parent")
-    parent = orig["parents"][0]["sha"]
+    run.check(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
+    named = (run.shaped(isinstance(a.get("original"), str) and bool(a["original"].strip()), "original is missing")
+             and run.shaped(is_hash(a["original"]), f"original must be a commit hash: {a['original']!r}"))
+    # A fix that is not a commit hash is never fetched, but the change of a draft is still shown: finding the fix is
+    # often the last thing a curator does. A clean case has no fix, and nothing reads the field.
+    fix_named = (a["kind"] == "clean" or a.get("fix") in (None, "")
+                 or run.shaped(is_hash(a["fix"]), f"fix must be a commit hash: {a['fix']!r}"))
+    orig = None
+    if repo_ok and named:
+        with run.part():
+            orig = gh.commit(repo, a["original"])
+    if orig is None:
+        links()
+        return None
+    one_parent = run.check(len(orig["parents"]) == 1, "original must have one parent")
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
-    need(bool(a["show"]), "show must name at least one file")
-    need(len(set(a["show"])) == len(a["show"]), "show names a file twice")
-    need(set(a["show"]) <= set(src), f"show must be a subset of {src}")
-    files = [diff_file(repo, parent, orig["sha"], p) for p in a["show"]]
+    shown: list[str] = []
+    if run.check(lambda: bool(a["show"]), "show must name at least one file", shaped=isinstance(a["show"], list)):
+        if run.shaped(all(isinstance(p, str) for p in a["show"]), "show must name file paths"):
+            run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
+            run.check(set(a["show"]) <= set(src), f"show must be a subset of {src}")
+        shown = list(dict.fromkeys(p for p in a["show"] if isinstance(p, str) and p in src))
+    # A draft that does not say what to show yet is shown with all its source files.
+    paths = (shown or src) if one_parent else []
+    files: list[dict] = []
+    for p in paths:
+        with run.part(listed=p in shown):
+            files.append(diff_file(repo, orig["parents"][0]["sha"], orig["sha"], p))
     # Say so when real source files are left out, so the player is not misled.
     hidden = len(orig["files"]) - len(files)
-    left_out = sorted(set(src) - set(a["show"]))
+    left_out = sorted(set(src) - set(paths))
     if left_out:
-        print(f"  note {a['id']}: source files not shown: {left_out}")
+        run.note(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
     stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
-    need(stray is None, f"original {stray}")
+    run.check(stray is None, f"original {stray}")
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
         "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
@@ -259,229 +372,85 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
         "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
         "links": a.get("links", []),
     }
-    for link in case["links"]:
-        need(set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
-        need(link["url"].startswith("https://"), f"bad link {link}")
+    links()
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
-        need(not a.get("answer"), "clean cases have no answer line")
-        need(a.get("category") is None, "clean cases have no category")
-        head = held[0] if held else gh.head(repo)
-        for f in files:
-            now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
-            for h in f["hunks"]:
-                for l in h["lines"]:
-                    need(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
-        checked = held[1] if held else dt.datetime.now(dt.timezone.utc)
-        years = (checked - start).days / 365.25
-        need(years >= 2, "clean cases must have survived two years")
-        case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
-        return case
-    need(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
-    need(1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines")
-    need(len(a.get("near", [])) <= 8, "a bug has at most eight near lines")
-    for key in ("answer", "near"):
-        for x in a.get(key, []):
-            find(files, x)
-            case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
-    d = a["diagnosis"]
-    need(set(d) <= {"question", "options", "correct"}, f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
-    need(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
-    need(len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
-    need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
-    lengths = [len(x) for x in d["options"]]
-    need(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1], "correct option is much longer than the others, which gives it away")
-    case["diagnosis"] = d
-    fix = gh.commit(repo, a["fix"])
-    msg = re.sub(r"\s+", " ", fix["commit"]["message"])
-    a = {**a, "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
-    need(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
-    fix_parent = fix["parents"][0]["sha"]
-    fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
-    shown = [p for p in fix_src if p in a["show"]] or fix_src
-    need(bool(shown), "fix touches no source file")
-    fix_pr = pull(repo, fix)
-    stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
-    need(stray is None, f"fix {stray}")
-    if pr and fix_pr and branch(pr) != branch(fix_pr):
-        need(a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
-             f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
-             'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
-             "branches in happened")
-    fixed = ref(repo, fix, fix_pr)
-    end = moment(fixed["date"])
-    need(end >= start, "fix is older than the original")
-    case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
-                       "quote": a["quote"],
-                       "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
-    need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
-    return case
-
-
-def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
-    """Build a diff preview and collect every failed check for a draft annotation."""
-    def check(ok: bool, why: str) -> bool:
-        if not ok:
-            errors.append(why)
-        return ok
-
-    repo = a.get("repo")
-    repo_ok = check(isinstance(repo, str) and bool(repo.strip()), "repo is missing")
-    if repo_ok:
-        repo_ok = check(repo in REPOS, f"{repo} is not on the permissive licence list")
-    kind = a.get("kind")
-    check(kind in ("bug", "clean"), "kind must be bug or clean")
-    for field, limit in LIMITS.items():
-        if check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
-            check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
-    check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
-    since = a.get("since", 1)
-    check(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
-    links = a.get("links", [])
-    if check(isinstance(links, list), "links must be a list"):
-        for link in links:
-            url = link.get("url") if isinstance(link, dict) else None
-            check(isinstance(url, str) and url.startswith("https://"), f"bad link {link}")
-    orig_sha = a.get("original")
-    orig_ok = check(isinstance(orig_sha, str) and bool(orig_sha.strip()), "original is missing")
-    if orig_ok:
-        orig_ok = check(bool(HEX_SHA.fullmatch(orig_sha)), f"original must be a commit hash: {orig_sha!r}")
-    fix_sha = a.get("fix")
-    # A fix that is not a commit hash is never fetched, but the change is still shown: finding the fix is
-    # often the last thing a curator does. A clean case has no fix, and the full build never reads the field.
-    fix_bad = (kind != "clean" and fix_sha not in (None, "")
-               and not (isinstance(fix_sha, str) and bool(HEX_SHA.fullmatch(fix_sha))))
-    if fix_bad:
-        errors.append(f"fix must be a commit hash: {fix_sha!r}")
-    if not (repo_ok and orig_ok):
-        return None
-    try:
-        orig = gh.commit(repo, orig_sha)
-    except gh.NotFound as err:
-        errors.append(f"NotFound: {err}")
-        return None
-    has_parent = check(len(orig.get("parents", [])) == 1, "original must have one parent")
-    src = [f["filename"] for f in orig.get("files", []) if is_source(f["filename"])]
-    show_list = a.get("show")
-    has_show = check(isinstance(show_list, list) and bool(show_list), "show must name at least one file")
-    if has_show and check(all(isinstance(p, str) for p in show_list), "show must name file paths"):
-        check(len(set(show_list)) == len(show_list), "show names a file twice")
-        check(set(show_list) <= set(src), f"show must be a subset of {src}")
-    files: list[dict] = []
-    shown_paths: list[str] = []
-    if has_parent:
-        parent = orig["parents"][0]["sha"]
-        requested = list(dict.fromkeys(p for p in show_list if isinstance(p, str) and p in src)) if has_show else []
-        shown_paths = requested or src
-        for p in shown_paths:
-            try:
-                files.append(diff_file(repo, parent, orig["sha"], p))
-            except Bad as err:
-                if p in requested:
-                    errors.append(str(err))
-    hidden = len(orig.get("files", [])) - len(files)
-    subject = orig["commit"]["message"].split("\n")[0]
-    pr = pull(repo, orig)
-    stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
-    check(stray is None, f"original {stray}")
-    case_id = a.get("id") if isinstance(a.get("id"), str) and a["id"] else fallback_id
-    prompt = a["prompt"] if isinstance(a.get("prompt"), str) and a["prompt"].strip() else "(no prompt yet)"
-    case = {
-        "id": case_id, "kind": kind, "since": since, "repo": repo, "license": REPOS[repo],
-        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
-        "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
-        "files": files, "hiddenFiles": hidden, "prompt": prompt, "outcome": {},
-    }
-    start = moment(case["original"]["date"])
-    if kind == "clean":
-        check(not a.get("answer"), "clean cases have no answer line")
-        check(a.get("category") is None, "clean cases have no category")
+        run.check(not a.get("answer"), "clean cases have no answer line")
+        run.check(a.get("category") is None, "clean cases have no category")
+        head = None
         if files:
-            try:
-                head = gh.head(repo)
+            with run.part():
+                head = held[0] if held else gh.head(repo)
                 for f in files:
                     now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
                     for h in f["hunks"]:
                         for l in h["lines"]:
-                            check(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
-            except gh.NotFound as err:
-                errors.append(f"NotFound: {err}")
-        checked = dt.datetime.now(dt.timezone.utc)
-        check((checked - start).days / 365.25 >= 2, "clean cases must have survived two years")
-        return case if files else None
-    if kind != "bug":
-        return case if files else None
-    check(isinstance(a.get("category"), str) and a["category"] in CATEGORIES,
-          f"category must be one of {sorted(CATEGORIES)}")
-    answer = a.get("answer")
-    if check(isinstance(answer, list) and 1 <= len(answer) <= 4, "a bug needs one to four answer lines") and files:
-        for x in answer:
-            try:
-                find(files, x)
-            except (Bad, AttributeError, KeyError, TypeError) as err:
-                errors.append(str(err) if isinstance(err, Bad) else f"{type(err).__name__}: {err}")
+                            run.check(l["t"] != "add" or l["s"].strip() in now,
+                                      f"no longer on the main branch: {l['s'].strip()!r}")
+        checked = held[1] if held else dt.datetime.now(dt.timezone.utc)
+        years = (checked - start).days / 365.25
+        run.check(years >= 2, "clean cases must have survived two years")
+        case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
+        return case
+    if a["kind"] != "bug":
+        return case
+    run.check(lambda: a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
     near = a.get("near", [])
-    if check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines") and files:
-        for x in near:
-            try:
+    counted = {
+        "answer": run.check(lambda: 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines",
+                            shaped=isinstance(a.get("answer"), list)),
+        "near": run.check(lambda: len(near) <= 8, "a bug has at most eight near lines", shaped=isinstance(near, list)),
+    }
+    for key in ("answer", "near"):
+        for x in a.get(key, []) if counted[key] and files else []:
+            with run.part():
                 find(files, x)
-            except (Bad, AttributeError, KeyError, TypeError) as err:
-                errors.append(str(err) if isinstance(err, Bad) else f"{type(err).__name__}: {err}")
-    d = a.get("diagnosis")
-    check(isinstance(d, dict) and isinstance(d.get("question"), str) and bool(d["question"].strip()),
-          "diagnosis needs a question")
-    if isinstance(d, dict):
-        opts = d.get("options")
-        correct = d.get("correct")
-        if check(isinstance(opts, list) and len(opts) == 3 and all(isinstance(x, str) for x in opts)
-                 and type(correct) is int and correct in (0, 1, 2),
-                 "diagnosis needs three options and a correct index"):
-            check(all(len(x) <= 150 for x in opts), "diagnosis options are limited to 150 chars")
-            lengths = [len(x) for x in opts]
-            check(lengths[correct] <= 1.5 * sorted(lengths)[1],
-                  "correct option is much longer than the others, which gives it away")
+                case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+    case["diagnosis"] = d = a["diagnosis"]
+    if run.shaped(isinstance(d, dict), "diagnosis needs a question"):
+        run.check(set(d) <= {"question", "options", "correct"},
+                  f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
+        run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
+        if run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
+                     "diagnosis needs three options and a correct index",
+                     shaped=lambda: isinstance(d["options"], list) and all(isinstance(x, str) for x in d["options"])):
+            run.check(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
+            lengths = [len(x) for x in d["options"]]
+            run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
+                      "correct option is much longer than the others, which gives it away")
     fix = None
-    if not fix_bad and check(isinstance(fix_sha, str) and bool(fix_sha.strip()), "fix is missing"):
-        try:
-            fix = gh.commit(repo, fix_sha)
-        except gh.NotFound as err:
-            errors.append(f"NotFound: {err}")
-    quote = a.get("quote")
+    if fix_named and run.shaped(isinstance(a.get("fix"), str) and bool(a["fix"].strip()), "fix is missing"):
+        with run.part():
+            fix = gh.commit(repo, a["fix"])
+    quoted = run.shaped(isinstance(a.get("quote"), str) and bool(a["quote"].strip()), "quote is missing")
     if fix is not None:
         msg = re.sub(r"\s+", " ", fix["commit"]["message"])
-        if check(isinstance(quote, str) and bool(quote.strip()), "quote is missing"):
-            clean_quote = re.sub(r"\s+", " ", quote).strip()
-            check(len(clean_quote) >= 15 and clean_quote in msg, "quote is not in the fix commit message")
-        fix_parents = fix.get("parents", [])
-        fix_parent = fix_parents[0]["sha"] if fix_parents else None
-        if not fix_parent:
-            errors.append("fix must have a parent")
-        fix_src = [f["filename"] for f in fix.get("files", []) if is_source(f["filename"])]
-        shown = [p for p in fix_src if p in shown_paths] or fix_src
-        has_fix_src = check(bool(shown), "fix touches no source file")
+        if quoted:
+            a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
+            run.check(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
+        has_parent = run.shaped(bool(fix["parents"]), "fix must have a parent")
+        fix_parent = fix["parents"][0]["sha"] if has_parent else None
+        fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
+        fix_shown = [p for p in fix_src if p in paths] or fix_src
+        run.check(bool(fix_shown), "fix touches no source file")
         fix_pr = pull(repo, fix)
         stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
-        check(stray is None, f"fix {stray}")
+        run.check(stray is None, f"fix {stray}")
         if pr and fix_pr and branch(pr) != branch(fix_pr):
-            happened = a.get("happened") if isinstance(a.get("happened"), str) else ""
-            check(a.get("twoBranches") is True and all(names(happened, p["base"]) for p in (pr, fix_pr)),
-                  f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
-                  'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
-                  "branches in happened")
+            run.check(lambda: a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
+                      f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
+                      'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
+                      "branches in happened")
         fixed = ref(repo, fix, fix_pr)
-        check(moment(fixed["date"]) >= start, "fix is older than the original")
-        fix_files = []
-        if fix_parent and has_fix_src:
-            for p in shown:
-                try:
-                    fix_files.append(diff_file(repo, fix_parent, fix["sha"], p))
-                except Bad as err:
-                    errors.append(str(err))
-        case["outcome"] = {"files": fix_files}
-    else:
-        check(isinstance(quote, str) and bool(quote.strip()), "quote is missing")
-    check(a.get("outcome") in ("revert", "hotfix"), "outcome must be revert or hotfix")
-    return case if files else None
+        end = moment(fixed["date"])
+        run.check(end >= start, "fix is older than the original")
+        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
+                           "quote": a["quote"], "files": []}
+        for p in fix_shown if fix_parent else []:
+            with run.part():
+                case["outcome"]["files"].append(diff_file(repo, fix_parent, fix["sha"], p))
+    run.check(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
+    return case
 
 
 def show(case: dict, blind: bool = False) -> None:
@@ -501,10 +470,20 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
-def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
-    """The file with plain line endings, or None if there was none. One that is there but blocked is an error."""
+def licence_text(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
+    """A licence or notice file with plain line endings. The game shows it word for word, so its encoding is not guessed."""
     try:
         return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
+    except UnicodeDecodeError as err:
+        raise Bad(f"{path} of {repo} is not UTF-8 text (byte 0x{err.object[err.start]:02x} at position {err.start}), and the tools do not "
+                  "guess how to read it. Add no case of this project, and ask in an issue. Cases of the projects that have a licence "
+                  "in the bundle can still be built again with --only") from err
+
+
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """The same, or None if there was no such file. One that is there but blocked is an error."""
+    try:
+        return licence_text(repo, sha, path, use_cache)
     except gh.NotFound as err:
         if getattr(err.__cause__, "code", 404) != 404:
             raise
@@ -516,19 +495,24 @@ def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
     return next((t for t in texts if t is not None), None)
 
 
+def licence_file(repo: str) -> dict:
+    """What GitHub names as the licence of the project: its `path` and its `html_url`. Not from the cache: the file can have
+    been moved, or the branch in its address renamed, since the last build."""
+    return gh.api(f"repos/{repo}/license", use_cache=False)
+
+
+def licence(repo: str, file: dict) -> dict:
+    sha = gh.head(repo)
+    return {
+        "spdx": REPOS[repo],
+        "url": file["html_url"],
+        "text": licence_text(repo, sha, file["path"]),
+        "notice": notice_at(repo, sha),
+    }
+
+
 def licences(repos: list[str]) -> dict:
-    out = {}
-    for repo in sorted(set(repos)):
-        # Not from the cache: the file can have been moved, or the branch in its address renamed, since the last build.
-        res = gh.api(f"repos/{repo}/license", use_cache=False)
-        sha = gh.head(repo)
-        out[repo] = {
-            "spdx": REPOS[repo],
-            "url": res["html_url"],
-            "text": gh.raw(repo, sha, res["path"]).replace("\r\n", "\n"),
-            "notice": notice_at(repo, sha),
-        }
-    return out
+    return {repo: licence(repo, licence_file(repo)) for repo in sorted(set(repos))}
 
 
 def split(cases: list[dict]) -> list[str]:
@@ -581,8 +565,9 @@ def retired(old: dict, cases: list[dict]) -> list[dict]:
 
 def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = False) -> list[str]:
     """Which of these cases would change shifts that players may already have, up to this season, and why. A case built by
-    --only may not go to another season at all. lib/game/daily.ts deals a season from the id, `since`, `kind` and
-    `difficulty` of its cases."""
+    --only may not go to another season at all, and `new` then has only the cases that were built. lib/game/daily.ts deals
+    a season, also one that is over, from the id, `since`, `kind` and `difficulty` of the cases in the bundle. The ones in
+    `retired` are never dealt: they are there for the saves of players who reviewed them."""
     before = {c["id"]: c for c in old}
     out = []
     for c in new:
@@ -601,6 +586,13 @@ def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = 
             elif only and key == "since":
                 out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. "
                            "Ask in an issue first. If it must change, build everything: python tools/build_cases.py")
+    built = {c["id"] for c in new}
+    for c in old if not only else []:
+        if c["id"] not in built and c.get("since", 1) <= season:
+            out.append(f"{c['id']} is in the bundle and would be taken out, which changes shifts players may already have "
+                       "(or, if it is the case of the tutorial, leaves the tutorial without its case). "
+                       f"Retiring it does the same. Put content/annotations/{c['id']}.json back, or correct it if it was rejected. "
+                       f'Only a case with "since": {season + 1} or later can be taken out now. If this one has to go, ask in an issue')
     return out
 
 
@@ -624,7 +616,11 @@ def replace_only(good: list[dict]) -> int:
     problems += check_bundle.offline(bundle, check_bundle.read_annotations(ANNOTATIONS))[0]
     if not problems:
         repos = {c["repo"] for c in cases}
-        added = licences(sorted(repos - set(texts)))
+        try:
+            added = licences(sorted(repos - set(texts)))
+        except Bad as err:
+            print(f"NOT WRITTEN: {err}")
+            return 1
         kept = {r: t for r, t in texts.items() if r in repos}
         new_texts = dict(sorted({**kept, **added}.items()))
         problems = check_bundle.licence_problems(new_texts, bundle)
@@ -732,7 +728,11 @@ def main() -> int:
                 return 1
             bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
             # Everything is fetched before anything is written, so new cases never ship with old licences.
-            texts = licences([c["repo"] for c in good])
+            try:
+                texts = licences([c["repo"] for c in good])
+            except Bad as err:
+                print(f"NOT WRITTEN: {err}")
+                return 1
             path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
             (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
             print("wrote content/cases.json and content/licenses.json")
