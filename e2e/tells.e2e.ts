@@ -1,6 +1,6 @@
 import type { GameCase } from '@/lib/game/types';
 import { CASES, CATEGORY_LABELS, TUTORIAL_CASE_ID } from '../lib/game/cases';
-import { addDays } from '../lib/game/daily';
+import { addDays, dailyCases } from '../lib/game/daily';
 import { button, dayWith, expect, expectReviewing, goTo, madeReview, openQueue, plainTitle, row, savedGame, seed, test, text } from './helpers';
 
 // Honesty rule: nothing before the verdict may tell a bug from a clean change.
@@ -81,6 +81,8 @@ test('a case that waits in today’s shift keeps what an older review of it says
   const shown = `${item.repo} ${plainTitle(item.title)} +${add} -${del} ${count(item.files.length, 'file')} ${LEVEL[item.difficulty]}`;
   await expect(row(page, item)).toHaveAccessibleName(/\. Not reviewed yet\.$/);
   expect(squash(await row(page, item).innerText())).toBe(squash(`${shown} In today’s shift`));
+  // The count above the list says the same as the rows and the filters under it.
+  await expect(text(page, `0 of ${CASES.length} reviewed.`)).toBeVisible();
 
   // The filters do not tell on it either.
   await page.getByRole('button', { name: /^Category: / }).click();
@@ -100,6 +102,34 @@ test('a case that waits in today’s shift keeps what an older review of it says
   await goTo(page, 'Practice');
   await expect(row(page, item)).toHaveAccessibleName(/Reviewed: Got through\.$/);
   await expect(row(page, item)).toContainText(CATEGORY_LABELS[item.category!]);
+  await expect(text(page, `1 of ${CASES.length} reviewed.`)).toBeVisible();
+});
+
+test.describe('a few minutes before midnight', () => {
+  const { day } = dayWith(['caught', 'got-through', 'false-alarm']);
+  const before = addDays(day, -1);
+  // A bug that the new shift deals and the old one did not.
+  const item = dailyCases(day).find((c) => c.kind === 'bug' && c.category && !dailyCases(before).some((b) => b.id === c.id))!;
+  test.use({ day: before, time: '23:50:00' });
+
+  test('a chosen category is let go when midnight deals its only case into the new shift', async ({ page }) => {
+    await seed(page, savedGame({ reviews: [madeReview(item, 'got-through', { day: addDays(day, -2), mode: 'practice' })] }));
+    await openQueue(page);
+    await goTo(page, 'Practice');
+    const category = CATEGORY_LABELS[item.category!];
+    await page.getByRole('button', { name: /^Category: / }).click();
+    await page.getByRole('menuitemradio', { name: category, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Category: ${category}` })).toBeVisible();
+    await expect(text(page, `1 of ${CASES.length} cases`, true)).toBeVisible();
+    await expect(row(page, item)).toHaveAccessibleName(/Reviewed: Got through\.$/);
+
+    await page.clock.fastForward('15:00');
+    await expect(row(page, item)).toHaveAccessibleName(/\. Not reviewed yet\.$/);
+    await expect(page.getByRole('button', { name: 'Category: All categories' })).toBeVisible();
+    await expect(text(page, `${CASES.length} cases`, true)).toBeVisible();
+    await expect(text(page, `0 of ${CASES.length} reviewed.`)).toBeVisible();
+    await expect(button(page, 'Clear')).toHaveCount(0);
+  });
 });
 
 test('the pages the server sends for a review are the same for every case but for the title of the change', async ({ request }) => {
