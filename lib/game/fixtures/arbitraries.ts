@@ -4,7 +4,10 @@ import { judge, points, type Decision, type Verdict } from '../scoring';
 import type { Review } from '../stats';
 import type { Difficulty, GameCase, LineRef } from '../types';
 
-/** Options for `fc.assert`: a fixed seed, so a run is the same everywhere and a failure can be repeated. */
+/**
+ * Options for `fc.assert`: a fixed seed, so a run is the same everywhere and a failure can be repeated.
+ * Always write `await fc.assert(...)`: it is asynchronous, and without `await` a failure can come after the test.
+ */
 export const runs = (numRuns: number) => ({ seed: 20261216, numRuns });
 
 export const VERDICTS: Verdict[] = ['caught', 'close', 'wrong-line', 'got-through', 'clean-approve', 'false-alarm'];

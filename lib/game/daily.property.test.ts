@@ -44,8 +44,8 @@ describe('day arithmetic', () => {
     fc.integer({ min: 1600, max: 2400 }).chain((y) => fc.constantFrom(`${y}-02-28`, `${y}-02-27`, `${y}-12-31`, `${y}-01-01`, `${y}-03-01`)),
   );
 
-  it('steps one day at a time through month ends, leap days and year ends', () => {
-    fc.assert(
+  it('steps one day at a time through month ends, leap days and year ends', async () => {
+    await fc.assert(
       fc.property(calendarDay, (key) => {
         const next = nextDay(key);
         expect(addDays(key, 1)).toBe(next);
@@ -57,8 +57,8 @@ describe('day arithmetic', () => {
     );
   });
 
-  it('counts the same days it steps, in one go or in two', () => {
-    fc.assert(
+  it('counts the same days it steps, in one go or in two', async () => {
+    await fc.assert(
       fc.property(calendarDay, fc.integer({ min: -3000, max: 3000 }), fc.integer({ min: -3000, max: 3000 }), (key, a, b) => {
         expect(dayIndex(addDays(key, a)) - dayIndex(key)).toBe(a);
         expect(addDays(addDays(key, a), b)).toBe(addDays(key, a + b));
@@ -67,8 +67,8 @@ describe('day arithmetic', () => {
     );
   });
 
-  it('starts a season every 28 days, counted from launch day', () => {
-    fc.assert(
+  it('starts a season every 28 days, counted from launch day', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: -50, max: 200 }), fc.nat({ max: SEASON_DAYS - 1 }), (season, offset) => {
         expect(seasonNumber(addDays(LAUNCH_DAY, (season - 1) * SEASON_DAYS + offset))).toBe(season);
       }),
@@ -98,8 +98,8 @@ describe('the time zone of the device', () => {
     expect(local).toEqual({ 'Pacific/Kiritimati': '2027-01-01', UTC: '2026-12-31', 'America/Los_Angeles': '2026-12-31' });
   });
 
-  it('names a local date the same way at any time of that day', () => {
-    fc.assert(
+  it('names a local date the same way at any time of that day', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...ZONES), day, fc.nat({ max: 23 }), fc.nat({ max: 59 }), (tz, key, hour, minute) => {
         setZone(tz);
         const [y, m, d] = key.split('-').map(Number);
@@ -109,8 +109,8 @@ describe('the time zone of the device', () => {
     );
   });
 
-  it('changes nothing about the days, their numbers or their packs', () => {
-    fc.assert(
+  it('changes nothing about the days, their numbers or their packs', async () => {
+    await fc.assert(
       fc.property(day, fc.integer({ min: -500, max: 500 }), (key, delta) => {
         const seen = ZONES.map((tz) => {
           setZone(tz);
@@ -124,8 +124,8 @@ describe('the time zone of the device', () => {
 });
 
 describe('the pack of a day', () => {
-  it('is the same however often it is dealt and whatever order the library is in', () => {
-    fc.assert(
+  it('is the same however often it is dealt and whatever order the library is in', async () => {
+    await fc.assert(
       fc.property(
         anyPool.chain((all) => fc.tuple(fc.constant(all), fc.shuffledSubarray(all, { minLength: all.length }))),
         day,
@@ -141,8 +141,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('has five different cases of the library, or all of them when there are fewer, easiest first', () => {
-    fc.assert(
+  it('has five different cases of the library, or all of them when there are fewer, easiest first', async () => {
+    await fc.assert(
       fc.property(anyPool, day, (all, key) => {
         const pack = dailyCases(key, all);
         expect(pack).toHaveLength(Math.min(DAILY_PACK_SIZE, all.length));
@@ -154,8 +154,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('never has the tutorial case in it', () => {
-    fc.assert(
+  it('never has the tutorial case in it', async () => {
+    await fc.assert(
       fc.property(pool({ min: 0, max: 12 }, { min: 0, max: 5 }), day, (all, key) => {
         const pack = dailyCases(key, [...all, makeCase(TUTORIAL_CASE_ID, 'bug')]);
         expect(ids(pack)).not.toContain(TUTORIAL_CASE_ID);
@@ -165,8 +165,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('has an Easy case, on every day of any season, when a quarter of each kind is Easy', () => {
-    fc.assert(
+  it('has an Easy case, on every day of any season, when a quarter of each kind is Easy', async () => {
+    await fc.assert(
       fc.property(bigPool, fc.integer({ min: -1, max: 30 }), (all, season) => {
         for (let d = 0; d < SEASON_DAYS; d++) {
           const key = addDays(LAUNCH_DAY, season * SEASON_DAYS + d);
@@ -177,8 +177,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('has an Easy case whenever a library of five or fewer has one', () => {
-    fc.assert(
+  it('has an Easy case whenever a library of five or fewer has one', async () => {
+    await fc.assert(
       fc.property(fc.array(difficulty, { minLength: 1, maxLength: 5 }), day, (levels, key) => {
         const all = levels.map((level, i) => makeCase(`c${i}`, i % 2 ? 'clean' : 'bug', { difficulty: level }));
         expect(dailyCases(key, all)[0].difficulty).toBe(Math.min(...levels) as Difficulty);
@@ -187,8 +187,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('shares no case with the day before in the same season, in a library the size of the real one', () => {
-    fc.assert(
+  it('shares no case with the day before in the same season, in a library the size of the real one', async () => {
+    await fc.assert(
       fc.property(bigPool, fc.integer({ min: -1, max: 30 }), (all, season) => {
         let before: string[] = [];
         for (let d = 0; d < SEASON_DAYS; d++) {
@@ -202,9 +202,9 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('shares no case with the day before when the season changes either, for the real library with any one case removed', () => {
+  it('shares no case with the day before when the season changes either, for the real library with any one case removed', async () => {
     const boundary = fc.integer({ min: 1, max: 130 }).map((n) => addDays(LAUNCH_DAY, n * SEASON_DAYS));
-    fc.assert(
+    await fc.assert(
       fc.property(boundary, fc.option(fc.constantFrom(...CASES)), (first, removed) => {
         const all = CASES.filter((c) => c !== removed);
         const before = ids(dailyCases(addDays(first, -1), all));
@@ -225,9 +225,9 @@ describe('the pack of a day', () => {
     expect(ids(dailyCases('2027-01-13', all)).filter((id) => before.includes(id))).toEqual([]);
   });
 
-  it('stays the same in this and every earlier season when cases for a later one are added', () => {
+  it('stays the same in this and every earlier season when cases for a later one are added', async () => {
     const since = fc.constantFrom(undefined, 1, 2, 3);
-    fc.assert(
+    await fc.assert(
       fc.property(
         pool({ min: 0, max: 30 }, { min: 0, max: 15 }, { since }),
         fc.integer({ min: 0, max: 4 }).chain((season) =>
@@ -250,8 +250,8 @@ describe('the pack of a day', () => {
     );
   });
 
-  it('deals a new case within its first season', () => {
-    fc.assert(
+  it('deals a new case within its first season', async () => {
+    await fc.assert(
       fc.property(bigPool, fc.tuple(difficulty, kind), fc.integer({ min: 2, max: 9 }), (all, [level, kindOfNew], season) => {
         const added = makeCase('new', kindOfNew, { difficulty: level, since: season });
         const dealt = Array.from({ length: SEASON_DAYS }, (_, d) => dailyCases(addDays(LAUNCH_DAY, (season - 1) * SEASON_DAYS + d), [...all, added]));
@@ -266,8 +266,8 @@ describe('a saved shift', () => {
   const saved = (all: GameCase[]) =>
     fc.array(fc.oneof(fc.constantFrom('gone-1', 'gone-2', ...ids(all)), fc.string()), { maxLength: 8 });
 
-  it('of any ids at all gives a full pack of different cases that exist, with the known ones in their order', () => {
-    fc.assert(
+  it('of any ids at all gives a full pack of different cases that exist, with the known ones in their order', async () => {
+    await fc.assert(
       fc.property(anyPool.chain((all) => fc.tuple(fc.constant(all), saved(all))), day, ([all, saveIds], key) => {
         const pack = ids(resolveShift(key, { day: key, ids: saveIds }, all));
         expect(new Set(pack).size).toBe(pack.length);
@@ -279,8 +279,8 @@ describe('a saved shift', () => {
     );
   });
 
-  it('does not change when it is saved and opened again, whatever was removed or reviewed', () => {
-    fc.assert(
+  it('does not change when it is saved and opened again, whatever was removed or reviewed', async () => {
+    await fc.assert(
       fc.property(anyPool.chain((all) => fc.tuple(fc.constant(all), saved(all), fc.subarray(['gone-1', 'gone-2', ...ids(all)]))), day, ([all, saveIds, done], key) => {
         const reviewed = new Set(done);
         const first = shiftIds(key, { day: key, ids: saveIds }, reviewed, all);
