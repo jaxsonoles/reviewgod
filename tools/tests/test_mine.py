@@ -223,6 +223,14 @@ class StopTests(unittest.TestCase):
         with mock.patch.object(gh, "search_commits", mock.Mock(side_effect=gh.BadToken("no"))), self.assertRaises(gh.BadToken):
             mine.mine_repo("a/b")
 
+    def test_a_damaged_file_in_the_cache_stops_the_miner_with_one_line(self):
+        path = Path("tools") / ".cache" / "abc.gz"
+        err = io.StringIO()
+        with mock.patch.object(gh, "search_commits", mock.Mock(side_effect=gh.DamagedCache(path))), \
+                mock.patch.object(mine, "bugs", lambda: mine.mine_repo("a/b")), contextlib.redirect_stderr(err):
+            self.assertEqual(mine.main(["bugs"]), 1)
+        self.assertEqual(err.getvalue(), f"{gh.DamagedCache(path)}\n")
+
 
 class PairTests(unittest.TestCase):
     def setUp(self):

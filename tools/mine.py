@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         commands[args[0]]()
-    except gh.BadToken as err:
+    except (gh.BadToken, gh.DamagedCache) as err:
         print(err, file=sys.stderr)
         return 1
     return 0
