@@ -107,7 +107,7 @@ export default function ReportScreen() {
             {list.map((r) => {
               const c = getCase(r.caseId);
               return c ? (
-                <PrRow key={r.caseId} item={c} review={r} onPress={() => router.push(reviewHref(c.id, isToday ? 'shift' : 'practice'))} />
+                <PrRow key={r.caseId} item={c} review={r} href={reviewHref(c.id, isToday ? 'shift' : 'practice')} />
               ) : null;
             })}
           </View>

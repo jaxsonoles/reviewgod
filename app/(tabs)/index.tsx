@@ -19,7 +19,6 @@ import { shiftNumber } from '@/lib/game/daily';
 import { CASES } from '@/lib/game/cases';
 import { stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
-import { router } from 'expo-router';
 import * as React from 'react';
 import { View } from 'react-native';
 
@@ -76,7 +75,7 @@ export default function QueueScreen() {
                   item={e.case}
                   review={e.review}
                   tag={i === shift.next ? 'Up next' : undefined}
-                  onPress={() => router.push(reviewHref(e.case.id, 'shift', { pos: i + 1 }))}
+                  href={reviewHref(e.case.id, 'shift', { pos: i + 1 })}
                 />
               ))}
             </View>

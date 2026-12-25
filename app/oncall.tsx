@@ -29,7 +29,6 @@ import { CASES, getCase } from '@/lib/game/cases';
 import { ERROR_BUDGET, onCallShareText, onCallState, type OnCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
-import { router } from 'expo-router';
 import { ArrowRight, Hourglass, Inbox, Radio, Shuffle, Siren, Trophy } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
@@ -104,7 +103,7 @@ export default function OnCallScreen() {
                   item={c}
                   review={counted ? r : { ...r, points: 0 }}
                   extra={counted ? undefined : <Text className="text-muted-foreground text-xs">Seen before</Text>}
-                  onPress={() => router.push(reviewHref(c.id, 'oncall', { run: r.run }))}
+                  href={reviewHref(c.id, 'oncall', { run: r.run })}
                 />
               ) : null;
             })}

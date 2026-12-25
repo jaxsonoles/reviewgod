@@ -12,6 +12,7 @@ import {
   heading,
   lineName,
   openQueue,
+  play,
   savedGame,
   seed,
   test,
@@ -165,9 +166,7 @@ test('a filter can be opened, chosen and closed from the keyboard', async ({ pag
   await expect(chosen).toBeFocused();
 });
 
-// Product bug: react-native-web leaves Enter on role="link" to the browser, which only follows real links with an
-// href. The game's rows, sidebar, sources and You page links have none, so no key opens them.
-test.fixme('Enter opens a pull request from the list', async ({ page }) => {
+test('Enter opens a pull request from the list', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
   await tabTo(page, page.getByRole('link', { name: /^Pull request 2\./ }));
@@ -175,7 +174,7 @@ test.fixme('Enter opens a pull request from the list', async ({ page }) => {
   await expectReviewing(page, plan[1].item);
 });
 
-test.fixme('Enter opens a screen from the sidebar', async ({ page }) => {
+test('Enter opens a screen from the sidebar', async ({ page }) => {
   await seed(page, savedGame());
   await openQueue(page);
   await tabTo(page, page.getByRole('navigation').getByRole('link', { name: 'Practice', exact: true }));
@@ -183,9 +182,28 @@ test.fixme('Enter opens a screen from the sidebar', async ({ page }) => {
   await expect(heading(page, 'Practice', 1)).toBeVisible();
 });
 
-// Product bug: every step of a review removes the button that had the focus and puts it nowhere, so a screen
-// reader falls silent on the verdict and starts again from the top of the page.
-test.fixme('the focus moves to the verdict when a review is sent', async ({ page }) => {
+test('Enter opens a screen from the You page', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto('/you');
+  await tabTo(page, page.getByRole('link', { name: /^How cases are made/ }));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/about');
+});
+
+test('Enter opens the You page from a medal', async ({ page }) => {
+  const item = caseWith(['caught'], (c) => c.outcome.type !== 'held' && c.outcome.daysLive > 366);
+  await seed(page, savedGame());
+  await page.goto(`/review/${item.id}`);
+  await play(page, { item, verdict: 'caught', decision: decisionFor(item, 'caught')! });
+  const medal = page.getByRole('link', { name: /^Commendation earned: / });
+  await expect(medal).toBeVisible();
+  // The notice leaves after a few seconds, too soon to look for it with Tab.
+  await medal.focus();
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Performance review', 1)).toBeVisible();
+});
+
+test('the focus moves to the verdict when a review is sent', async ({ page }) => {
   const item = caseWith(['got-through']);
   await seed(page, savedGame());
   await page.goto(`/review/${item.id}`);
@@ -193,5 +211,5 @@ test.fixme('the focus moves to the verdict when a review is sent', async ({ page
   await tabTo(page, button(page, 'Approve'));
   await page.keyboard.press('Enter');
   await expect(heading(page, 'It got through', 1)).toBeVisible();
-  await expect.poll(() => focused(page)).not.toBeNull();
+  await expect.poll(() => focused(page)).toBe('It got through');
 });

@@ -98,7 +98,7 @@ function ErrorView({
           <Button
             variant="ghost"
             size="sm"
-            role="link"
+            // A button, not a link: its address holds the details, which are worked out on a tap.
             accessibilityLabel="Report on GitHub, opens in your browser"
             onPress={() => Linking.openURL(errorIssueUrl(details())).catch(() => {})}>
             <Text>Report on GitHub</Text>

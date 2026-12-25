@@ -1,4 +1,5 @@
 import { DIFFICULTY_LABEL } from '@/components/game/verdict-meta';
+import { FOCUS_TARGET, type useMoveFocus } from '@/components/hooks/use-move-focus';
 import { TitleText } from '@/components/common/title-text';
 import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
@@ -11,7 +12,7 @@ import { View } from 'react-native';
  * Repo, title and size. Nothing here hints at the outcome: no number, because not every change had a pull
  * request, and no target branch, because every change that stood out on either one was a bug.
  */
-export function PrHeader({ item }: { item: GameCase }) {
+export function PrHeader({ item, titleRef }: { item: GameCase; titleRef?: ReturnType<typeof useMoveFocus> }) {
   const add = item.files.reduce((n, f) => n + f.add, 0);
   const del = item.files.reduce((n, f) => n + f.del, 0);
   const files = item.files.length;
@@ -22,11 +23,13 @@ export function PrHeader({ item }: { item: GameCase }) {
         <Text className="text-muted-foreground font-mono text-[13px]">{item.repo}</Text>
       </View>
       <TitleText
+        ref={titleRef}
+        {...FOCUS_TARGET}
         title={item.title}
         codeClassName="text-[17px]"
         role="heading"
         aria-level={1}
-        className="font-sans-semibold text-xl leading-7 tracking-tight"
+        className="web:outline-none font-sans-semibold text-xl leading-7 tracking-tight"
       />
       <View className="flex-row flex-wrap items-center gap-x-3 gap-y-2">
         <Badge variant="info">

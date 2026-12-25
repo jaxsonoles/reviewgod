@@ -32,10 +32,10 @@ mock.module('react-native', () => ({
   },
 }));
 mock.module('@/components/ui/button', () => ({
-  Button: ({ children, onPress }: { children?: React.ReactNode; onPress: () => void }) => {
+  Button: ({ children, onPress, role }: { children?: React.ReactNode; onPress: () => void; role?: string }) => {
     if (fake.brokenButtons) throw new Error('no styles');
     buttons.push(onPress);
-    return React.createElement('button', null, children);
+    return React.createElement('button', { role }, children);
   },
 }));
 mock.module('@/components/ui/icon', () => ({ Icon: () => null }));
@@ -81,6 +81,10 @@ describe('the error screens', () => {
     draw(ScreenErrorBoundary);
     buttons[REPORT]();
     expect(new URL(shared).searchParams.get('body')).toContain('Route: /practice');
+  });
+
+  it('have no link without an address, which Enter would not open on web', () => {
+    for (const Boundary of [ScreenErrorBoundary, ReviewErrorBoundary, AppErrorBoundary]) expect(draw(Boundary)).not.toContain('role="link"');
   });
 
   it.each([

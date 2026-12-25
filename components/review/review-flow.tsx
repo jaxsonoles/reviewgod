@@ -4,6 +4,7 @@ import { firstReview, type FlowMode } from '@/components/game/progress';
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
+import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
 import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
@@ -95,6 +96,9 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const [hintUsed, setHintUsed] = React.useState(carried.hintUsed);
   const [comment, setComment] = React.useState('');
   const [wrap, setWrap] = React.useState(!wide);
+  // Called here and not in the header, which is drawn anew when a window gets wide or narrow. The tutorial starts
+  // with its first step, above the title.
+  const titleRef = useMoveFocus({ when: !existing && mode !== 'tutorial' });
   // Guards against a double tap firing a decision twice before the next render.
   const decided = React.useRef(false);
   const recorded = React.useRef<Recorded | null>(null);
@@ -245,9 +249,9 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
 
   const info = (
     <View className="gap-6">
-      <PrHeader item={item} />
+      <PrHeader item={item} titleRef={titleRef} />
       <Description text={item.prompt} />
-      <TeammateHint caseId={item.id} hint={item.hint} used={hintUsed} onAsk={askTeammate} />
+      <TeammateHint caseId={item.id} hint={item.hint} used={hintUsed} selected={selected} onAsk={askTeammate} />
     </View>
   );
 

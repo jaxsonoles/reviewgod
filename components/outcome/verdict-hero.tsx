@@ -1,5 +1,6 @@
 import { TONE_BG, TONE_TEXT, VERDICT } from '@/components/game/verdict-meta';
 import { useCountUp } from '@/components/hooks/use-count-up';
+import { FOCUS_TARGET, type useMoveFocus } from '@/components/hooks/use-move-focus';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Verdict } from '@/lib/game/scoring';
@@ -17,6 +18,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+/** How the title comes in, in ms. `titleRef` has to wait for it. */
+const TITLE_IN = { delay: 120, duration: 280 };
+export const TITLE_ENTRANCE_MS = TITLE_IN.delay + TITLE_IN.duration;
+
 interface VerdictHeroProps {
   verdict: Verdict;
   points: number;
@@ -26,6 +31,7 @@ interface VerdictHeroProps {
   uncountedLabel: string;
   /** just decided: play the moment */
   fresh: boolean;
+  titleRef: ReturnType<typeof useMoveFocus>;
 }
 
 /** The icon lands: a springy pop when it went well, a short shake when it did not. */
@@ -49,7 +55,7 @@ function useLanding(tone: 'good' | 'warn' | 'bad', play: boolean) {
 }
 
 /** The verdict moment: big, quick, one line of why, and the points counting up. */
-export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh }: VerdictHeroProps) {
+export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh, titleRef }: VerdictHeroProps) {
   const meta = VERDICT[verdict];
   const reduced = useReducedMotion();
   const landing = useLanding(meta.tone, fresh && !reduced);
@@ -61,8 +67,13 @@ export function VerdictHero({ verdict, points, counted, uncountedLabel, fresh }:
       <Animated.View style={landing} className={cn('size-14 items-center justify-center rounded-2xl', TONE_BG[meta.tone])}>
         <Icon as={meta.icon} className={cn('size-7', TONE_TEXT[meta.tone])} />
       </Animated.View>
-      <Animated.View entering={FadeInDown.delay(120).duration(280).reduceMotion(ReduceMotion.System)} className="gap-2">
-        <Text role="heading" aria-level={1} className="font-sans-semibold text-[28px] leading-9 tracking-tight">
+      <Animated.View entering={FadeInDown.delay(TITLE_IN.delay).duration(TITLE_IN.duration).reduceMotion(ReduceMotion.System)} className="gap-2">
+        <Text
+          ref={titleRef}
+          {...FOCUS_TARGET}
+          role="heading"
+          aria-level={1}
+          className="web:outline-none font-sans-semibold text-[28px] leading-9 tracking-tight">
           {meta.title}
         </Text>
         <Text className="text-muted-foreground text-base leading-6">{meta.line}</Text>
