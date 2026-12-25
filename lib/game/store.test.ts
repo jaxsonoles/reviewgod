@@ -350,6 +350,43 @@ describe('useGame store', () => {
     expect(useGame.getState().onCall.run?.id).toBe(run2.id);
   });
 
+  it('updates onCall.best in addReview as soon as the current run ends without calling finishOnCall', () => {
+    useGame.getState().startOnCall();
+    const run1 = useGame.getState().onCall.run!;
+
+    // Two good reviews and two misses: run is still open, best stays null.
+    useGame.getState().addReview(makeReview({ caseId: run1.order[0], mode: 'oncall', run: run1.id, verdict: 'caught', points: 150 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[1], mode: 'oncall', run: run1.id, verdict: 'clean-approve', points: 100 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[2], mode: 'oncall', run: run1.id, verdict: 'got-through', points: 0 }));
+    useGame.getState().addReview(makeReview({ caseId: run1.order[3], mode: 'oncall', run: run1.id, verdict: 'false-alarm', points: 0 }));
+    expect(useGame.getState().onCall.best).toBeNull();
+
+    // Third miss ends the run and records the best in addReview itself.
+    useGame.getState().addReview(makeReview({ caseId: run1.order[4], mode: 'oncall', run: run1.id, verdict: 'wrong-line', points: 20 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 2, points: 270 });
+
+    // A short run cleared by answering its final case also updates best in addReview.
+    const [a, b, c] = CASES.slice(0, 3).map((x) => x.id);
+    useGame.setState({
+      reviews: [],
+      onCall: { run: { id: 'run-clear', startedAt: 2000, order: [a, b, c] }, best: { good: 2, points: 270 } },
+    });
+    useGame.getState().addReview(makeReview({ caseId: a, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 100 }));
+    useGame.getState().addReview(makeReview({ caseId: b, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 100 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 2, points: 270 });
+
+    useGame.getState().addReview(makeReview({ caseId: c, mode: 'oncall', run: 'run-clear', verdict: 'caught', points: 150 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
+
+    // A worse finished run does not overwrite the best, and a stale run id does not touch it.
+    useGame.setState({
+      reviews: [],
+      onCall: { run: { id: 'run-worse', startedAt: 3000, order: [a] }, best: { good: 3, points: 350 } },
+    });
+    useGame.getState().addReview(makeReview({ caseId: a, mode: 'oncall', run: 'run-worse', verdict: 'caught', points: 100 }));
+    expect(useGame.getState().onCall.best).toEqual({ good: 3, points: 350 });
+  });
+
   it('defers today’s unplayed shift cases in startOnCall using the saved pack when there is one', () => {
     const day = '2026-12-16';
     const customIds = CASES.slice(0, 5).map((c) => c.id);

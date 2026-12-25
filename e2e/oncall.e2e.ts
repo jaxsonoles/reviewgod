@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
 import { addDays, dailyCases } from '../lib/game/daily';
-import { isGood, type Verdict } from '../lib/game/scoring';
+import { isGood, points as scorePoints, type Verdict } from '../lib/game/scoring';
 import type { GameCase } from '@/lib/game/types';
 import {
   button,
@@ -159,6 +159,38 @@ test('the On call list shows only the pages counted in the run, matching handled
   await expect(text(page, 'You handled 3 pages first.')).toBeVisible();
   for (const c of pool.slice(0, 3)) await expect(row(page, c)).toBeVisible();
   await expect(row(page, pool[3])).toBeHidden();
+});
+
+test('leaving the last page of a run at the diagnosis question shows the new best on the Queue card', async ({ page }) => {
+  const finalCase = caseWith(['caught'], (c) => c.diagnosis !== null);
+  const firstCase = CASES.find((c) => c.id !== TUTORIAL_CASE_ID && c !== finalCase && decisionFor(c, c.kind === 'bug' ? 'caught' : 'clean-approve'))!;
+  const firstRev = madeReview(firstCase, firstCase.kind === 'bug' ? 'caught' : 'clean-approve', {
+    day: TODAY,
+    mode: 'oncall',
+    run: 'run-last',
+  });
+  await seed(
+    page,
+    savedGame({
+      reviews: [firstRev],
+      onCall: { run: { id: 'run-last', startedAt: 1000, order: [firstCase.id, finalCase.id] }, best: null },
+    })
+  );
+
+  await openQueue(page);
+  await expect(text(page, /Best run:/)).toBeHidden();
+  await button(page, 'Continue the run').click();
+  await expect(text(page, 'Page 2', true)).toBeVisible();
+  await decide(page, finalCase, decisionFor(finalCase, 'caught')!);
+  await expect(heading(page, finalCase.diagnosis!.question)).toBeVisible();
+
+  // Leave before answering the diagnosis question: commitOnLeave records the review and ends the run.
+  await page.goBack();
+  await expect(heading(page, 'Today’s shift')).toBeVisible();
+
+  const totalPoints = firstRev.points + scorePoints(finalCase, 'caught', { hintUsed: false, diagnosisCorrect: null });
+  await expect(text(page, `Best run: 2 handled well, ${totalPoints.toLocaleString('en-US')} pts`)).toBeVisible();
+  await expect.poll(async () => (await readSave(page)).state.onCall.best).toEqual({ good: 2, points: totalPoints });
 });
 
 test('a run can be left and picked up at the same page, with the same budget', async ({ page }) => {
