@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -244,32 +245,90 @@ class StopTests(unittest.TestCase):
                 mine.mine_repo("a/b")
             self.assertIs(caught.exception, error)
 
-    def test_searches_without_an_answer_are_counted_and_a_run_with_no_answer_at_all_fails(self):
-        none = {"items": []}
-        n = len(mine.PHRASES)
-        refused, unreached = gh.NotFound("x"), gh.Unreachable(gh.API + "search/commits", 6, TimeoutError())
-        nothing = f"GitHub answered none of the {2 * n} searches. Nothing was written.\n"
-        for name, answers, code, out, err in (
-            ("all", [none] * 2 * n, 0, "total 0\n", ""),
-            ("all but one", [unreached] + [none] * (2 * n - 1), 0, "total 0\n",
-             f"GitHub did not answer 1 of the {2 * n} searches, so there can be more to find.\n"),
-            ("only the last", [refused] * (2 * n - 1) + [none], 0, "total 0\n",
-             f"GitHub did not answer {2 * n - 1} of the {2 * n} searches, so there can be more to find.\n"),
-            ("none, refused", [refused] * 2 * n, 1, None, nothing),
-            ("none, no network", [unreached] * 2 * n, 1, None, nothing),
+    REFUSED, UNREACHED = gh.NotFound("x"), gh.Unreachable(gh.API + "search/commits", 6, TimeoutError())
+
+    def run_bugs(self, answers, earlier=(), found=()):
+        """The miner on two projects, with these answers to its searches, one pair for each hash in `found` and a file from an
+        earlier run. Returns its exit code, what it says on stderr, the total it tells and the hashes in the file."""
+        def pair(sha):
+            return {"original": {"sha": sha}, "fix": {"sha": FULL, "message": "x"}, "overlap": [], "restored": [], "size": 1, "isRevert": False}
+
+        real, projects = mine.mine_repo, iter([found, ()])
+
+        def mine_repo(repo, searches):
+            real(repo, searches)
+            return [pair(sha) for sha in next(projects)]
+
+        told, said = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "OUT", Path(tmp)), mock.patch.object(mine, "mine_repo", mine_repo), \
+                mock.patch.object(mine, "REPOS", {"a/b": "MIT", "a/c": "MIT"}), mock.patch.object(gh, "CACHE", Path("the-cache")), \
+                mock.patch.object(gh, "search_commits", mock.Mock(side_effect=answers)), \
+                contextlib.redirect_stdout(told), contextlib.redirect_stderr(said):
+            path = Path(tmp, "bugs.json")
+            path.write_text(earlier if isinstance(earlier, str) else json.dumps([pair(sha) for sha in earlier]), encoding="utf-8")
+            code = mine.main(["bugs"])
+            text = path.read_text(encoding="utf-8")
+            total = re.search(r"^total (\d+)$", told.getvalue(), re.M)
+            return (code, said.getvalue().replace(str(path), path.name), total and int(total[1]),
+                    text if isinstance(earlier, str) else sorted(c["original"]["sha"] for c in json.loads(text)))
+
+    def test_searches_that_were_refused_and_that_got_no_answer_are_counted_apart(self):
+        n, none = 2 * len(mine.PHRASES), {"items": []}
+        kept = " A refusal is kept in the-cache, so a later run does not ask again."
+        for name, answers, code, said in (
+            ("all answered", [none] * n, 0, ""),
+            ("one refused", [self.REFUSED] + [none] * (n - 1), 0,
+             f"Of {n} searches, GitHub refused 1 and gave no answer to 0, so there can be more to find.{kept}\n"),
+            ("two without an answer", [none] * (n - 2) + [self.UNREACHED] * 2, 0,
+             f"Of {n} searches, GitHub refused 0 and gave no answer to 2, so there can be more to find.\n"),
+            ("both", [self.REFUSED] * 3 + [self.UNREACHED] + [none] * (n - 4), 0,
+             f"Of {n} searches, GitHub refused 3 and gave no answer to 1, so there can be more to find.{kept}\n"),
+            ("all refused", [self.REFUSED] * n, 1,
+             f"Of {n} searches, GitHub refused {n} and gave no answer to 0, so it answered none. Nothing was written.{kept}\n"),
+            ("no network", [self.UNREACHED] * n, 1,
+             f"Of {n} searches, GitHub refused 0 and gave no answer to {n}, so it answered none. Nothing was written.\n"),
         ):
-            told, said = io.StringIO(), io.StringIO()
-            with self.subTest(name), tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "OUT", Path(tmp)), \
-                    mock.patch.object(mine, "REPOS", {"a/b": "MIT", "a/c": "MIT"}), \
-                    mock.patch.object(gh, "search_commits", mock.Mock(side_effect=answers)), \
-                    contextlib.redirect_stdout(told), contextlib.redirect_stderr(said):
-                found = Path(tmp, "bugs.json")
-                found.write_text("found earlier", encoding="utf-8")
-                self.assertEqual(mine.main(["bugs"]), code)
-                self.assertEqual(said.getvalue(), err)
-                self.assertEqual(found.read_text(encoding="utf-8"), "found earlier" if code else "[]")
-                self.assertEqual("total" in told.getvalue(), not code)
-                self.assertTrue(told.getvalue().endswith(out or ""))
+            with self.subTest(name):
+                self.assertEqual(self.run_bugs(answers), (code, said, None if code else 0, []))
+
+    def test_a_run_whose_searches_were_all_refused_ends_the_same_when_that_comes_from_the_cache(self):
+        asked = []
+
+        def urlopen(req, timeout=None):
+            asked.append(req)
+            raise urllib.error.HTTPError(req.full_url, 422, "no", Message(), None)
+
+        ends = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh, "CACHE", Path(tmp, "cache")), mock.patch.object(gh, "_token", "ghp_pretend"), \
+                mock.patch.object(gh, "_requests", 0), mock.patch("urllib.request.urlopen", urlopen), mock.patch("time.sleep"), \
+                mock.patch.object(mine, "REPOS", {"a/b": "MIT"}), mock.patch.object(mine, "OUT", Path(tmp, "out")):
+            for _ in range(2):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    ends.append((mine.main(["bugs"]), err.getvalue(), len(asked)))
+        self.assertEqual(ends[0], ends[1])
+        self.assertEqual((ends[0][0], ends[0][2]), (1, len(mine.PHRASES)))
+
+    def test_a_run_that_loses_searches_keeps_what_an_earlier_one_found_and_says_so(self):
+        n, none = 2 * len(mine.PHRASES), {"items": []}
+        lost = f"Of {n} searches, GitHub refused 0 and gave no answer to 1, so there can be more to find."
+        for name, answers, code, said, total, file in (
+            ("every search was answered", [none] * n, 0, "", 2, ["b", "c"]),
+            ("the first one was lost", [self.UNREACHED] + [none] * (n - 1), 0,
+             f"{lost} bugs.json keeps the pairs of an earlier run that this one did not find: 1.\n", 3, ["a", "b", "c"]),
+            ("the last one was lost", [none] * (n - 1) + [self.UNREACHED], 0,
+             f"{lost} bugs.json keeps the pairs of an earlier run that this one did not find: 1.\n", 3, ["a", "b", "c"]),
+            ("it was stopped half way", [none] * (n - 1) + [gh.RateLimited("used up")], 1, "used up\n", None, ["a", "b", "c"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.run_bugs(answers, ["a", "b"], ["b", "c"]),
+                                 (code, said, total, file))
+
+    def test_a_file_that_the_miner_did_not_write_is_left_alone(self):
+        for text in ("found earlier", "{}x", "[1]", '[{"original": {"sha": "a"}, "fix": {"sha": "b"}}]'):
+            with self.subTest(text):
+                self.assertEqual(self.run_bugs([], text), (1, "bugs.json is not a list of pairs that this tool wrote. Move it away and run this "
+                                                              "again. Nothing was written.\n", None, text))
 
     def test_a_refusal_after_the_search_stops_the_miner_with_one_line(self):
         found = {"items": [{"sha": FULL, "commit": {"message": f"This reverts commit {fakes.ORIGINAL}"}}]}

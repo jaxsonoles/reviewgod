@@ -16,6 +16,7 @@ import json
 import random
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import gh
@@ -57,6 +58,10 @@ SHA_REF = re.compile(
 PR_REF = re.compile(
     r"(?:regress(?:ion|ed)?|reverts?|introduced|broken|broke|caused)"
     rf"(?:{LINK}|[^.\n]){{0,40}}?(?:#|/pull/|\bgh-)(\d{{2,6}})\b", re.I)
+
+
+class NotAList(Exception):
+    """The file that the pairs go to has something else in it."""
 
 
 def elsewhere(repo: str, text: str) -> bool:
@@ -189,18 +194,18 @@ def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
             "original": slim(orig, repo), "fix": slim(fix, repo)}
 
 
-def mine_repo(repo: str, answered: list[bool] | None = None) -> list[dict]:
-    """The pairs of one project. Whether GitHub answered goes on the list `answered`, once for each search."""
-    answered = [] if answered is None else answered
+def mine_repo(repo: str, searches: Counter | None = None) -> list[dict]:
+    """The pairs of one project. What became of each search is counted in `searches`: answered, refused or unanswered."""
+    searches = Counter() if searches is None else searches
     jobs = {}
     for phrase in PHRASES:
         for page in (1, 2, 3):
             try:
                 res = gh.search_commits(f"repo:{repo} {phrase}", page)
-            except (gh.NotFound, gh.Unreachable):
-                answered.append(False)
+            except (gh.NotFound, gh.Unreachable) as err:
+                searches["refused" if isinstance(err, gh.NotFound) else "unanswered"] += 1
                 break
-            answered.append(True)
+            searches["answered"] += 1
             for item in res["items"]:
                 msg = item["commit"]["message"]
                 for m in SHA_REF.finditer(msg):
@@ -231,22 +236,52 @@ def score(c: dict) -> float:
     return s
 
 
+def found_earlier(path: Path) -> dict[tuple[str, str], dict]:
+    """The pairs in the file of an earlier run, by their two commits."""
+    if not path.exists():
+        return {}
+    try:
+        pairs = {(c["original"]["sha"], c["fix"]["sha"]): c for c in json.loads(path.read_text(encoding="utf-8"))}
+        for c in pairs.values():
+            score(c)
+    except (ValueError, KeyError, TypeError) as err:
+        raise NotAList(f"{path} is not a list of pairs that this tool wrote. Move it away and run this again. Nothing was written.") from err
+    return pairs
+
+
 def bugs() -> int:
+    """Until every search was answered, the file keeps the pairs of an earlier run that this one did not find: they can be what the
+    missing answers would have had. So a run that loses searches, or is stopped half way, never makes it poorer."""
     OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / "bugs.json"
+    earlier = found_earlier(path)
     allc: list[dict] = []
-    answered: list[bool] = []
+    searches: Counter = Counter()
+
+    def write() -> None:
+        path.write_text(json.dumps(sorted([*allc, *earlier.values()], key=score, reverse=True), indent=1), encoding="utf-8")
+
     for repo in REPOS:
-        allc += mine_repo(repo, answered)
-        allc.sort(key=score, reverse=True)
-        if any(answered):  # or an empty list would take the place of what an earlier run found
-            (OUT / "bugs.json").write_text(json.dumps(allc, indent=1), encoding="utf-8")
-    missed = answered.count(False)
-    if missed and missed == len(answered):
-        print(f"GitHub answered none of the {missed} searches. Nothing was written.", file=sys.stderr)
-        return 1
-    if missed:
-        print(f"GitHub did not answer {missed} of the {len(answered)} searches, so there can be more to find.", file=sys.stderr)
-    print("total", len(allc))
+        new = mine_repo(repo, searches)
+        allc += new
+        for c in new:
+            earlier.pop((c["original"]["sha"], c["fix"]["sha"]), None)
+        if searches["answered"]:
+            write()
+    refused, unanswered = searches["refused"], searches["unanswered"]
+    if refused or unanswered:
+        said = f"Of {searches.total()} searches, GitHub refused {refused} and gave no answer to {unanswered}"
+        kept = f" A refusal is kept in {gh.CACHE}, so a later run does not ask again." if refused else ""
+        # The same for a refusal that comes from the cache: this run has nothing to show either way.
+        if not searches["answered"]:
+            print(f"{said}, so it answered none. Nothing was written.{kept}", file=sys.stderr)
+            return 1
+        old = f" {path.name} keeps the pairs of an earlier run that this one did not find: {len(earlier)}." if earlier else ""
+        print(f"{said}, so there can be more to find.{old}{kept}", file=sys.stderr)
+    else:
+        earlier.clear()
+        write()
+    print("total", len(allc) + len(earlier))
     return 0
 
 
@@ -300,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         return commands[args[0]]() or 0
-    except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable) as err:
+    except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable, NotAList) as err:
         print(err, file=sys.stderr)
         return 1
 

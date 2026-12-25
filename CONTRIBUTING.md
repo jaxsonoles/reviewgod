@@ -61,6 +61,8 @@ python tools/mine.py bugs     # writes content/candidates/bugs.json
 python tools/mine.py clean    # writes content/candidates/clean.json
 ```
 
+When GitHub refuses or does not answer some searches, `bugs` says how many. The file then also keeps the pairs of an earlier run that this one did not find.
+
 ### Write it
 
 1. Copy `content/annotations/django-shallow-where-clone.json` to a new file in the same folder. Name it `<project>-<short-slug>.json`. The slug must not give the bug away.
