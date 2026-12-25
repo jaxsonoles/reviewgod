@@ -156,6 +156,8 @@ const LABELS = new Set(['aria-label', 'aria-labelledby', 'accessibilityLabel', '
 const NONE = 'no role';
 const UNKNOWN = 'a role that this test cannot find out';
 
+const isFalse = ({ initializer }: ts.JsxAttribute) => !!initializer && ts.isJsxExpression(initializer) && initializer.expression?.kind === ts.SyntaxKind.FalseKeyword;
+
 type Element = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
 type Read = (path: string) => string | undefined;
 
@@ -181,7 +183,11 @@ function rolesIn(value: ts.Node | undefined): string[] {
   return value.getText() === 'undefined' ? [NONE] : [UNKNOWN];
 }
 
-const nameOf = (p: ts.ObjectLiteralElementLike) => (p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : undefined);
+/** The name of a prop in an object: `role`, `'role'` or `['role']`. */
+function nameOf({ name }: ts.ObjectLiteralElementLike): string | undefined {
+  const key = name && ts.isComputedPropertyName(name) ? name.expression : name;
+  return key && (ts.isIdentifier(key) ? key === name : ts.isStringLiteralLike(key)) ? (key as ts.Identifier | ts.StringLiteralLike).text : undefined;
+}
 const roleOfObject = (o: ts.ObjectLiteralExpression) => {
   const role = o.properties.find((p) => nameOf(p) === 'role') ?? o.properties.find((p) => nameOf(p) === 'accessibilityRole');
   return role && rolesIn(ts.isPropertyAssignment(role) ? role.initializer : undefined);
@@ -198,15 +204,20 @@ function rolesOf(element: Element, file: string, read: Read): string[] {
   for (const spread of element.attributes.properties.filter(ts.isJsxSpreadAttribute)) {
     const { expression } = spread;
     const from = ts.isIdentifier(expression) ? find(tree, isDeclared).find((d) => d.name?.getText() === expression.text) : expression;
-    const objects = from && !ts.isFunctionDeclaration(from) ? find(from, ts.isObjectLiteralExpression) : [];
+    // Not an object that is the value of a prop, as in `{ style: { role: 'button' } }`. `Platform.select({ web: … })` is one.
+    const isValue = ({ parent }: ts.Node) => ts.isPropertyAssignment(parent) && !ts.isCallExpression(parent.parent.parent);
+    const isProps = (o: ts.Node): boolean => o === from || (!isValue(o) && isProps(o.parent));
+    const objects = from && !ts.isFunctionDeclaration(from) ? find(from, ts.isObjectLiteralExpression).filter(isProps) : [];
     const roles = objects.flatMap((o) => roleOfObject(o) ?? []);
     if (roles.length) return roles;
   }
 
-  const roles = rolesOfComponent(element.tagName.getText(), tree, file, read);
+  // Without an address an `a` is a plain box.
+  const tag = element.tagName.getText();
+  const roles = tag === 'a' && !own('href') && !element.attributes.properties.some(ts.isJsxSpreadAttribute) ? [NONE] : rolesOfComponent(tag, tree, file, read);
   // `<Link asChild><Pressable /></Link>`: the one inside gets what the one outside has.
   const outside = ts.isJsxOpeningElement(element) ? element.parent.parent : element.parent;
-  if (roles.includes(NONE) && ts.isJsxElement(outside) && outside.openingElement.attributes.properties.some((p) => p.name?.getText() === 'asChild'))
+  if (roles.includes(NONE) && ts.isJsxElement(outside) && outside.openingElement.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === 'asChild' && !isFalse(p)))
     return rolesOf(outside.openingElement, file, read);
   return roles;
 }
@@ -239,8 +250,10 @@ function rolesOfComponent(tag: string, tree: ts.SourceFile, file: string, read: 
 /**
  * Every label in a source file on something that cannot have a name on web. It reads the code without running it, so it
  * does not see: a role or a label that is put together at run time or comes in with props from somewhere else; that a
- * component got its role from a condition (a `Main` inside a `Main` is a plain box); a later spread that takes a role
- * away; what a package does with a label, for which it trusts the list above; a label that says less than what it hides.
+ * role in a spread object is only there on a condition, as in `{...(on ? { role: 'img' } : {})}` (a `Main` inside a
+ * `Main` is a plain box); an `asChild` that turns out to be false; a later spread that takes a role away; what a package
+ * does with a label, for which it trusts the list above; a label that says less than what it hides, or the same as the
+ * text in it.
  * What a browser makes of it all is tested in e2e/aria.e2e.ts, on the screens it goes to.
  */
 function unnamed(file: string, source: string, read: Read = fromDisk): string[] {
@@ -290,6 +303,10 @@ describe('labels for screen readers', () => {
     ['a role made elsewhere', '<View role={role} aria-label="Close" />', ['aria-label on View, with a role that this test cannot find out']],
     ['a plain tag', '<div aria-label="Close" />', ['aria-label on div, with no role']],
     ['an object without a role', "const p = { 'aria-label': 'Close', tabIndex: 0 };", ['aria-label in an object, with no role']],
+    ['an object with a key in brackets', "const p = { ['aria-label']: 'Close' };", ['aria-label in an object, with no role']],
+    ['a role inside another prop', "const p = { style: { role: 'button' } }; <View {...p} aria-label=\"Close\" />", ['aria-label on View, with no role']],
+    ['a link that keeps its role', "import { Link } from 'expo-router'; <Link asChild={false}><View aria-label=\"Close\" /></Link>", ['aria-label on View, with no role']],
+    ['a link without an address', '<a aria-label="Close">Close</a>', ['aria-label on a, with no role']],
     ['a component that is a box', "import { Card } from './chip'; <Card aria-label=\"Close\" />", ['aria-label on Card, with no role']],
     ['a component from an unknown package', "import { Map } from 'maps'; <Map aria-label=\"Here\" />", ['aria-label on Map, with a role that this test cannot find out']],
   ])('would not be, for %s', (_, source, expected) => {
@@ -305,6 +322,11 @@ describe('labels for screen readers', () => {
     '<TextInput accessibilityLabel="Comment" />',
     '<Image accessibilityLabel="A pager" />',
     '<button aria-label="Close" />',
+    '<a href="/" aria-label="Home" />',
+    "<View {...Platform.select({ web: { role: 'img' } })} aria-label=\"Close\" />",
+    "const p = { ['role']: 'img', ['aria-label']: 'Close' };",
+    "const p = on ? { role: 'img' } : { role: 'group' }; <View {...p} aria-label=\"Close\" />",
+    "import { Link } from 'expo-router'; <Link asChild={true}><Pressable aria-label=\"Close\" /></Link>",
     "const p = { role: 'region' as const, 'aria-label': 'Licence text' };",
     "import { Chip } from '@/components/x/chip'; <Chip aria-label=\"Close\" />",
     "import { Area } from './area'; <Area accessibilityLabel=\"Loading\" />",
