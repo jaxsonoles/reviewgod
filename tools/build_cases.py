@@ -407,13 +407,14 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     left_out = sorted(set(src) - set(paths))
     if left_out:
         run.note(f"  note {a['id']}: source files not shown: {left_out}")
-    subject = orig["commit"]["message"].split("\n")[0]
+    title = re.sub(r"\s*\(#\d+\)\s*$", "", orig["commit"]["message"].split("\n")[0])
+    run.check(bool(title.strip()), "original has no title: the first line of its message is empty or only a number")
     pr = pull(repo, orig)
     stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
     run.check(stray is None, f"original {stray}")
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
-        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
+        "title": title,
         "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
         "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
         "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
@@ -468,8 +469,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         if quoted:
             a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
             run.check(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
-        has_parent = run.shaped(bool(fix["parents"]), "fix must have a parent")
-        fix_parent = fix["parents"][0]["sha"] if has_parent else None
+        fix_parent = fix["parents"][0]["sha"] if run.check(len(fix["parents"]) == 1, "fix must have one parent") else None
         fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
         fix_shown = [p for p in fix_src if p in paths] or fix_src
         run.check(bool(fix_shown), "fix touches no source file")
@@ -482,6 +482,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                       'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
                       "branches in happened")
         fixed = ref(repo, fix, fix_pr)
+        run.check(bool(fixed["subject"].strip()), "fix has no title: the first line of its message is empty")
         end = moment(fixed["date"])
         run.check(end >= start, "fix is older than the original")
         days = (end - start).days

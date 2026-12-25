@@ -260,6 +260,21 @@ class BugCaseTests(BuildCase):
                 self.commit(ORIGINAL)["parents"] = parents
                 self.rejects(bug(), "original must have one parent")
 
+    def test_the_fix_must_have_exactly_one_parent(self):
+        for parents in ([], [{"sha": FIX_PARENT}, {"sha": HEAD}], [{"sha": FIX_PARENT}, {"sha": HEAD}, {"sha": PARENT}]):
+            with self.subTest(parents=len(parents)):
+                self.commit(FIX)["parents"] = parents
+                self.rejects(bug(), "^fix must have one parent$")
+
+    def test_both_commits_need_a_title(self):
+        for name, sha, messages in (("original", ORIGINAL, ("", " \n\nText.", "(#77)", " (#77)\n\nText.")), ("fix", FIX, (" \n\n" + bug()["quote"],))):
+            message = self.commit(sha)["commit"]["message"]
+            for untitled in messages:
+                self.commit(sha)["commit"]["message"] = untitled
+                with self.subTest(name=name, message=untitled):
+                    self.rejects(bug(), f"^{name} has no title: ")
+            self.commit(sha)["commit"]["message"] = message
+
     def test_only_source_files_the_change_touched_can_be_shown(self):
         for path in ("tests/test_core.py", "src/click/never_touched.py"):
             with self.subTest(path=path):
