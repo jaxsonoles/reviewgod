@@ -141,7 +141,7 @@ When the builder refuses, it writes nothing and says why:
 
 If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and `content/licenses.json`, and run the builder again.
 
-Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day. The builder refuses such a change when players may already have shifts with the case. A season counts from three days before it begins.
+Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day. The builder refuses such a change, and a full build that leaves a case out, when players may already have shifts with the case. A season counts from three days before it begins.
 
 ### The blind review
 
@@ -182,7 +182,7 @@ The same steps work for the next pull request.
 
 GitHub Actions runs the workflow, the tools and the tests as they are in the pull request. If a pull request also changes `.github/workflows/`, `tools/` or a test, green checks prove nothing about its cases, because they are its own version of the checks. Read those changes first. Then rebuild the bundle on your own computer before you merge, with the tools from `master` unless you have read and want the new ones.
 
-To add new cases, retire a case or bring in the newest licence texts, build everything with `python tools/build_cases.py`. It reads every case again, which takes several minutes the first time, and writes nothing when one of them no longer builds. Most often that is a clean case whose lines were changed upstream: correct it, or retire it by moving its annotation out of `content/annotations/`. Until then, `--only` still works for the other cases, also for new ones. Run `bun run check:schedule` afterwards: it fails when shifts change that players may already have.
+To add new cases, retire a case or bring in the newest licence texts, build everything with `python tools/build_cases.py`. It reads every case again, which takes several minutes the first time, and writes nothing when one of them no longer builds. Most often that is a clean case whose lines were changed upstream: correct it, or retire it by moving its annotation out of `content/annotations/`. A case can only be retired before its season begins, or counts as begun: after that the builder refuses, because a season is dealt from the cases in the bundle, and a retired case only leaves the facts behind that saves need. Until then, `--only` still works for the other cases, also for new ones. Run `bun run check:schedule` afterwards: it fails when shifts change that players may already have.
 
 To take back a correction that was merged, revert it and then build its case again with `--only ID`. A revert alone also puts the old day of the build back, and the checks refuse a bundle that is older than the one on `master`.
 

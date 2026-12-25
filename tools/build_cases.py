@@ -548,8 +548,9 @@ def retired(old: dict, cases: list[dict]) -> list[dict]:
 
 def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = False) -> list[str]:
     """Which of these cases would change shifts that players may already have, up to this season, and why. A case built by
-    --only may not go to another season at all. lib/game/daily.ts deals a season from the id, `since`, `kind` and
-    `difficulty` of its cases."""
+    --only may not go to another season at all, and `new` then has only the cases that were built. lib/game/daily.ts deals
+    a season, also one that is over, from the id, `since`, `kind` and `difficulty` of the cases in the bundle. The ones in
+    `retired` are never dealt: they are there for the saves of players who reviewed them."""
     before = {c["id"]: c for c in old}
     out = []
     for c in new:
@@ -568,6 +569,12 @@ def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = 
             elif only and key == "since":
                 out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. "
                            "Ask in an issue first. If it must change, build everything: python tools/build_cases.py")
+    built = {c["id"] for c in new}
+    for c in old if not only else []:
+        if c["id"] not in built and c.get("since", 1) <= season:
+            out.append(f"{c['id']} is in the bundle and would be taken out, which changes shifts players may already have. "
+                       f"Retiring it does the same. Put content/annotations/{c['id']}.json back, or correct it if it was rejected. "
+                       f'Only a case with "since": {season + 1} or later can be taken out now. If this one has to go, ask in an issue')
     return out
 
 

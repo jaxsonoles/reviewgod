@@ -472,6 +472,28 @@ class MainTests(unittest.TestCase):
                 self.assertIn("Put it back, or ask in an issue", out)
         self.assertEqual(self.run_main()[0], 0)  # in season 1 nobody has been dealt it yet
 
+    def test_a_case_is_not_taken_out_of_a_season_that_begins_within_three_days(self):
+        self.annotate(fakes.bug(id="another-case", since=1))
+        gone = self.annotate(fakes.bug(since=2))
+        self.assertEqual(self.run_main("--reshuffle")[0], 0)
+        before = self.both()
+        for rejected in (False, True):  # its file is gone, or --skip-bad leaves it out
+            self.annotate(fakes.bug(since=2, why="")) if rejected else Path(gone).unlink()
+            args = ["--skip-bad"] if rejected else []
+            with self.subTest(rejected=rejected):
+                self.at("2027-01-10T09:00:00")
+                code, out = self.run_main(*args)
+                self.assertEqual((code, self.both()), (1, before), out)
+                self.assertIn("NOT WRITTEN: this would change shifts already dealt:\n  - click-total-none is in the bundle and would be taken out", out)
+                self.assertIn("Put content/annotations/click-total-none.json back", out)
+                self.assertIn('Only a case with "since": 3 or later can be taken out now', out)
+                self.assertNotIn("another-case is", out)
+                self.at("2027-01-09T09:00:00")  # four days before
+                self.assertEqual(self.run_main(*args)[0], int(rejected))
+                self.assertEqual([c["id"] for c in self.read_bundle()["retired"]], ["click-total-none"])
+            for path, content in zip((self.bundle, self.licences), before):
+                path.write_bytes(content)
+
     def test_reshuffle_writes_it_anyway(self):
         self.annotate(fakes.bug(since=1))
         self.keep_old_bundle()
