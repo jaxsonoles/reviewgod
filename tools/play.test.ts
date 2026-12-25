@@ -94,10 +94,10 @@ describe('finding the file for a path', () => {
     expect(resolveFile(dist, '/' + 'a/'.repeat(20_000))).toBeNull();
   });
 
-  it('stays inside the export for any mix of path pieces', () => {
+  it('stays inside the export for any mix of path pieces', async () => {
     const piece = fc.constantFrom('..', '.', '', 'secret', 'secret.txt', 'dist', 'dist-old', 'index.html', 'practice', 'assets', '\0', 'C:', '%2e%2e');
     const path = fc.array(fc.tuple(fc.constantFrom('/', '\\', '//'), piece), { maxLength: 6 }).map((p) => p.flat().join(''));
-    fc.assert(
+    await fc.assert(
       fc.property(path, (p) => {
         const file = resolveFile(dist, p);
         return file === null || file.startsWith(dist + sep);

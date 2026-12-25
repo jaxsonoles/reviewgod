@@ -16,5 +16,7 @@ export function wrappedIndentWidth(indent: number, fontScale: number, availableW
   const raw = indent * CHAR_WIDTH * scale;
   if (!Number.isFinite(availableWidth)) return raw;
   const cap = availableWidth * MAX_WRAP_INDENT_SHARE;
-  return (cap * raw) / (cap + raw);
+  // The same as (cap * raw) / (cap + raw), written so that a huge or endless indent gives the cap
+  // and not Infinity or NaN.
+  return cap / (1 + cap / raw);
 }
