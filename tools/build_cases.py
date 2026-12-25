@@ -232,6 +232,11 @@ def names_commit(sha: str, c: dict) -> bool:
     return c["sha"].startswith(sha.lower())
 
 
+def is_line(x: object) -> bool:
+    """Whether it can point at a line. In Python True == 1.0 == 1, but the bundle would have what the annotation has."""
+    return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
@@ -353,6 +358,14 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if a["kind"] == "clean":
         run.check(a.get("answer", []) == [], "clean cases have no answer line")
         run.check(a.get("near", []) == [], "clean cases have no near lines")
+    lines: dict[str, list[dict]] = {"answer": [], "near": []}
+    for key in lines:
+        for x in a.get(key, []) if counted.get(key) else []:
+            if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}"):
+                lines[key].append(x)
+    answers = [(x["path"], x["side"], x["line"]) for x in lines["answer"]]
+    for x in lines["near"]:
+        run.check((x["path"], x["side"], x["line"]) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
     links()
     orig = None
     if repo_ok and named:
@@ -417,7 +430,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         return case
     run.check(lambda: a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
     for key in ("answer", "near"):
-        for x in a.get(key, []) if counted[key] and files else []:
+        for x in lines[key] if files else []:
             with run.part():
                 find(files, x)
                 case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})

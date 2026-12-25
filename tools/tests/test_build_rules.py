@@ -283,7 +283,7 @@ class BugCaseTests(BuildCase):
     def test_answer_and_near_lines_must_match_the_diff(self):
         wrong = {"path": PATH, "side": "old", "line": 2, "code": "if items:"}
         self.rejects(bug(answer=[wrong]), "annotation says")
-        self.rejects(bug(near=[wrong]), "annotation says")
+        self.rejects(bug(near=[{**wrong, "side": "new"}]), "annotation says")
 
     def test_near_lines_are_optional(self):
         a = bug()
@@ -412,6 +412,29 @@ class BugCaseTests(BuildCase):
                     self.hub.asked.clear()
                     self.rejects(bug(**{field: value}), why)
                     self.assertEqual(self.hub.asked, [])
+
+    def test_a_line_has_a_path_a_side_a_number_and_its_code_and_nothing_is_asked_for_before_that_is_known(self):
+        right = {"answer": bug()["answer"][0], "near": bug()["near"][0]}
+        for field, line in right.items():
+            wrong = [{**line, "line": n} for n in (True, 2.0, "2", None)] + [{**line, k: None} for k in ("path", "side", "code")]
+            wrong += [{k: v for k, v in line.items() if k != left_out} for left_out in line] + [5, None, "path", []]
+            for x in wrong:
+                with self.subTest(field=field, line=x):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: [line, x]}), f"^{field} needs a path, a side and code, each a text, and a line that is a whole number: ")
+                    self.assertEqual(self.hub.asked, [])
+
+    def test_true_is_not_line_1(self):
+        first = {"path": PATH, "side": "new", "line": 1, "code": "def total(items):"}
+        self.assertEqual(self.build(bug(near=[first]))["near"], [{"path": PATH, "side": "new", "line": 1}])
+        self.rejects(bug(near=[{**first, "line": True}]), "^near needs .* a whole number")
+
+    def test_a_line_is_not_both_an_answer_and_a_near_line(self):
+        for code in ("if items is None:", "  if items is None:"):
+            self.hub.asked.clear()
+            self.rejects(bug(near=[*bug()["near"], {**bug()["answer"][0], "code": code}]),
+                         rf"^{re.escape(PATH)}:2 \(old\) is both an answer and a near line$")
+            self.assertEqual(self.hub.asked, [])
 
     def test_true_is_not_a_difficulty(self):
         self.rejects(bug(difficulty=True), "difficulty")
