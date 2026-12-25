@@ -364,6 +364,30 @@ describe('the notes a tab keeps outside the save', () => {
       expect(notes()).toEqual(NONE);
     });
 
+    it('go only once with a reset whose mark cannot be stored, also after a reload', async () => {
+      openTab().getState().reset();
+      await settle();
+      const setItem: KeyedStorage['setItem'] = async (name, value) => {
+        if (name === 'got-through-game.reset') throw new Error('full');
+        await shared.setItem(name, value);
+      };
+      const tab = await openWatchedTab({ raw: { ...shared, setItem }, away: true });
+      tab.getState().reset();
+      expect(notes()).toEqual(NONE);
+      makeNotes();
+      await settle();
+      await tab.persist.rehydrate();
+      expect(notes()).toEqual(KEPT);
+      const reloaded = openTab();
+      clearNotesOnReset(reloaded);
+      await settle();
+      expect(notes()).toEqual(KEPT);
+
+      openTab().getState().reset();
+      await settle();
+      expect(notes()).toEqual(NONE);
+    });
+
     it('stay if made since the reset, when Back leads to a page of this tab that was frozen before it', async () => {
       openTab().getState().reset();
       await settle();

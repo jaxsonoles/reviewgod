@@ -682,7 +682,13 @@ export function createSafePersistStorage(
     try {
       await raw.setItem(RESET_NAME, mark);
     } catch {
-      // The reset itself is stored, and this tab knows of it. Other tabs load the empty save and keep their notes.
+      // The reset itself is stored, and this tab knows of it. Other tabs load the empty save and keep their notes. The
+      // mark of an earlier reset has to go, or this tab would take that for another one. A missing mark is no reset.
+      try {
+        await raw.removeItem(RESET_NAME);
+      } catch {
+        // Then this tab clears its notes once more on its next load.
+      }
     }
   };
 
