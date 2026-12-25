@@ -194,10 +194,14 @@ describe('errorDetails', () => {
 
   it.each(['?', '/', '\\', ':', 'a:', '~', '@', "'", 'a ', 'at ', 'C:/', '1.', '\n', 'at f (a.js:1:1', 'f@https://'])('is quick on a huge text of %j', (piece) => {
     const huge = piece.repeat(50_000);
-    const start = performance.now();
-    errorDetails(crash(huge, `TypeError: ${huge}\n${huge}`), { route: huge, platform: 'web' });
-    errorDetails(crash('x', huge), { route: `/${huge}`, platform: 'web' });
-    expect(performance.now() - start).toBeLessThan(150);
+    // The best of three: a slow pattern is slow every time, a busy computer is not.
+    const times = [1, 2, 3].map(() => {
+      const start = performance.now();
+      errorDetails(crash(huge, `TypeError: ${huge}\n${huge}`), { route: huge, platform: 'web' });
+      errorDetails(crash('x', huge), { route: `/${huge}`, platform: 'web' });
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(150);
   });
 
   it('survives something other than an Error being thrown', () => {
