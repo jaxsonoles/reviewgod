@@ -143,7 +143,7 @@ NO_ANSWER = {
     "half an answer": ([http.client.IncompleteRead(b"{", 10)], "GitHub could not be reached after 6 tries"),
     "a bad status line": (http.client.BadStatusLine("<html>\r\n<body>"), "GitHub could not be reached after 6 tries"),
     "400": (400, "GitHub answered with status 400 after 1 try"),
-    "403": (403, "GitHub answered with status 403 after 6 tries, so it may not accept the token for this"),
+    "403": (403, "GitHub answered with status 403 after 1 try, so it may not accept the token for this"),
     "409": (409, "GitHub answered with status 409 after 1 try"),
     "429": (429, "GitHub answered with status 429 after 6 tries"),
     "500": (500, "GitHub answered with status 500 after 6 tries"),
