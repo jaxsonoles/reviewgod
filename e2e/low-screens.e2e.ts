@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
-import { button, caseWith, changedLines, decisionFor, diffLine, expect, expectReviewing, heading, HEADLINE, madeReview, savedGame, seed, TODAY, test, text } from './helpers';
+import { button, caseWith, changedLines, decisionFor, diffLine, expect, expectReviewing, heading, HEADLINE, madeReview, savedGame, seed, setBrowserText, TODAY, test, text } from './helpers';
 
 // 320×256 is a 1280×1024 window at 400% zoom (WCAG 1.4.10), 320×180 one of 1280×720, 844×390 a phone on its side. Two
 // bars pinned to the edges of those would leave next to nothing between them, so there they scroll with the page.
@@ -168,9 +168,7 @@ test.describe('on a phone held upright, 390×844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('with text twice as large in the settings of the browser the bars scroll with the page', async ({ page }) => {
-    const browser = await page.context().newCDPSession(page);
-    await browser.send('Page.enable');
-    await browser.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+    await setBrowserText(page, 200);
     await openReview(page);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
     await expect(button(page, 'Approve')).not.toBeInViewport();

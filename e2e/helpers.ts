@@ -353,7 +353,8 @@ export const isFree = (part: Locator) =>
 
 /**
  * Makes the text of every page opened from now on larger. The size is set on `<html>`, so what is in rem grows, but
- * media queries do not see it: a layout that follows the text size of the browser itself stays as it was.
+ * media queries do not see it: a layout that follows the text size of the browser itself stays as it was. For that there
+ * is `setBrowserText`.
  */
 export async function growText(page: Page, percent: number): Promise<void> {
   await page.addInitScript((size) => {
@@ -362,6 +363,47 @@ export async function growText(page: Page, percent: number): Promise<void> {
     document.addEventListener('DOMContentLoaded', grow);
   }, `${percent}%`);
 }
+
+/**
+ * Makes the text larger as a player does it: in the settings of the browser. Media queries follow it. Works at once, also
+ * in a page that is open.
+ */
+export async function setBrowserText(page: Page, percent: number): Promise<void> {
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Page.enable');
+  await browser.send('Page.setFontSizes', { fontSizes: { standard: Math.round(0.16 * percent), fixed: Math.round(0.13 * percent) } });
+}
+
+/**
+ * What is wrong with how a notice, a button or another small part is drawn: words broken in two, texts that are cut off,
+ * and parts outside its box or the screen.
+ */
+export const flaws = (part: Locator) =>
+  part.evaluate((el) => {
+    const out: string[] = [];
+    // The box with the border is the part itself or the first thing in it. Without a border it is the part itself.
+    const card = ([el, ...el.querySelectorAll('*')].find((e) => parseFloat(getComputedStyle(e).borderTopWidth) > 0) ?? el).getBoundingClientRect();
+    const outside = ({ left, top, right, bottom }: DOMRect) =>
+      left < Math.max(0, card.left) - 0.5 || right > Math.min(innerWidth, card.right) + 0.5 || top < card.top - 0.5 || bottom > card.bottom + 0.5;
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const node = texts.currentNode as Text;
+      const box = node.parentElement!;
+      if (!node.data.trim()) continue;
+      if (node.data.trim().length > 4 && box.getBoundingClientRect().width < 2 * parseFloat(getComputedStyle(box).fontSize)) out.push(`"${node.data}" has a box a few letters wide at most`);
+      if (box.scrollWidth > box.clientWidth + 1) out.push(`"${node.data}" is cut off`);
+      for (const word of node.data.matchAll(/[^\s-]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const boxes = [...range.getClientRects()];
+        if (new Set(boxes.map((b) => Math.round(b.top))).size > 1) out.push(`"${word[0]}" is broken in two`);
+        if (boxes.some(outside)) out.push(`"${word[0]}" sticks out`);
+      }
+    }
+    for (const part of el.querySelectorAll('*')) if (outside(part.getBoundingClientRect())) out.push(`${part.getAttribute('aria-label') ?? part.tagName} sticks out`);
+    return [...new Set(out)];
+  });
 
 /** One more tab of the same browser, sharing its storage with the others. */
 export async function openTab(context: BrowserContext): Promise<Page> {
