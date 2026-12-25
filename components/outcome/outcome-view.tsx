@@ -9,6 +9,7 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { moveFocusTo, useMoveFocus } from '@/components/hooks/use-move-focus';
 import { useOnTop } from '@/components/hooks/use-title-focus';
 import { Main } from '@/components/shell/main';
+import { aroundBars, BetweenBars } from '@/components/review/bars-screen';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
@@ -42,6 +43,8 @@ interface OutcomeViewProps {
   counted: boolean;
   /** the page was answered somewhere else, such as another tab, while it was open here */
   elsewhere?: boolean;
+  /** the bar at the bottom scrolls with the page */
+  low: boolean;
   comment?: string;
   actions: React.ReactNode;
   bottomInset: number;
@@ -74,7 +77,7 @@ function faultNotes(answer: GameCase['answer']): LineNote[] {
 }
 
 /** "What actually happened": verdict first, then the real history, the fix and the lesson. */
-export function OutcomeView({ item, review, mode, fresh, moments, counted, elsewhere, comment, actions, bottomInset }: OutcomeViewProps) {
+export function OutcomeView({ item, review, mode, fresh, moments, counted, elsewhere, low, comment, actions, bottomInset }: OutcomeViewProps) {
   const { wide } = useLayout();
   const haptic = useHaptics();
   const meta = VERDICT[review.verdict];
@@ -226,12 +229,12 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
   }
 
   return (
-    <Main>
-      <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="gap-8 px-4 pb-10 pt-6">
+    <Main className={aroundBars(low)}>
+      <BetweenBars className="flex-1" contentContainerClassName="gap-8 px-4 pb-10 pt-6">
         {story}
         {diffs}
         {tail}
-      </ScrollView>
+      </BetweenBars>
       <View className="border-border bg-background border-t px-4 pt-3" style={{ paddingBottom: bottomInset + 12 }}>
         {actions}
       </View>

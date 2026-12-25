@@ -4,6 +4,7 @@ import { firstReview, savedAnswer, type FlowMode } from '@/components/game/progr
 import { toSeconds, useActiveMs } from '@/components/hooks/use-active-time';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
+import { useLowScreen } from '@/components/hooks/use-low-screen';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
@@ -25,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar } from './action-bar';
 import { attemptKeyFor } from './attempt-memory';
 import { attemptSink } from './attempt-sink';
+import { aroundBars, BarsScreen, BetweenBars } from './bars-screen';
 import { CommentBox } from './comment-box';
 import { Description } from './description';
 import { DiagnosisStep } from './diagnosis';
@@ -77,13 +79,15 @@ const BACK = {
 /** Review, then (on a hit) diagnosis, then what actually happened. */
 export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, existing }: ReviewFlowProps) {
   const { wide } = useLayout();
+  // Two panes side by side leave room between the bars also on a low screen.
+  const low = useLowScreen() && !wide;
   const insets = useSafeAreaInsets();
   const haptic = useHaptics();
   const reviews = useGame((s) => s.reviews);
   const onCallRun = useGame((s) => s.onCall.run);
 
   const sink = attemptSink(mode);
-  const { scroller, onViewLayout, onDiffLayout, showDiff } = useShowDiff();
+  const { page, scroller, onPageLayout, onBarLayout, onViewLayout, onDiffLayout, showDiff } = useShowDiff(low);
 
   // Whether this attempt counts: shifts always do; practice and on call only on a first attempt.
   const [counted, setCounted] = React.useState(() => {
@@ -223,14 +227,18 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
         selected={selected !== null}
         verdict={phase.name === 'outcome' ? phase.review.verdict : null}
         onShowDiff={wide ? undefined : showDiff}
+        low={low}
+        onLayout={onBarLayout}
       />
     ) : (
       <TopBar backLabel={BACK[mode].label} backHref={BACK[mode].href} title={title} aside={keysHint} status={budget} />
     );
 
+  const screen = { low, step: phase.name, scroller: page, onLayout: onPageLayout };
+
   if (phase.name === 'outcome') {
     return (
-      <View className="bg-background flex-1">
+      <BarsScreen {...screen}>
         {topBar}
         <OutcomeView
           item={item}
@@ -240,6 +248,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           moments={phase.moments}
           counted={counted}
           elsewhere={phase.elsewhere}
+          low={low}
           // A comment drafted on a line and then left behind by approving was never sent.
           comment={phase.fresh && phase.review.decision.type === 'request-changes' ? comment.trim() : undefined}
           bottomInset={insets.bottom}
@@ -251,16 +260,16 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
             )
           }
         />
-      </View>
+      </BarsScreen>
     );
   }
 
   if (phase.name === 'diagnose' && item.diagnosis) {
     return (
-      <View className="bg-background flex-1">
+      <BarsScreen {...screen}>
         {topBar}
         {/* Its own key: without one React reuses the review's scroll view here, scrolled as far down as it was. */}
-        <ScrollView key="diagnose" className={FOCUS_RING_INSET} contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
+        <BetweenBars key="diagnose" contentContainerClassName="w-full max-w-[640px] self-center px-4 pb-10 pt-8 wide:pt-14">
           <DiagnosisStep
             diagnosis={item.diagnosis}
             line={blockedLine(item, phase.decision)}
@@ -273,8 +282,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
               if (phase.saved) setPhase(outcomeOf(phase.saved));
             }}
           />
-        </ScrollView>
-      </View>
+        </BetweenBars>
+      </BarsScreen>
     );
   }
 
@@ -326,7 +335,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
 
   if (wide) {
     return (
-      <View className="bg-background flex-1">
+      <BarsScreen {...screen}>
         {topBar}
         <Main className="flex-1 flex-row">
           <View className="border-border w-[400px] border-r px-6 pb-5">
@@ -340,28 +349,28 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
             {diff}
           </ScrollView>
         </Main>
-      </View>
+      </BarsScreen>
     );
   }
 
   return (
-    <View className="bg-background flex-1">
+    <BarsScreen {...screen}>
       {topBar}
-      <Main>
+      <Main className={aroundBars(low)}>
         {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
-        <ScrollView
+        <BetweenBars
           key="review"
-          ref={scroller}
+          scroller={scroller}
           onLayout={onViewLayout}
-          className={cn('flex-1', FOCUS_RING_INSET)}
+          className="flex-1"
           contentContainerClassName="gap-8 pb-8 pt-5"
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets>
+          automaticallyAdjustKeyboardInsets={!low}>
           <View className="px-4">{info}</View>
           {diff}
-        </ScrollView>
+        </BetweenBars>
         {actions('bar')}
       </Main>
-    </View>
+    </BarsScreen>
   );
 }

@@ -9,7 +9,7 @@ import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { ArrowRight } from 'lucide-react-native';
 import * as React from 'react';
-import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import { COACH_STEPS, coachStep, coachText, hasNext } from './coach';
 import { leaveTutorial } from './leave-tutorial';
 
@@ -20,6 +20,9 @@ interface TutorialBarProps {
   verdict: Verdict | null;
   /** scrolls the diff into view, on layouts where it can be out of sight */
   onShowDiff?: () => void;
+  /** the bar scrolls with the page */
+  low: boolean;
+  onLayout: (e: LayoutChangeEvent) => void;
 }
 
 /**
@@ -27,7 +30,7 @@ interface TutorialBarProps {
  * the scroll area instead of floating over it, so it can never cover a line. It stays mounted from the
  * description to the outcome, so a screen reader hears each new step.
  */
-export function TutorialBar({ phase, selected, verdict, onShowDiff }: TutorialBarProps) {
+export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayout }: TutorialBarProps) {
   const { wide } = useLayout();
   const { height } = useWindowDimensions();
   const onboarded = useGame((s) => s.settings.onboarded);
@@ -46,11 +49,12 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff }: TutorialBa
 
   const next = () => {
     setRead(read + 1);
-    onShowDiff?.();
+    // On a low screen that would scroll the next step away before it is read.
+    if (!low) onShowDiff?.();
   };
 
   return (
-    <View>
+    <View onLayout={onLayout}>
       <TopBar
         // Without onboarding done, the You screen sends the player to the introduction.
         backLabel={onboarded ? 'You' : 'Introduction'}
@@ -65,7 +69,7 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff }: TutorialBa
         }
       />
       {/* With very large text the mark scrolls, so it always leaves room for the review. */}
-      <ScrollView className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: height * 0.4 }}>
+      <ScrollView className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: low ? undefined : height * 0.4 }}>
         <View className="w-full max-w-[720px] gap-1 self-center px-4 py-3">
           <Text className="text-accent-foreground font-mono text-xs">
             Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}
