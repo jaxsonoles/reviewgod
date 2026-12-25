@@ -227,6 +227,11 @@ def is_hash(sha: object) -> bool:
     return isinstance(sha, str) and HEX_SHA.fullmatch(sha) is not None
 
 
+def names_commit(sha: str, c: dict) -> bool:
+    """Whether the commit GitHub gave for this hash has it. A branch or tag can be called 20240131 or deadbeef too."""
+    return c["sha"].startswith(sha.lower())
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
@@ -328,11 +333,12 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     since = a.get("since", 1)
     run.check(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
     named = (run.shaped(isinstance(a.get("original"), str) and bool(a["original"].strip()), "original is missing")
-             and run.shaped(is_hash(a["original"]), f"original must be a commit hash: {a['original']!r}"))
+             and run.check(is_hash(a.get("original")), f"original must be a commit hash: {a.get('original')!r}"))
     # A fix that is not a commit hash is never fetched, but the change of a draft is still shown: finding the fix is
     # often the last thing a curator does. A clean case has no fix, and nothing reads the field.
-    fix_named = (a["kind"] == "clean" or a.get("fix") in (None, "")
-                 or run.shaped(is_hash(a["fix"]), f"fix must be a commit hash: {a['fix']!r}"))
+    fix_named = a["kind"] == "clean" or (
+        run.shaped(a.get("fix") not in (None, ""), "fix is missing")
+        and run.check(is_hash(a.get("fix")), f"fix must be a commit hash: {a.get('fix')!r}"))
     orig = None
     if repo_ok and named:
         with run.part():
@@ -340,6 +346,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if orig is None:
         links()
         return None
+    run.check(names_commit(a["original"], orig), f"original must be a commit hash: {a['original']!r} is the name of a branch or tag")
     one_parent = run.check(len(orig["parents"]) == 1, "original must have one parent")
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
     shown: list[str] = []
@@ -419,11 +426,12 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
                       "correct option is much longer than the others, which gives it away")
     fix = None
-    if fix_named and run.shaped(isinstance(a.get("fix"), str) and bool(a["fix"].strip()), "fix is missing"):
+    if fix_named:
         with run.part():
             fix = gh.commit(repo, a["fix"])
     quoted = run.shaped(isinstance(a.get("quote"), str) and bool(a["quote"].strip()), "quote is missing")
     if fix is not None:
+        run.check(names_commit(a["fix"], fix), f"fix must be a commit hash: {a['fix']!r} is the name of a branch or tag")
         msg = re.sub(r"\s+", " ", fix["commit"]["message"])
         if quoted:
             a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
