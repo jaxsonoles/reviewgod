@@ -6,6 +6,7 @@ case is rejected if anything it claims does not match them.
 
     python tools/build_cases.py                 # build everything
     python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
+    python tools/build_cases.py --reshuffle     # build even if it changes shifts already dealt (before launch only)
     python tools/build_cases.py --check a.json  # validate some annotations
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
@@ -109,6 +110,8 @@ def build(a: dict) -> dict:
         need(bool(a.get(field, "").strip()), f"{field} is missing")
         need(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
     need(a.get("difficulty") in (1, 2, 3), "difficulty must be 1, 2 or 3")
+    since = a.get("since", 1)
+    need(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
     orig = gh.commit(repo, a["original"])
     need(len(orig["parents"]) == 1, "original must have one parent")
     parent = orig["parents"][0]["sha"]
@@ -122,7 +125,7 @@ def build(a: dict) -> dict:
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
     case = {
-        "id": a["id"], "kind": a["kind"], "repo": repo, "license": REPOS[repo],
+        "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
         "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject), "pr": pull(repo, orig), "original": ref(repo, orig),
         "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
         "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
@@ -213,8 +216,27 @@ def licences(repos: list[str]) -> None:
     (ROOT / "content" / "licenses.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def current_season() -> int:
+    """The season being played today, worked out as in lib/game/daily.ts."""
+    source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
+    launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
+    length = re.search(r"SEASON_DAYS = (\d+)", source)
+    need(launch and length, "LAUNCH_DAY or SEASON_DAYS not found in lib/game/daily.ts")
+    days = (dt.date.today() - dt.date.fromisoformat(launch[1])).days
+    return days // int(length[1]) + 1
+
+
+def reshuffled(old: list[dict], new: list[dict], season: int) -> list[str]:
+    """Cases whose `since` would change shifts that players have already been dealt."""
+    before = {c["id"]: c.get("since", 1) for c in old}
+    return [c["id"] for c in new
+            if before.get(c["id"], season + 1) != c["since"] and min(c["since"], before.get(c["id"], c["since"])) <= season]
+
+
 def main() -> int:
     args = sys.argv[1:]
+    reshuffle = "--reshuffle" in args
+    args = [a for a in args if a != "--reshuffle"]
     sys.stdout.reconfigure(encoding="utf-8")
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
     if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind"):
@@ -237,8 +259,16 @@ def main() -> int:
             print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
     print(f"{len(good)} ok, {bad} rejected")
     if mode == "--skip-bad" or (mode == "--all" and not bad):
+        target = ROOT / "content" / "cases.json"
+        old = json.loads(target.read_text(encoding="utf-8"))["cases"] if target.exists() else []
+        season = current_season()
+        changed = reshuffled(old, good, season)
+        if changed and not reshuffle:
+            print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
+            print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
+            return 1
         bundle = {"builtAt": dt.date.today().isoformat(), "cases": good}
-        (ROOT / "content" / "cases.json").write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+        target.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
         licences([c["repo"] for c in good])
         print("wrote content/cases.json and content/licenses.json")
     return 1 if bad else 0

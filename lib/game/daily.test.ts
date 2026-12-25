@@ -1,18 +1,38 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
 import { CASES } from './cases';
-import { addDays, dailyCases, dayIndex, dayKey, LAUNCH_DAY, resolveShift, shiftNumber } from './daily';
+import {
+  addDays,
+  dailyCases,
+  dayIndex,
+  dayKey,
+  LAUNCH_DAY,
+  resolveShift,
+  SEASON_DAYS,
+  seasonNumber,
+  shiftNumber,
+} from './daily';
+import { judge, points } from './scoring';
+import { shareText, type Review } from './stats';
 import type { Difficulty, GameCase } from './types';
 
-function makePool(bugs: number, cleans: number, difficulties?: Difficulty[]): GameCase[] {
+function makePool(
+  bugs: number,
+  cleans: number,
+  difficulties?: Difficulty[],
+  options?: { prefix?: string; since?: number },
+): GameCase[] {
   const out: GameCase[] = [];
+  const prefix = options?.prefix ?? '';
+  const since = options?.since;
   const diffFor = (i: number): Difficulty =>
     difficulties ? difficulties[i % difficulties.length] : (((i % 3) + 1) as Difficulty);
 
   for (let i = 0; i < bugs; i++) {
     out.push({
-      id: `bug-${String(i).padStart(3, '0')}`,
+      id: `${prefix}bug-${String(i).padStart(3, '0')}`,
       kind: 'bug',
+      ...(since !== undefined ? { since } : {}),
       repo: 'org/repo',
       license: 'MIT',
       title: `Bug ${i}`,
@@ -37,8 +57,9 @@ function makePool(bugs: number, cleans: number, difficulties?: Difficulty[]): Ga
 
   for (let i = 0; i < cleans; i++) {
     out.push({
-      id: `clean-${String(i).padStart(3, '0')}`,
+      id: `${prefix}clean-${String(i).padStart(3, '0')}`,
       kind: 'clean',
+      ...(since !== undefined ? { since } : {}),
       repo: 'org/repo',
       license: 'MIT',
       title: `Clean ${i}`,
@@ -70,10 +91,14 @@ describe('dayKey, shiftNumber, and DST-safe calendar math', () => {
     expect(dayKey(new Date(2026, 11, 16, 0, 1))).toBe('2026-12-16');
   });
 
-  it('numbers launch day 2026-12-16 as shift 1', () => {
+  it('numbers launch day 2026-12-16 as shift 1 and season 1', () => {
     expect(shiftNumber('2026-12-16')).toBe(1);
     expect(shiftNumber('2026-12-17')).toBe(2);
     expect(shiftNumber('2026-12-15')).toBe(0);
+    expect(seasonNumber(LAUNCH_DAY)).toBe(1);
+    expect(seasonNumber(addDays(LAUNCH_DAY, SEASON_DAYS - 1))).toBe(1);
+    expect(seasonNumber(addDays(LAUNCH_DAY, SEASON_DAYS))).toBe(2);
+    expect(seasonNumber(addDays(LAUNCH_DAY, -1))).toBe(0);
   });
 
   it('steps days cleanly across DST transitions, year boundaries, and leap days', () => {
@@ -248,6 +273,135 @@ describe('dailyCases', () => {
       expect(pack).toHaveLength(5);
       expect(new Set(pack.map((c) => c.id)).size).toBe(5);
     }
+  });
+});
+
+describe('seasonal schedule stability', () => {
+  it('keeps every day of the current and past seasons identical when later-since cases are added, and deals them from the next season', () => {
+    const v1 = CASES;
+    const addedS2 = makePool(7, 3, [1, 2, 3], { prefix: 's2-', since: 2 });
+    const v2 = [...v1, ...addedS2];
+    const addedS3 = makePool(8, 4, [1, 2, 3], { prefix: 's3-', since: 3 });
+    const v3 = [...v2, ...addedS3];
+
+    // Season 1 is identical across v1, v2, and v3, and contains no s2/s3 cases.
+    for (let d = 0; d < SEASON_DAYS; d++) {
+      const day = addDays(LAUNCH_DAY, d);
+      const idsV1 = dailyCases(day, v1).map((c) => c.id);
+      const idsV2 = dailyCases(day, v2).map((c) => c.id);
+      const idsV3 = dailyCases(day, v3).map((c) => c.id);
+      expect(idsV2).toEqual(idsV1);
+      expect(idsV3).toEqual(idsV1);
+      for (const id of idsV3) {
+        expect(id.startsWith('s2-')).toBe(false);
+        expect(id.startsWith('s3-')).toBe(false);
+      }
+    }
+
+    // Season 2 is identical between v2 and v3, includes every s2 case, and excludes s3 cases.
+    const seenInS2 = new Set<string>();
+    for (let d = SEASON_DAYS; d < SEASON_DAYS * 2; d++) {
+      const day = addDays(LAUNCH_DAY, d);
+      const idsV2 = dailyCases(day, v2).map((c) => c.id);
+      const idsV3 = dailyCases(day, v3).map((c) => c.id);
+      expect(idsV3).toEqual(idsV2);
+      for (const id of idsV3) {
+        seenInS2.add(id);
+        expect(id.startsWith('s3-')).toBe(false);
+      }
+    }
+    for (const c of addedS2) {
+      expect(seenInS2.has(c.id)).toBe(true);
+    }
+
+    // Season 3 includes every s3 case.
+    const seenInS3 = new Set<string>();
+    for (let d = SEASON_DAYS * 2; d < SEASON_DAYS * 3; d++) {
+      for (const c of dailyCases(addDays(LAUNCH_DAY, d), v3)) {
+        seenInS3.add(c.id);
+      }
+    }
+    for (const c of addedS3) {
+      expect(seenInS3.has(c.id)).toBe(true);
+    }
+  });
+
+  it('preserves Easy guarantee, no-repeat spacing, and bug/clean mix inside seasons and across season boundaries', () => {
+    const growingPool = [
+      ...CASES,
+      ...makePool(7, 3, [1, 2, 3], { prefix: 's2-', since: 2 }),
+      ...makePool(8, 4, [1, 2, 3], { prefix: 's3-', since: 3 }),
+    ];
+
+    const last = new Map<string, number>();
+    let minGap = Infinity;
+    let oneOrTwoCleanDays = 0;
+    const totalDays = SEASON_DAYS * 3;
+
+    for (let d = 0; d < totalDays; d++) {
+      const pack = dailyCases(addDays(LAUNCH_DAY, d), growingPool);
+      expect(pack).toHaveLength(5);
+      expect(new Set(pack.map((c) => c.id)).size).toBe(5);
+      expect(pack[0].difficulty).toBe(1);
+
+      const cleanCount = pack.filter((c) => c.kind === 'clean').length;
+      expect(cleanCount).toBeGreaterThanOrEqual(0);
+      expect(cleanCount).toBeLessThanOrEqual(3);
+      if (cleanCount === 1 || cleanCount === 2) oneOrTwoCleanDays += 1;
+
+      for (const c of pack) {
+        const prev = last.get(c.id);
+        if (prev !== undefined) minGap = Math.min(minGap, d - prev);
+        last.set(c.id, d);
+      }
+    }
+
+    expect(minGap).toBeGreaterThanOrEqual(3);
+    expect(oneOrTwoCleanDays).toBeGreaterThanOrEqual(Math.floor(totalDays * 0.6));
+
+    // Within Season 2, no case repeats before the expanded pool is exhausted.
+    const s2PoolSize = growingPool.filter((c) => (c.since ?? 1) <= 2).length;
+    const s2FullDays = Math.floor(s2PoolSize / 5);
+    const seen = new Set<string>();
+    for (let d = 0; d < s2FullDays; d++) {
+      for (const c of dailyCases(addDays(LAUNCH_DAY, SEASON_DAYS + d), growingPool)) {
+        expect(seen.has(c.id)).toBe(false);
+        seen.add(c.id);
+      }
+    }
+  });
+
+  it('produces the exact same share text for a past day before and after a content update', () => {
+    const pastDay = addDays(LAUNCH_DAY, 11); // Shift #12, inside Season 1
+    const v1 = CASES;
+    const v2 = [...CASES, ...makePool(10, 5, [1, 2, 3], { prefix: 's2-', since: 2 })];
+
+    const playDay = (pool: GameCase[]): Review[] =>
+      dailyCases(pastDay, pool).map((c, idx) => {
+        // Deterministic player decisions: catch the first bug, approve the rest.
+        const decision =
+          idx === 0 && c.answer.length > 0
+            ? ({ type: 'request-changes', at: c.answer[0] } as const)
+            : ({ type: 'approve' } as const);
+        const verdict = judge(c, decision);
+        return {
+          caseId: c.id,
+          day: pastDay,
+          mode: 'shift',
+          at: 1000 + idx,
+          seconds: 30,
+          decision,
+          verdict,
+          hintUsed: false,
+          diagnosisCorrect: null,
+          points: points(c, verdict, { hintUsed: false, diagnosisCorrect: null }),
+        };
+      });
+
+    const reviewsBefore = playDay(v1);
+    const reviewsAfter = playDay(v2);
+    expect(reviewsAfter.map((r) => r.caseId)).toEqual(reviewsBefore.map((r) => r.caseId));
+    expect(shareText(pastDay, reviewsAfter)).toBe(shareText(pastDay, reviewsBefore));
   });
 });
 

@@ -5,11 +5,22 @@ import type { GameCase } from './types';
 export interface SavedShift {
   day: string;
   ids: string[];
+  /** Schedule algorithm version that dealt this shift (absent in older saves). */
+  scheduleVersion?: number;
 }
 
 const MS_PER_DAY = 86_400_000;
 export const LAUNCH_DAY = '2026-12-16';
 export const DAILY_PACK_SIZE = 5;
+export const SCHEDULE_VERSION = 1;
+/**
+ * Length of one daily schedule season in days (4 weeks = 140 shift slots).
+ * Covers more than two full passes of the 67-case launch library (and a full pass
+ * up to 140 cases), starts every season on the same weekday as launch day, and lets
+ * newly added cases enter daily shifts within four weeks.
+ */
+export const SEASON_DAYS = 28;
+const MAX_BOUNDARY_GAP = Math.floor(SEASON_DAYS / 4);
 
 export function dayKey(d: Date = new Date()): string {
   const y = d.getFullYear();
@@ -38,6 +49,21 @@ const LAUNCH_INDEX = dayIndex(LAUNCH_DAY);
 
 export function shiftNumber(key: string): number {
   return dayIndex(key) - LAUNCH_INDEX + 1;
+}
+
+/** 1-indexed season number on and after launch day (each season spans `SEASON_DAYS` days). */
+export function seasonNumber(key: string): number {
+  return Math.floor((shiftNumber(key) - 1) / SEASON_DAYS) + 1;
+}
+
+function caseSince(c: GameCase): number {
+  return c.since ?? 1;
+}
+
+/** Canonical case pool eligible for `season` (isolated so future retirement filters fit here). */
+function seasonPool(all: GameCase[], season: number): GameCase[] {
+  const release = Math.max(1, season);
+  return all.filter((c) => caseSince(c) <= release).sort(compareIds);
 }
 
 function clamp(n: number, lo: number, hi: number): number {
@@ -106,6 +132,10 @@ function spacingDays(n: number): number {
   return Math.max(1, Math.floor(n / 15));
 }
 
+function boundaryGap(n: number): number {
+  return Math.min(spacingDays(n), MAX_BOUNDARY_GAP);
+}
+
 /**
  * Reorders one kind's shuffled deck so its first `need` cards avoid cases dealt recently
  * (`recent`: id -> day last dealt). Cold cards go first in shuffled order; if there are not
@@ -130,20 +160,22 @@ function spaceOut(deck: GameCase[], need: number, recent: Map<string, number>): 
   return [...front, ...deck.filter((c) => !inFront.has(c))];
 }
 
-interface SuperPlan {
-  days: GameCase[][];
-  /** cases dealt in the last few days of the final cycle, with the day (relative) they were dealt */
-  recent: Map<string, number>;
+function countEasy(pack: readonly GameCase[]): number {
+  let count = 0;
+  for (const c of pack) if (c.difficulty === 1) count += 1;
+  return count;
 }
 
 /**
  * Ensures every full day in the current cycle has at least one Easy (difficulty 1) case when
- * enough exist in the cycle, by swapping same-kind cases within the cycle. Preserves bug/clean
- * counts, cycle uniqueness, and the `prevRecent` spacing window.
+ * enough exist in the cycle, by swapping same-kind cases within the cycle (or with undealt
+ * cards from a partial cycle at the end of a season). Preserves bug/clean counts, cycle
+ * uniqueness, and the `prevRecent` spacing window.
  */
 function ensureEasyCases(
   segs: Segment[],
   segDealt: GameCase[][],
+  undealt: GameCase[],
   days: GameCase[][],
   prevRecent: Map<string, number>,
   firstDay: number,
@@ -152,11 +184,8 @@ function ensureEasyCases(
   seedPrefix: string,
 ): void {
   const easyCount = (s: number): number => {
-    let count = 0;
-    if (s === 0 && segs[0].isHead) {
-      for (const c of days[segs[0].day]) if (c.difficulty === 1) count += 1;
-    }
-    for (const c of segDealt[s]) if (c.difficulty === 1) count += 1;
+    let count = countEasy(segDealt[s]);
+    if (s === 0 && segs[0].isHead) count += countEasy(days[segs[0].day]);
     return count;
   };
 
@@ -166,8 +195,6 @@ function ensureEasyCases(
     return true;
   };
 
-  // Keep tail swaps inside the tail (or late middle) and run them before head/middle swaps, so
-  // the last `gap` days do not depend on `prevRecent` and hand off accurately across super-cycles.
   const donorTiers = (s: number, allowTailSingle: boolean): number[][] => {
     const midSurplus: number[] = [];
     const headSurplus: number[] = [];
@@ -198,7 +225,7 @@ function ensureEasyCases(
     const rng = mulberry32(hash32(`${seedPrefix}:${s}`));
     const tiers = donorTiers(s, allowTailSingle);
 
-    // 1-step same-kind swap with a surplus donor.
+    // 1-step same-kind swap with a surplus donor in this cycle.
     for (const donors of tiers) {
       const choices: [number, number, number][] = [];
       for (const d of donors) {
@@ -217,6 +244,25 @@ function ensureEasyCases(
       if (choices.length > 0) {
         const [i, d, j] = choices[Math.floor(rng() * choices.length)];
         [segDealt[s][i], segDealt[d][j]] = [segDealt[d][j], segDealt[s][i]];
+        return true;
+      }
+    }
+
+    // In a partial cycle at the end of a season, swap with an undealt Easy case from the same cycle.
+    if (undealt.length > 0) {
+      const choices: [number, number][] = [];
+      for (let i = 0; i < segDealt[s].length; i++) {
+        const target = segDealt[s][i];
+        if (target.difficulty === 1) continue;
+        for (let u = 0; u < undealt.length; u++) {
+          const donor = undealt[u];
+          if (donor.difficulty !== 1 || donor.kind !== target.kind) continue;
+          if (canPlace(s, donor)) choices.push([i, u]);
+        }
+      }
+      if (choices.length > 0) {
+        const [i, u] = choices[Math.floor(rng() * choices.length)];
+        [segDealt[s][i], undealt[u]] = [undealt[u], segDealt[s][i]];
         return true;
       }
     }
@@ -277,36 +323,56 @@ function ensureEasyCases(
   }
 }
 
+interface SeasonPlan {
+  days: GameCase[][];
+  /** Last day index in `0..SEASON_DAYS-1` containing slots from Cycle 0. */
+  cycle0LastDay: number;
+  /** Number of slots on `cycle0LastDay` that belong to Cycle 0 (prefix of `days[cycle0LastDay]`). */
+  cycle0LastDayLen: number;
+}
+
 /**
- * Deals super-cycle `superIdx`: lcm(n, 5) slots (1 or 5 full pool cycles), so it starts and ends
- * on whole days and computes in O(n) without history. `before` holds the cases dealt at the end
- * of the previous super-cycle, to keep them out of the first days of this one.
+ * Deals all `SEASON_DAYS` days of `season` purely from `(season, canonical)` without
+ * consulting any previous season. Its seed depends only on `season`, never on library size.
  */
-function dealSuper(
-  superIdx: number,
-  bugs: GameCase[],
-  cleans: GameCase[],
-  before: Map<string, number> | null,
-): SuperPlan {
+function dealSeason(season: number, canonical: GameCase[]): SeasonPlan {
+  const n = canonical.length;
+  if (n === 0) {
+    return {
+      days: Array.from({ length: SEASON_DAYS }, () => []),
+      cycle0LastDay: -1,
+      cycle0LastDayLen: 0,
+    };
+  }
+  if (n <= DAILY_PACK_SIZE) {
+    return {
+      days: Array.from({ length: SEASON_DAYS }, () => canonical.slice()),
+      cycle0LastDay: 0,
+      cycle0LastDayLen: n,
+    };
+  }
+
+  const bugs = canonical.filter((c) => c.kind === 'bug');
+  const cleans = canonical.filter((c) => c.kind === 'clean');
   const B = bugs.length;
   const C = cleans.length;
-  const n = B + C;
-  const cyclesPerSuper = n % DAILY_PACK_SIZE === 0 ? 1 : DAILY_PACK_SIZE;
-  const daysPerSuper = (cyclesPerSuper * n) / DAILY_PACK_SIZE;
-  const gap = spacingDays(n);
+  const totalSlots = SEASON_DAYS * DAILY_PACK_SIZE;
+  const cycles = Math.ceil(totalSlots / n);
+  const gap = boundaryGap(n);
 
-  const rng = mulberry32(hash32(`shift:${superIdx}:${n}:${C}`));
-  const targets = Array.from({ length: daysPerSuper }, () => pickMixCount(rng));
-  const days: GameCase[][] = Array.from({ length: daysPerSuper }, () => []);
+  const rng = mulberry32(hash32(`season:${season}`));
+  const targets = Array.from({ length: SEASON_DAYS }, () => pickMixCount(rng));
+  const days: GameCase[][] = Array.from({ length: SEASON_DAYS }, () => []);
 
   let prevTailCleans = 0;
-  // Days are relative to this super-cycle; the previous one's end sits just before day 0.
   let recent = new Map<string, number>();
-  if (before) for (const [id, day] of before) recent.set(id, day - daysPerSuper);
+  let cycle0LastDay = -1;
+  let cycle0LastDayLen = 0;
 
-  for (let cycle = 0; cycle < cyclesPerSuper; cycle++) {
+  for (let cycle = 0; cycle < cycles; cycle++) {
     const start = cycle * n;
-    const end = start + n;
+    const end = Math.min(start + n, totalSlots);
+    const cycleLen = end - start;
     const segs: Segment[] = [];
 
     let pos = start;
@@ -339,9 +405,11 @@ function dealSuper(
       pos = segEnd;
     }
 
-    balanceSegmentCleans(segs, C, rng);
+    const currentCleans = segs.reduce((acc, s) => acc + s.cleans, 0);
+    const targetCleans =
+      cycleLen === n ? C : clamp(currentCleans, Math.max(0, cycleLen - B), Math.min(C, cycleLen));
+    balanceSegmentCleans(segs, targetCleans, rng);
 
-    // How many of each kind the first `gap` days of this cycle use.
     const firstDay = segs[0].day;
     let earlyCleans = 0;
     let earlyBugs = 0;
@@ -364,7 +432,19 @@ function dealSuper(
       segDealt.push(dealt);
     }
 
-    ensureEasyCases(segs, segDealt, days, recent, firstDay, lastDay, gap, `easy:${superIdx}:${cycle}`);
+    const undealt =
+      cycleLen < n ? [...cycleBugs.slice(bCursor), ...cycleCleans.slice(cCursor)] : [];
+    ensureEasyCases(
+      segs,
+      segDealt,
+      undealt,
+      days,
+      recent,
+      firstDay,
+      lastDay,
+      gap,
+      `easy:${season}:${cycle}`,
+    );
 
     recent = new Map();
     for (let s = 0; s < segs.length; s++) {
@@ -375,35 +455,101 @@ function dealSuper(
     }
 
     const last = segs[segs.length - 1];
+    if (cycle === 0) {
+      cycle0LastDay = last.day;
+      cycle0LastDayLen = last.len;
+    }
     prevTailCleans = last.isTail ? last.cleans : 0;
   }
 
-  return { days, recent };
+  return { days, cycle0LastDay, cycle0LastDayLen };
+}
+
+/**
+ * Keeps cases shown in the last `gap` days of the previous season out of the first `gap` days
+ * of this season by swapping them with Cycle 0 middle days. Never modifies the last
+ * `MAX_BOUNDARY_GAP` days of a season, so any season's ending days remain independent of the
+ * season before it and can be looked up in O(1).
+ */
+function avoidBoundaryRepeats(
+  plan: SeasonPlan,
+  prevDays: GameCase[][],
+  gap: number,
+  season: number,
+): void {
+  const { days, cycle0LastDay, cycle0LastDayLen } = plan;
+  if (cycle0LastDay < gap) return;
+
+  const before = new Set<string>();
+  for (let d = SEASON_DAYS - gap; d < SEASON_DAYS; d++) {
+    for (const c of prevDays[d]) before.add(c.id);
+  }
+  if (before.size === 0) return;
+
+  const maxDonorDay = Math.min(cycle0LastDay, SEASON_DAYS - MAX_BOUNDARY_GAP - 1);
+  if (maxDonorDay < gap) return;
+
+  const hasNearby = (id: string, targetDay: number, excludeDay: number): boolean => {
+    const lo = Math.max(0, targetDay - gap);
+    const hi = Math.min(SEASON_DAYS - 1, targetDay + gap);
+    for (let d = lo; d <= hi; d++) {
+      if (d === excludeDay) continue;
+      if (days[d].some((x) => x.id === id)) return true;
+    }
+    return false;
+  };
+
+  const slotLimit = (day: number): number =>
+    day === cycle0LastDay ? cycle0LastDayLen : days[day].length;
+
+  for (let dayA = 0; dayA < gap; dayA++) {
+    for (let idxA = 0; idxA < days[dayA].length; idxA++) {
+      const c = days[dayA][idxA];
+      if (!before.has(c.id)) continue;
+
+      const easyA = countEasy(days[dayA]);
+      const choices: [number, number][] = [];
+      for (let dayB = gap; dayB <= maxDonorDay; dayB++) {
+        const easyB = countEasy(days[dayB]);
+        const limit = slotLimit(dayB);
+        for (let idxB = 0; idxB < limit; idxB++) {
+          const d = days[dayB][idxB];
+          if (before.has(d.id) || d.kind !== c.kind) continue;
+          if (c.difficulty === 1 && easyA === 1 && d.difficulty !== 1) continue;
+          if (d.difficulty === 1 && easyB === 1 && c.difficulty !== 1) continue;
+          if (hasNearby(c.id, dayB, dayA) || hasNearby(d.id, dayA, dayB)) continue;
+          choices.push([dayB, idxB]);
+        }
+      }
+
+      if (choices.length > 0) {
+        const rng = mulberry32(hash32(`boundary:${season}:${dayA}:${idxA}`));
+        const [dayB, idxB] = choices[Math.floor(rng() * choices.length)];
+        [days[dayA][idxA], days[dayB][idxB]] = [days[dayB][idxB], days[dayA][idxA]];
+      }
+    }
+  }
 }
 
 export function dailyCases(key: string, all: GameCase[] = CASES): GameCase[] {
-  const n = all.length;
-  if (n === 0) return [];
+  const offset = shiftNumber(key) - 1;
+  const season = seasonNumber(key);
+  const dayInSeason = ((offset % SEASON_DAYS) + SEASON_DAYS) % SEASON_DAYS;
 
-  const canonical = all.slice().sort(compareIds);
-  if (n <= DAILY_PACK_SIZE) {
+  const canonical = seasonPool(all, season);
+  if (canonical.length === 0) return [];
+  if (canonical.length <= DAILY_PACK_SIZE) {
     return orderPack(canonical, key);
   }
 
-  const bugs = canonical.filter((c) => c.kind === 'bug');
-  const cleans = canonical.filter((c) => c.kind === 'clean');
+  const plan = dealSeason(season, canonical);
+  const prevPool = seasonPool(all, season - 1);
+  if (prevPool.length > DAILY_PACK_SIZE) {
+    const previous = dealSeason(season - 1, prevPool);
+    avoidBoundaryRepeats(plan, previous.days, boundaryGap(canonical.length), season);
+  }
 
-  const cyclesPerSuper = n % DAILY_PACK_SIZE === 0 ? 1 : DAILY_PACK_SIZE;
-  const daysPerSuper = (cyclesPerSuper * n) / DAILY_PACK_SIZE;
-  const offset = shiftNumber(key) - 1;
-  const superIdx = Math.floor(offset / daysPerSuper);
-  const dayInSuper = ((offset % daysPerSuper) + daysPerSuper) % daysPerSuper;
-
-  // The previous super-cycle is dealt without its own look-back. That only reorders the start of
-  // its first cycle, so the end it hands over is the same in all but the smallest pools.
-  const previous = dealSuper(superIdx - 1, bugs, cleans, null);
-  const plan = dealSuper(superIdx, bugs, cleans, previous.recent);
-  return orderPack(plan.days[dayInSuper], key);
+  return orderPack(plan.days[dayInSeason], key);
 }
 
 /** Uses the saved shift pack when it matches `day` and every id still exists, else `dailyCases`. */

@@ -57,6 +57,8 @@ export interface LineRef {
 export interface GameCase {
   id: string;
   kind: 'bug' | 'clean';
+  /** First season (see `seasonNumber`) that can deal this case; missing means 1. */
+  since?: number;
   repo: string;
   license: string;
   title: string;
