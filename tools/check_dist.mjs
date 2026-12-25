@@ -6,6 +6,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
+import { FOREVER, hashOf, headersFor, inlineCode, parseHeaders } from './headers.mjs';
 import { extractHtmlAssets, extractRequiredAssets, toUrl } from './sw_manifest.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -49,7 +50,7 @@ export function expectedPages(appDir, caseIds) {
 /** @param {string} dist @param {string[]} pages */
 export function checkFiles(dist, pages) {
   const files = new Set(listFiles(dist));
-  for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', '404.html', '_headers', ...pages]) {
+  for (const f of ['index.html', 'sw.js', 'sw-register.js', 'manifest.json', '+not-found.html', '404.html', '_headers', ...pages]) {
     need(files.has(f), `${f} is missing`);
     need(readFileSync(join(dist, f), 'utf8').trim() !== '', `${f} is empty`);
   }
@@ -59,15 +60,9 @@ export function checkFiles(dist, pages) {
   }
 }
 
-/**
- * @typedef {{ kind: 'set'; name: string; value: string } | { kind: 'detach'; name: string }} HeaderEntry
- * @typedef {{ pattern: string; entries: HeaderEntry[] }} HeaderRule
- */
-
-const FOREVER = 'public, max-age=31536000, immutable';
 const NO_CACHE_PATHS = [
   '/', '/index.html', '/practice', '/about', '/licenses', '/review/some-case',
-  '/sw.js', '/manifest.json', '/404.html', '/no-such-page',
+  '/sw.js', '/sw-register.js', '/manifest.json', '/404.html', '/no-such-page',
 ];
 const IMMUTABLE_PATHS = [
   '/_expo/static/js/web/entry-abc123.js',
@@ -76,95 +71,62 @@ const IMMUTABLE_PATHS = [
 ];
 
 /**
- * Parses a Cloudflare Pages `_headers` file and checks its syntax and limits.
- * @param {string} text
- * @returns {HeaderRule[]}
+ * The inline scripts every page has, once each. The build allows whatever inline scripts it finds, so this
+ * list is where someone decides that one may be there.
  */
-export function parseHeaders(text) {
-  /** @type {HeaderRule[]} */
-  const rules = [];
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const num = i + 1;
-    need(line.length <= 2000, `_headers line ${num} is over Cloudflare Pages' 2000-character limit`);
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    if (!/^\s/.test(line)) {
-      need(trimmed.startsWith('/'), `_headers line ${num} path must start with /: ${trimmed}`);
-      need((trimmed.match(/\*/g) ?? []).length <= 1, `_headers line ${num} has more than one *: ${trimmed}`);
-      // Cloudflare Pages keeps only the last block of a repeated path, so the earlier headers are lost.
-      need(!rules.some((r) => r.pattern === trimmed), `_headers line ${num} repeats the path ${trimmed}`);
-      rules.push({ pattern: trimmed, entries: [] });
-    } else {
-      need(rules.length > 0, `_headers line ${num} has a header before any path`);
-      const current = rules[rules.length - 1];
-      if (trimmed.startsWith('!')) {
-        // Exactly one: Cloudflare Pages reads "!  Name" as a header called " Name", which is not a valid name.
-        need(/^! \S/.test(trimmed), `_headers line ${num} must put one space after !: ${trimmed}`);
-        const name = trimmed.slice(1).trim();
-        need(!name.includes(':'), `_headers line ${num} detach must name a header only: ${trimmed}`);
-        current.entries.push({ kind: 'detach', name: name.toLowerCase() });
-      } else {
-        const colon = trimmed.indexOf(':');
-        need(colon > 0, `_headers line ${num} is not a Header: value line: ${trimmed}`);
-        const name = trimmed.slice(0, colon).trim().toLowerCase();
-        const value = trimmed.slice(colon + 1).trim();
-        need(name !== '' && value !== '', `_headers line ${num} has an empty header name or value`);
-        current.entries.push({ kind: 'set', name, value });
-      }
-    }
-  }
-  need(rules.length > 0, '_headers has no rules');
-  need(rules.length <= 100, `_headers has ${rules.length} rules, over Cloudflare Pages' limit of 100`);
-  for (const rule of rules) need(rule.entries.length > 0, `_headers rule ${rule.pattern} has no headers`);
-  return rules;
-}
-
-/** @param {string} pattern */
-function patternToRegex(pattern) {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  const withParams = escaped.replace(/:[A-Za-z0-9_]+/g, '[^/]+');
-  return new RegExp(`^${withParams.replace(/\*/g, '.*')}$`);
-}
+export const INLINE_SCRIPTS = [
+  // Expo Router: tells the bundle that the page was rendered when the game was built.
+  'globalThis.__EXPO_ROUTER_HYDRATE__=true;',
+];
 
 /**
- * Computes the headers Cloudflare Pages sends for `pathname` by applying matching rules top to bottom.
- * @param {HeaderRule[]} rules
- * @param {string} pathname
- * @returns {Record<string, string>}
+ * What every address must send besides Cache-Control. Written out here and not taken from headers.mjs, so
+ * that a header made weaker or lost there fails the check. Changing one on purpose takes both files.
  */
-export function headersFor(rules, pathname) {
-  /** @type {Map<string, string[]>} */
-  const values = new Map();
-  for (const rule of rules) {
-    if (!patternToRegex(rule.pattern).test(pathname)) continue;
-    for (const entry of rule.entries) {
-      if (entry.kind === 'detach') {
-        values.delete(entry.name);
-      } else {
-        const list = values.get(entry.name) ?? [];
-        list.push(entry.value);
-        values.set(entry.name, list);
-      }
-    }
-  }
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [name, list] of values) out[name] = list.join(', ');
-  return out;
-}
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    `default-src 'self'; ${["script-src 'self'", ...INLINE_SCRIPTS.map(hashOf).sort()].join(' ')}; style-src 'self' 'unsafe-inline'; ` +
+    "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'",
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
 
 /** @param {string} dist */
 export function checkHeaders(dist) {
   const rules = parseHeaders(readFileSync(join(dist, '_headers'), 'utf8'));
-  for (const path of NO_CACHE_PATHS) {
-    const cc = headersFor(rules, path)['cache-control'];
-    need(cc === 'no-cache', `_headers must give ${path} Cache-Control: no-cache (got ${cc ?? 'none'})`);
+  /** @param {string} path @param {string} name @param {string} value */
+  const needHeader = (path, name, value) => {
+    const got = headersFor(rules, path)[name.toLowerCase()];
+    need(got === value, `_headers must give ${path} ${name}: ${value} (got ${got ?? 'none'})`);
+  };
+  for (const path of NO_CACHE_PATHS) needHeader(path, 'Cache-Control', 'no-cache');
+  for (const path of IMMUTABLE_PATHS) needHeader(path, 'Cache-Control', FOREVER);
+
+  const files = listFiles(dist).filter((f) => f !== '_headers');
+  for (const page of files.filter((f) => f.endsWith('.html'))) {
+    const { scripts, attributes } = inlineCode(readFileSync(join(dist, page), 'utf8'));
+    need(attributes.length === 0, `${page} has code in an attribute, which Content-Security-Policy blocks: ${attributes[0]}`);
+    const missing = [...INLINE_SCRIPTS];
+    for (const script of scripts) {
+      const at = missing.indexOf(script);
+      need(
+        at !== -1,
+        `${page} has an inline script that is not expected: ${script.trim().slice(0, 100)} ` +
+          '(move it to a file in public/, or add it to INLINE_SCRIPTS in tools/check_dist.mjs on purpose)',
+      );
+      missing.splice(at, 1);
+    }
+    need(missing.length === 0, `${page} does not have the inline script that INLINE_SCRIPTS in tools/check_dist.mjs expects: ${missing[0]}`);
   }
-  for (const path of IMMUTABLE_PATHS) {
-    const cc = headersFor(rules, path)['cache-control'];
-    need(cc === FOREVER, `_headers must give ${path} Cache-Control: ${FOREVER} (got ${cc ?? 'none'})`);
+  // Every file, and every page without its .html too.
+  const addresses = files.map(toUrl).flatMap((url) => [url, url.replace(/\.html$/, '')]);
+  for (const path of new Set([...NO_CACHE_PATHS, ...IMMUTABLE_PATHS, ...addresses])) {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) needHeader(path, name, value);
   }
   return rules;
 }
@@ -180,6 +142,15 @@ export function checkServiceWorker(dist) {
     new Script(source, { filename: 'sw.js' });
   } catch (err) {
     throw new Error(`sw.js is not valid JavaScript: ${err instanceof Error ? err.message : err}`);
+  }
+  const registerPath = join(dist, 'sw-register.js');
+  if (existsSync(registerPath)) {
+    const regSource = readFileSync(registerPath, 'utf8');
+    try {
+      new Script(regSource, { filename: 'sw-register.js' });
+    } catch (err) {
+      throw new Error(`sw-register.js is not valid JavaScript: ${err instanceof Error ? err.message : err}`);
+    }
   }
   const list = (/** @type {string} */ name) => {
     const m = source.match(new RegExp(`^const ${name} = new Set\\((\\[.*\\])\\);$`, 'm'));

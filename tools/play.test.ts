@@ -7,7 +7,8 @@ import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
-import { createHandler, resolveFile } from './play.mjs';
+import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
+import { createHandler, headerPath, resolveFile } from './play.mjs';
 
 const FOREVER = 'public, max-age=31536000, immutable';
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
@@ -26,9 +27,10 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'got-through-play-'));
   dist = join(root, 'dist');
   for (const f of ['secret.txt', 'secret.html', 'index.html', 'dist.html', 'dist-old/secret.txt']) write(f, 'SECRET');
-  for (const f of ['index.html', 'practice.html', '404.html', '+not-found.html', '_headers', 'review/some-case.html', 'guide/index.html', 'sw.js',
+  for (const f of ['index.html', 'practice.html', '404.html', '+not-found.html', 'review/some-case.html', 'guide/index.html', 'sw.js',
     'manifest.json', 'favicon.ico', 'icon-192.png', 'logo.svg', 'data.bin', 'with space.txt', 'both.html', 'both/index.html',
     ENTRY, '_expo/static/css/global-abc.css', 'assets/font.ttf', 'assets/font.woff2']) write(`dist/${f}`);
+  write('dist/_headers', renderHeaders());
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -85,6 +87,18 @@ describe('finding the file for a path', () => {
       '..', '../secret.txt', '\\..\\secret.txt', '/..\\secret.txt', '/_expo\\..\\..\\secret', '/../dist-old/secret.txt',
       join(root, 'secret.txt'), `/${join(root, 'secret.txt')}`, '//secret.txt'];
     for (const path of ways) expect({ path, file: resolveFile(dist, path) }).toEqual({ path, file: null });
+  });
+
+  it('finds nothing for a path with a colon, which on Windows can name another stream of a file', () => {
+    for (const path of ['/_headers::$DATA', '/_headers:x', '/index.html::$DATA', '/C:/secret.txt']) expect([path, found(path)]).toEqual([path, null]);
+  });
+
+  it('gives a path the headers of the place it leads to', () => {
+    expect(headerPath('/_expo/../index.html')).toBe('/index.html');
+    expect(headerPath('/_expo\\..\\index.html')).toBe('/index.html');
+    expect(headerPath('/assets/./a.png')).toBe('/assets/a.png');
+    expect(headerPath('/_expo/static/js/web/a.js')).toBe('/_expo/static/js/web/a.js');
+    expect(headerPath('/')).toBe('/');
   });
 
   it('answers null for a null byte and for a path longer than any file name', () => {
@@ -167,6 +181,33 @@ describe('answering a request', () => {
       const { status, text } = await raw(port, path);
       expect({ path, status }).toEqual({ path, status: 404 });
       expect(text).not.toContain('SECRET');
+    }
+  });
+
+  it('sends every header Cloudflare Pages would send, on pages, files and the 404 page', async () => {
+    const port = await start();
+    for (const [path, as] of [['/', '/'], ['/practice', '/practice'], [`/${ENTRY}`, `/${ENTRY}`], ['/nope', '/404.html']]) {
+      const wanted = headersFor(parseHeaders(renderHeaders()), as);
+      expect(Object.keys(wanted)).toContain('content-security-policy');
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect({ path, headers: Object.fromEntries(res.headers) }).toMatchObject({ path, headers: wanted });
+      await res.text();
+    }
+  });
+
+  it('follows a rebuilt _headers, and serves nothing without a good one', async () => {
+    const folder = join(root, 'rebuilt');
+    for (const f of ['index.html', '404.html']) write(`rebuilt/${f}`);
+    const port = await start(undefined, folder);
+    const visit = () => fetch(`http://127.0.0.1:${port}/`);
+    expect((await visit()).status).toBe(503);
+    write('rebuilt/_headers', 'not a rule');
+    expect((await visit()).status).toBe(503);
+    for (const script of ['one();', 'two();']) {
+      write('rebuilt/_headers', renderHeaders([hashOf(script)]));
+      const res = await visit();
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-security-policy')).toContain(hashOf(script));
     }
   });
 

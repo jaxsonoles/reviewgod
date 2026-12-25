@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { renderHeaders } from './headers.mjs';
 import { renderServiceWorker } from './make_sw.mjs';
 import { buildManifest, extractHtmlAssets, extractRequiredAssets, shouldInclude, toUrl } from './sw_manifest.mjs';
 import { handleFetch } from './sw_runtime.mjs';
@@ -87,6 +88,17 @@ describe('the list of files to keep', () => {
     const version = (files: Record<string, string>) => buildManifest(folder({ 'index.html': '', ...files })).version;
     const versions = [version({ a: 'xy', b: 'z' }), version({ a: 'x', b: 'yz' }), version({ a: 'xy', c: 'z' }), version({ a: 'xy' })];
     expect(new Set(versions).size).toBe(4);
+  });
+
+  it('gets a new cache when only a header changes, because stored pages keep the headers they came with', () => {
+    const before = renderHeaders();
+    const after = before.replace("img-src 'self'", "img-src 'none'");
+    expect(after).not.toBe(before);
+    const [old, same, changed] = [before, before, after].map((_headers) => buildManifest(folder({ 'index.html': '', _headers })));
+    expect(same.cacheName).toBe(old.cacheName);
+    expect(changed.cacheName).not.toBe(old.cacheName);
+    expect(changed.urls).toEqual(['/index.html']);
+    expect(changed.required).toEqual(['/index.html']);
   });
 });
 

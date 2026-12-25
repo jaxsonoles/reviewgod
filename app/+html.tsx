@@ -14,9 +14,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 `;
 
 // sw.js only exists in a built site (tools/make_sw.mjs), so this does nothing in development.
-const REGISTER_SW = process.env.NODE_ENV === 'production'
-  ? `if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {}));`
-  : null;
+const REGISTER_SW = process.env.NODE_ENV === 'production';
 
 export default function Root({ children }: PropsWithChildren) {
   return (
@@ -36,7 +34,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: BOOT_CSS }} />
-        {REGISTER_SW && <script dangerouslySetInnerHTML={{ __html: REGISTER_SW }} />}
+        {REGISTER_SW && <script src="/sw-register.js" defer />}
       </head>
       <body>{children}</body>
     </html>

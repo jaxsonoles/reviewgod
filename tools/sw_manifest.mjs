@@ -87,6 +87,9 @@ export function buildManifest(distDir) {
   for (const e of entries) {
     hash.update(e.rel).update('\0').update(readFileSync(e.abs)).update('\0');
   }
+  // The stored pages keep the headers they came with, so new headers need a new cache as much as new pages do.
+  const headersPath = join(distDir, '_headers');
+  if (existsSync(headersPath)) hash.update('_headers').update('\0').update(readFileSync(headersPath)).update('\0');
   const version = hash.digest('hex').slice(0, 12);
   const urls = entries.map((e) => toUrl(e.rel));
   const urlSet = new Set(urls);

@@ -7,17 +7,19 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
   BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkHeaders, checkNoSourceMaps, checkNothingLocal,
-  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, headersFor, listFiles, parseHeaders,
+  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, INLINE_SCRIPTS, listFiles,
 } from './check_dist.mjs';
+import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
 import { writeServiceWorker } from './make_sw.mjs';
-import { HEADERS } from './prepare_dist.mjs';
+import { prepareDist } from './prepare_dist.mjs';
 
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
 const FONT = 'assets/node_modules/@fonts/Mono_400.abc.ttf';
 const PAGES = ['index.html', 'practice.html', 'review/[id].html', 'review/some-case.html', '+not-found.html'];
+const INLINE = INLINE_SCRIPTS.map((s) => `<script type="module">${s}</script>`).join('');
 const page = (body: string) => `<html><head><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
-<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body>${body}<script src="/${ENTRY}" defer></script></body></html>`;
+<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body>${body}${INLINE}<script src="/${ENTRY}" defer></script></body></html>`;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,11 +41,14 @@ function put(dir: string, files: Record<string, string>) {
   }
 }
 
+const HEADERS = renderHeaders(INLINE_SCRIPTS.map(hashOf));
+
 /** A small export with a real service worker, made after `changes` are applied. */
 function fakeExport(changes: Record<string, string> = {}): string {
   const dir = folder({
     ...Object.fromEntries(PAGES.map((p) => [p, page(p)])),
     '404.html': page('404.html'), '_headers': HEADERS,
+    'sw-register.js': "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');",
     'manifest.json': JSON.stringify({ name: 'Got Through', icons: [{ src: '/icon.png' }] }),
     'icon.png': 'PNG', [ENTRY]: 'console.log("app");', [CSS]: 'body{margin:0}', [FONT]: 'TTF',
     ...changes,
@@ -57,7 +62,7 @@ const check = (dir: string, options = {}) => checkDist(dir, { pages: PAGES, fold
 describe('a finished export', () => {
   it('passes when it is complete, and is measured', () => {
     const dir = fakeExport();
-    expect(check(dir)).toEqual({ pages: PAGES.length, precached: 8, size: gzipSync('console.log("app");').length });
+    expect(check(dir)).toEqual({ pages: PAGES.length, precached: 9, size: gzipSync('console.log("app");').length });
   });
 
   it('that was never built is told apart from a broken one', () => {
@@ -103,7 +108,7 @@ describe('the pages an export must have', () => {
   });
 
   it('must each exist and hold something', () => {
-    for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', '404.html', '_headers', 'review/some-case.html']) {
+    for (const f of ['index.html', 'sw.js', 'sw-register.js', 'manifest.json', '+not-found.html', '404.html', '_headers', 'review/some-case.html']) {
       const dir = fakeExport();
       put(dir, { [f]: ' \n' });
       expect(() => checkFiles(dir, PAGES)).toThrow(`${f} is empty`);
@@ -138,6 +143,9 @@ describe('the service worker', () => {
     for (const source of ['function {', 'export const a = 1;', "import './x.js';"]) {
       expect(() => checkServiceWorker(folder({ 'sw.js': source }))).toThrow(/^sw\.js is not valid JavaScript: ./);
     }
+    const badReg = fakeExport();
+    put(badReg, { 'sw-register.js': 'function {' });
+    expect(() => checkServiceWorker(badReg)).toThrow(/^sw-register\.js is not valid JavaScript: ./);
   });
 
   it('must have a list of files', () => {
@@ -166,20 +174,23 @@ describe('the service worker', () => {
 });
 
 describe('the Cloudflare Pages _headers file', () => {
-  const withHeaders = (text: string) => folder({ '_headers': text });
+  const withHeaders = (text: string, extra: Record<string, string> = {}) => folder({ '_headers': text, ...extra });
 
-  it('passes for the generated cache rules and evaluates Cloudflare rule combining', () => {
+  it('passes for the generated cache and security rules and evaluates Cloudflare rule combining', () => {
     const rules = checkHeaders(withHeaders(HEADERS));
     expect(headersFor(rules, '/')['cache-control']).toBe('no-cache');
     expect(headersFor(rules, '/practice')['cache-control']).toBe('no-cache');
     expect(headersFor(rules, '/sw.js')['cache-control']).toBe('no-cache');
+    expect(headersFor(rules, '/sw-register.js')['cache-control']).toBe('no-cache');
     expect(headersFor(rules, '/manifest.json')['cache-control']).toBe('no-cache');
     expect(headersFor(rules, `/${ENTRY}`)['cache-control']).toBe('public, max-age=31536000, immutable');
     expect(headersFor(rules, `/${FONT}`)['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(headersFor(rules, '/')['x-frame-options']).toBe('DENY');
+    expect(headersFor(rules, `/${ENTRY}`)['x-content-type-options']).toBe('nosniff');
   });
 
   it('catches overlapping Cache-Control rules that forget to detach the earlier value', () => {
-    const combined = `/*\n  Cache-Control: no-cache\n\n/_expo/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`;
+    const combined = HEADERS.replaceAll('  ! Cache-Control\n', '');
     expect(() => checkHeaders(withHeaders(combined))).toThrow(/got no-cache, public, max-age=31536000, immutable/);
   });
 
@@ -193,6 +204,80 @@ describe('the Cloudflare Pages _headers file', () => {
     expect(() => checkHeaders(withHeaders(cachedSw))).toThrow(/\/sw\.js Cache-Control: no-cache/);
   });
 
+  it('catches a security header that is missing, weaker, or only sent for some addresses', () => {
+    const lines = HEADERS.split('\n').filter((l) => /^ {2}[A-Z][\w-]+: /.test(l) && !l.includes('Cache-Control'));
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual([
+      'Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options',
+      'Referrer-Policy', 'Permissions-Policy', 'Cross-Origin-Opener-Policy',
+    ]);
+    for (const line of lines) {
+      const name = line.trim().split(':')[0];
+      const problem = new RegExp(`^_headers must give / ${name}: .* \\(got none\\)$`);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(`${line}\n`, '')))).toThrow(problem);
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n/licenses\n  ! ${name}\n`))).toThrow(`_headers must give /licenses ${name}: `);
+      // Sent twice, Cloudflare Pages joins the values with a comma.
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n/licenses\n${line}\n`))).toThrow(`_headers must give /licenses ${name}: `);
+    }
+    for (const [from, to] of [
+      ['max-age=31536000\n', 'max-age=300\n'], ['DENY', 'SAMEORIGIN'], ['strict-origin-when-cross-origin', 'unsafe-url'],
+      ['camera=(), ', ''], ['Opener-Policy: same-origin', 'Opener-Policy: unsafe-none'],
+    ]) {
+      expect(HEADERS).toContain(from);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(from, to)))).toThrow(/^_headers must give \/ /);
+    }
+  });
+
+  it('catches a Content-Security-Policy that allows more, or blocks what the game needs', () => {
+    for (const [from, to] of [
+      ["script-src 'self'", "script-src 'self' 'unsafe-inline'"], ["script-src 'self'", "script-src 'self' 'unsafe-eval'"],
+      ["script-src 'self'", "script-src 'self' https://cdn.example.com"], ["script-src 'self'", "script-src-elem *; script-src 'self'"],
+      ["connect-src 'self'", 'connect-src *'], ["img-src 'self'", "img-src 'self' data:"], ["frame-ancestors 'none'", "frame-ancestors 'self'"],
+      ["object-src 'none'", "object-src 'self'"], ["form-action 'none'; ", ''], ["base-uri 'self'; ", ''],
+      // The pages hold <style> elements and style attributes.
+      ["style-src 'self' 'unsafe-inline'", "style-src 'self'"],
+    ]) {
+      expect(HEADERS).toContain(from);
+      expect(() => checkHeaders(withHeaders(HEADERS.replace(from, to)))).toThrow(/^_headers must give \/ Content-Security-Policy: /);
+    }
+  });
+
+  it('catches a policy that lists another inline script, or none', () => {
+    for (const hashes of [[], [hashOf('old();')], [...INLINE_SCRIPTS, 'old();'].map(hashOf)]) {
+      expect(() => checkHeaders(withHeaders(renderHeaders(hashes)))).toThrow(/^_headers must give \/ Content-Security-Policy: /);
+    }
+  });
+
+  it('checks every file and every page, with and without .html', () => {
+    const files = { 'favicon.ico': 'ICO', 'about.html': page('About'), [ENTRY]: '1', [FONT]: 'TTF', 'review/a.html': page('A') };
+    checkHeaders(withHeaders(HEADERS, files));
+    for (const path of ['/favicon.ico', '/about.html', '/about', '/review/a', `/${ENTRY}`, `/${FONT}`, '/sw.js', '/sw-register.js', '/manifest.json', '/404.html']) {
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n${path}\n  ! X-Content-Type-Options\n`, files))).toThrow(
+        `_headers must give ${path} X-Content-Type-Options: nosniff (got none)`,
+      );
+    }
+  });
+
+  it('catches an inline script nobody decided on, although the build allows it by its hash', () => {
+    for (const extra of ['track();', INLINE_SCRIPTS[0]]) {
+      const dir = folder({ '+not-found.html': page('Lost'), 'index.html': page('Queue'), 'about.html': page(`About<script>${extra}</script>`) });
+      prepareDist(dir);
+      expect(readFileSync(join(dir, '_headers'), 'utf8')).toContain(hashOf(extra));
+      expect(() => checkHeaders(dir)).toThrow(`about.html has an inline script that is not expected: ${extra} (move it to a file`);
+    }
+  });
+
+  it('catches a page without the inline script it should have', () => {
+    expect(() => checkHeaders(withHeaders(HEADERS, { 'about.html': '<p>About</p>' }))).toThrow(
+      `about.html does not have the inline script that INLINE_SCRIPTS in tools/check_dist.mjs expects: ${INLINE_SCRIPTS[0]}`,
+    );
+  });
+
+  it('catches code in an attribute, which no hash can allow', () => {
+    for (const html of ['<button onclick="alert(1)">', '<a href="javascript:alert(1)">']) {
+      expect(() => checkHeaders(withHeaders(HEADERS, { 'about.html': html }))).toThrow(/^about\.html has code in an attribute/);
+    }
+  });
+
   it('catches invalid Cloudflare Pages syntax and platform limits', () => {
     expect(() => parseHeaders('')).toThrow(/has no rules/);
     expect(() => parseHeaders('  Cache-Control: no-cache\n')).toThrow(/before any path/);
@@ -203,6 +288,14 @@ describe('the Cloudflare Pages _headers file', () => {
     expect(() => parseHeaders('/*\n  !\tCache-Control\n')).toThrow(/one space after !/);
     expect(() => parseHeaders('/_expo/*\n  Cache-Control: no-cache\n/*\n  X-A: b\n/_expo/*\n  X-C: d\n')).toThrow(/line 5 repeats the path \/_expo\/\*/);
     expect(() => parseHeaders('/*\n  bad-line\n')).toThrow(/not a Header: value line/);
+    // Node refuses to send these, which would stop the local server.
+    expect(() => parseHeaders('/*\n  X Bad: 1\n')).toThrow(/line 2 has a header name that HTTP does not allow: "x bad"/);
+    expect(() => parseHeaders('/*\n  X-Bad\u00e9: 1\n')).toThrow(/header name that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  ! X Bad\n')).toThrow(/header name that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  X-Test: a\rb\n')).toThrow(/line 2 has a character in its value that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  X-Test: a\0b\n')).toThrow(/character in its value/);
+    expect(() => parseHeaders('/*\n  X-Test: caf\u00e9 \u2713\n')).toThrow(/character in its value/);
+    expect(parseHeaders('/*\n  X-Test: a\tb caf\u00e9\n')[0].entries).toEqual([{ kind: 'set', name: 'x-test', value: 'a\tb caf\u00e9' }]);
     expect(() => parseHeaders('/*\n')).toThrow(/has no headers/);
     expect(() => parseHeaders(`/*\n  X-Big: ${'a'.repeat(2000)}\n`)).toThrow(/2000-character limit/);
     const tooMany = Array.from({ length: 101 }, (_, i) => `/p${i}\n  Cache-Control: no-cache`).join('\n');
