@@ -18,7 +18,7 @@ const toggleVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-transparent',
+        default: 'border border-transparent bg-transparent',
         outline: cn(
           'border-input active:bg-accent border bg-transparent shadow-sm shadow-black/5',
           Platform.select({
@@ -58,7 +58,8 @@ function Toggle({
         className={cn(
           toggleVariants({ variant, size }),
           props.disabled && 'opacity-50',
-          props.pressed && 'bg-accent',
+          // The fill alone is too quiet to tell on from off, so the edge changes too.
+          props.pressed && 'border-accent-foreground bg-accent',
           className
         )}
         {...props}

@@ -107,6 +107,26 @@ for (const theme of THEMES) {
       });
     });
 
+    describe('shows which toggles are on', () => {
+      const toggle = source('components/ui/toggle.tsx');
+      const edge = (part: RegExp) => used(toggle.match(part)?.[1] ?? '', 'border')[0];
+      const on = edge(/props\.pressed && '([^']*)'/);
+      const off = edge(/outline: cn\(\s*'([^']*)'/);
+      // The fill of a toggle that is on is quiet, so its edge has to do it.
+      it('with an edge that is not the edge of one that is off', () => {
+        expect([on, off]).toEqual([expect.any(String), expect.any(String)]);
+        const colours = themeColours(theme);
+        for (const [, page] of PAGES) {
+          const under = colourOn(colours, page);
+          expect(contrast(colourOn(colours, on, under), colourOn(colours, off, under))).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+        }
+      });
+      it('with an edge that stands out on both of its sides', () => {
+        expect(on).toBeString();
+        for (const back of [...PAGES.map(([, page]) => page), 'accent']) expect(ratio(theme, on, back)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+      });
+    });
+
     describe('shows every bar of the uptime strip', () => {
       for (const [state, bar] of [...Object.entries(DAY_STATE).map(([s, d]) => [s, d.bar] as const), ['today, not started', TODAY_OPEN] as const]) {
         // The fill of an open day is quiet and pulses, so there the frame has to do it.

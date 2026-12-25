@@ -345,6 +345,27 @@ for (const theme of THEMES) {
       await expect(frame).toHaveCSS('border-top-width', '2px');
     });
 
+    test('Wrap has another edge while it is on', async ({ page }) => {
+      await seed(page, save());
+      await page.goto(`/review/${item.id}`);
+      await expectReviewing(page, item);
+      await expectTheme(page);
+      const wrap = button(page, 'Wrap long lines');
+      const edge = () =>
+        wrap.evaluate((el) => {
+          el.getAnimations().forEach((a) => a.finish());
+          const { borderTopColor, borderTopWidth, borderTopStyle } = getComputedStyle(el);
+          return { colour: borderTopColor.match(/[\d.]+/g)!.slice(0, 3).map(Number) as unknown as Rgb, line: `${borderTopWidth} ${borderTopStyle}` };
+        });
+      await expect(wrap).toHaveAttribute('aria-pressed', 'false');
+      const off = await edge();
+      await wrap.click();
+      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+      const on = await edge();
+      expect([on.line, off.line]).toEqual(['1px solid', '1px solid']);
+      expect(contrast(on.colour, off.colour)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+    });
+
     test('the theme that has the focus does not look like the chosen one', async ({ page }) => {
       await seed(page, save());
       await page.goto('/you');
