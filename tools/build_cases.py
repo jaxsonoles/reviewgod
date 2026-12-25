@@ -220,6 +220,7 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
         "links": a.get("links", []),
     }
     for link in case["links"]:
+        need(set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
         need(link["url"].startswith("https://"), f"bad link {link}")
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
@@ -244,6 +245,7 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
             find(files, x)
             case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
     d = a["diagnosis"]
+    need(set(d) <= {"question", "options", "correct"}, f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
     need(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
     need(len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
     need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
