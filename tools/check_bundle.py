@@ -1,0 +1,228 @@
+"""Check that content/cases.json is what the annotations build.
+
+The game ships that file, but it is committed, so it can be edited by hand or forgotten.
+
+    python tools/check_bundle.py                 # what comes from the annotations. Needs no network
+    python tools/check_bundle.py --base COMMIT   # also build the cases that differ from COMMIT's bundle again
+    python tools/check_bundle.py --all           # also build every case again (about 600 requests with an empty cache)
+
+What comes from GitHub (code, titles, dates, pull requests) needs the second or third form. Three values are not
+compared with a new build, because they are different every day: `builtAt`, and `checked` and `headSha` of a clean
+case. A clean case is built against the commit it names, which must be on the project's main branch.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import build_cases
+import gh
+from mine import REPOS
+
+ROOT = Path(__file__).parent.parent
+BUNDLE = "content/cases.json"
+SHA = re.compile(r"[0-9a-f]{40}")
+WHAT_TO_DO = f"""
+{BUNDLE} is made by a tool and never edited by hand. To change a case:
+  1. Change its file in content/annotations/.
+  2. Merge the newest master of the main repository into your branch, and take its {BUNDLE}.
+  3. Run: python tools/build_cases.py
+  4. Commit your annotation and {BUNDLE} together.
+If the builder rejects a case you did not touch, leave the bundle alone and say so in the pull request: a
+maintainer rebuilds it. See "Correct a case that is already in the game" in CONTRIBUTING.md."""
+
+
+def same(a: object, b: object) -> bool:
+    """In Python True == 1 == 1.0, but not in the file."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def differences(have: object, want: object, where: str = "") -> list[str]:
+    """Each place where two values differ: the bundle's first, what it should be second."""
+    if isinstance(have, dict) and isinstance(want, dict):
+        out = []
+        for k in [*want, *(k for k in have if k not in want)]:
+            name = f"{where}.{k}" if where else k
+            if k not in have:
+                out.append(f"{name} is missing")
+            elif k not in want:
+                out.append(f"{name} should not be there")
+            else:
+                out += differences(have[k], want[k], name)
+        return out
+    if isinstance(have, list) and isinstance(want, list) and len(have) == len(want):
+        return [d for i, (x, y) in enumerate(zip(have, want)) for d in differences(x, y, f"{where}[{i}]")]
+    return [] if same(have, want) else [f"{where} is {short(have, want)}, but should be {short(want, have)}"]
+
+
+def short(value: object, other: object) -> str:
+    """The value, cut to the part around the first character that is not in the other one."""
+    a, b = (json.dumps(x, ensure_ascii=False) for x in (value, other))
+    if len(a) <= 120:
+        return a
+    at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    start = max(0, at - 40)
+    return ("..." if start else "") + a[start:start + 110] + ("..." if start + 110 < len(a) else "")
+
+
+def from_annotation(a: dict, case: dict) -> dict:
+    """The case with every value that the annotation decides put in its place."""
+    bug = a["kind"] == "bug"
+    lines = {k: [{x: ref[x] for x in ("path", "side", "line")} for ref in a.get(k, [])] if bug else [] for k in ("answer", "near")}
+
+    def commit(have: dict, sha: str) -> dict:
+        # An annotation may name a commit by the start of its hash.
+        whole = have["sha"] if SHA.fullmatch(have["sha"]) and have["sha"].startswith(sha.lower()) else sha
+        return {**have, "sha": whole, "url": f"https://github.com/{a['repo']}/commit/{whole}"}
+
+    outcome = {**case["outcome"], "type": a["outcome"] if bug else "held"}
+    if bug:
+        outcome |= {"fix": commit(outcome["fix"], a["fix"]), "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
+    pr = case["pr"]
+    return {
+        **case, **{k: a[k] for k in ("id", "kind", "repo", "prompt", "hint", "difficulty", "happened", "why", "lesson")},
+        **lines, "since": a.get("since", 1), "license": REPOS.get(a["repo"]), "category": a.get("category"),
+        "diagnosis": a["diagnosis"] if bug else None, "links": a.get("links", []), "outcome": outcome,
+        "original": commit(case["original"], a["original"]),
+        "pr": {**pr, "url": f"https://github.com/{a['repo']}/pull/{pr['number']}"} if pr else None,
+    }
+
+
+def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """What is wrong with the bundle, and the annotations that are not in it yet. Reads no clock and no network."""
+    out = []
+    ids = [c["id"] for c in bundle["cases"]]
+    if ids != sorted(set(ids), key=lambda i: f"{i}.json"):
+        out.append("the cases are not in the order of their file names, or one is there twice")
+    for c in bundle["cases"]:
+        a = annotations.get(c["id"])
+        if a is None:
+            out.append(f"{c['id']}: content/annotations/{c['id']}.json does not exist or is not JSON")
+            continue
+        try:
+            wrong = differences(c, from_annotation(a, c))
+            shown = [f["path"] for f in c["files"]]
+            wrong += differences(shown, a["show"], "the list of files shown")
+            if not wrong:
+                for ref in [*a.get("answer", []), *a.get("near", [])]:
+                    build_cases.find(c["files"], ref)
+            if a["kind"] == "clean":
+                # One run of the builder sets both, `builtAt` in local time and `checked` in UTC.
+                days = dt.date.fromisoformat(c["outcome"]["checked"]) - dt.date.fromisoformat(bundle["builtAt"])
+                if abs(days.days) > 1:
+                    wrong.append(f"outcome.checked is {c['outcome']['checked']}, but the bundle was built on {bundle['builtAt']}")
+        except build_cases.Bad as err:
+            wrong = [str(err)]
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as err:
+            wrong = [f"the case or its annotation is not complete ({type(err).__name__}: {err})"]
+        out += [f"{c['id']}: {w}" for w in wrong]
+    active = set(ids)
+    out += [f"{c['id']}: is both a case and a retired case" for c in bundle["retired"] if c["id"] in active]
+    return out, sorted(set(annotations) - active)
+
+
+def against_base(bundle: dict, base: dict, annotations: dict[str, dict]) -> tuple[list[str], list[dict]]:
+    """What went missing since the base commit, and the cases that are not the same as there."""
+    before = {c["id"]: c for c in base["cases"]}
+    active = {c["id"] for c in bundle["cases"]}
+    out = [f"{i}: was taken out of the bundle, but content/annotations/{i}.json is still there"
+           for i in before if i not in active and i in annotations]
+    out += differences(bundle["retired"], build_cases.retired(base, bundle["cases"]), "retired")
+    return out, [c for c in bundle["cases"] if not same(c, before.get(c["id"]))]
+
+
+def on_main(repo: str, sha: str) -> bool:
+    """Whether the commit is on the main branch. GitHub also shows commits of forks under a project's address."""
+    # The second page has only the summary. The first has every changed file.
+    return gh.api(f"repos/{repo}/compare/{sha}...HEAD", use_cache=False, per_page=1, page=2)["status"] in ("ahead", "identical")
+
+
+def online(cases: list[dict], annotations: dict[str, dict], today: dt.date) -> list[str]:
+    """Build each case again from the real commits and compare. `today` is the date in UTC."""
+    out = []
+    mains: dict[tuple[str, str], bool] = {}
+    for c in cases:
+        try:
+            held = None
+            if c["kind"] == "clean":
+                sha, day = c["outcome"]["headSha"], dt.date.fromisoformat(c["outcome"]["checked"])
+                build_cases.need(SHA.fullmatch(sha) is not None, f"outcome.headSha is not a commit: {sha!r}")
+                build_cases.need(day <= today, f"outcome.checked is in the future: {day}")
+                if (c["repo"], sha) not in mains:
+                    mains[c["repo"], sha] = on_main(c["repo"], sha)
+                build_cases.need(mains[c["repo"], sha], f"outcome.headSha is not on the main branch of {c['repo']}: {sha}")
+                # `checked` leaves out the time of day.
+                held = sha, dt.datetime.combine(day, dt.time.max, dt.timezone.utc)
+            wrong = differences(c, build_cases.build(annotations[c["id"]], held))
+        except build_cases.Bad as err:
+            wrong = [str(err)]
+        except gh.NotFound as err:
+            wrong = [f"GitHub does not have {err}"]
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as err:
+            wrong = [f"{type(err).__name__}: {err}"]
+        out += [f"{c['id']}: {w}" for w in wrong]
+    return out
+
+
+def bundle_of(commit: str) -> dict:
+    res = subprocess.run(["git", "show", f"{commit}:{BUNDLE}"], cwd=ROOT, capture_output=True)
+    if res.returncode:
+        raise SystemExit(f"cannot read {BUNDLE} of {commit}: {res.stderr.decode('utf-8', 'replace').strip()}")
+    return json.loads(res.stdout.decode("utf-8"))
+
+
+def read() -> tuple[dict, dict[str, dict]]:
+    """The bundle, and every annotation by its file name. One that is not JSON is None, as if it were not there."""
+    annotations = {}
+    for p in (ROOT / "content" / "annotations").glob("*.json"):
+        try:
+            annotations[p.stem] = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            annotations[p.stem] = None
+    return json.loads((ROOT / BUNDLE).read_text(encoding="utf-8")), annotations
+
+
+def report(problems: list[str]) -> str:
+    return "\n".join([f"{BUNDLE} is not what the annotations build:", *(f"  - {p}" for p in problems), WHAT_TO_DO])
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", metavar="COMMIT")
+    parser.add_argument("--all", action="store_true")
+    args = parser.parse_args()
+    bundle, annotations = read()
+    problems, waiting = offline(bundle, annotations)
+    again: list[dict] = []
+    if args.base:
+        more, again = against_base(bundle, bundle_of(args.base), annotations)
+        problems += more
+    if args.all:
+        again = bundle["cases"]
+    if waiting:
+        # Not an error: the guide asks contributors of a new case to leave the bundle alone.
+        print("::notice::" * ("GITHUB_ACTIONS" in os.environ)
+              + f"Not in the game yet, until a maintainer rebuilds {BUNDLE}: {', '.join(waiting)}")
+    if not problems and again:
+        print(f"Building {len(again)} of {len(bundle['cases'])} cases again from their commits")
+        try:
+            problems = online(again, annotations, dt.datetime.now(dt.timezone.utc).date())
+        except (gh.BadToken, gh.RateLimited, RuntimeError) as err:
+            print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")
+            return 2
+    if problems:
+        print(report(problems))
+        return 1
+    print(f"{BUNDLE} matches its annotations ({len(bundle['cases'])} cases, {len(again)} compared with GitHub)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

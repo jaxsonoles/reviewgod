@@ -35,6 +35,10 @@ class BadToken(Exception):
     """Not a RuntimeError: the miner takes that for one failed search and goes on to the next repository."""
 
 
+class RateLimited(Exception):
+    """GitHub asks for a longer wait than CASES_MAX_WAIT allows. Not a RuntimeError, for the same reason."""
+
+
 _NO_TOKEN = "No working GitHub token. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
 
 
@@ -91,6 +95,10 @@ def _fetch(url: str, accept: str, use_cache: bool) -> bytes:
                 wait = int(err.headers.get("Retry-After") or 0)
                 if err.headers.get("X-RateLimit-Remaining") == "0":
                     wait = max(wait, int(err.headers["X-RateLimit-Reset"]) - int(time.time()) + 2)
+                # CI sets this: a job that sleeps until its time is up is stopped without a word of explanation.
+                longest = os.environ.get("CASES_MAX_WAIT")
+                if longest and wait > int(longest):
+                    raise RateLimited(f"GitHub's request limit is used up. It is lifted in about {wait // 60 + 1} minutes.") from None
                 time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
             raise

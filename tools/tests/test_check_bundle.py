@@ -1,0 +1,340 @@
+"""check_bundle.py: the committed bundle is what the annotations build. GitHub and the clock are pretend."""
+import contextlib
+import copy
+import datetime as dt
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fakes
+import build_cases
+import check_bundle
+import gh
+
+TODAY = dt.date(2026, 12, 20)
+COMPARE = f"repos/{fakes.REPO}/compare/{fakes.HEAD}...HEAD"
+LINKS = [{"label": "Issue #5", "url": "https://github.com/pallets/click/issues/5"}]
+
+
+class RealBundleTests(unittest.TestCase):
+    def test_the_committed_bundle_matches_the_annotations(self):
+        problems, _ = check_bundle.offline(*check_bundle.read())
+        if problems:
+            self.fail("\n" + check_bundle.report(problems))
+
+
+class BundleCase(unittest.TestCase):
+    """A bundle of one bug case and one clean case, made by the real builder."""
+
+    def setUp(self):
+        self.hub = fakes.github()
+        self.hub.responses[COMPARE] = {"status": "ahead"}
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the clean case is the commit that put the guard back
+        self.hub.responses[f"repos/{fakes.REPO}/pulls/77"] = {
+            "number": 77, "html_url": f"https://github.com/{fakes.REPO}/pull/77", "title": "Drop a redundant check",
+            "merged_at": "2020-01-01T12:00:00Z", "merge_commit_sha": fakes.ORIGINAL,
+            "base": {"ref": "main", "repo": {"full_name": fakes.REPO}}}
+        for target, name, value in (
+            (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
+            (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
+            (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
+        ):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.annotations = {a["id"]: a for a in (fakes.bug(links=LINKS, since=3), fakes.clean(links=LINKS, original=fakes.FIX))}
+        self.bundle = {"builtAt": "2026-12-20", "retired": [],
+                       "cases": [build_cases.build(copy.deepcopy(a)) for _, a in sorted(self.annotations.items())]}
+        self.bug, self.clean = self.bundle["cases"]
+        self.hub.asked.clear()
+
+    def problems(self):
+        return check_bundle.offline(self.bundle, self.annotations)[0]
+
+    def online(self, *cases):
+        return check_bundle.online(list(cases) or self.bundle["cases"], self.annotations, TODAY)
+
+
+def leaves(value, path=()):
+    """The place of every single value in a case, such as ("links", 0, "url")."""
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else None
+    if not items:
+        yield path
+        return
+    for k, v in items:
+        yield from leaves(v, (*path, k))
+
+
+def edited(value):
+    return value + 1 if type(value) is int else value + "x" if isinstance(value, str) else ["x"] if value == [] else "x"
+
+
+class HandEditTests(BundleCase):
+    def each_edit(self):
+        for case in self.bundle["cases"]:
+            for path in list(leaves(case)):
+                at = case
+                for k in path[:-1]:
+                    at = at[k]
+                old = at[path[-1]]
+                at[path[-1]] = edited(old)
+                yield case, path
+                at[path[-1]] = old
+
+    def test_what_the_builder_makes_is_accepted_both_ways(self):
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.online(), [])
+
+    def test_without_the_network_every_edit_is_found_except_in_what_comes_from_github(self):
+        missed = {".".join(str(k) for k in path if type(k) is str) for _, path in self.each_edit() if not self.problems()}
+        self.assertEqual({m for m in missed if not m.startswith(("files.", "outcome.files."))}, {
+            "title", "pr.base", "original.date", "original.subject", "hiddenFiles", "outcome.headSha",
+            "outcome.fix.date", "outcome.fix.subject", "outcome.daysLive"})
+
+    def test_with_the_network_every_edit_is_found(self):
+        self.assertGreater(len(list(self.each_edit())), 100)
+        self.assertEqual([path for case, path in self.each_edit() if not self.online(case)], [])
+
+    def test_the_message_names_the_case_the_field_and_both_values(self):
+        self.bug["links"][0]["url"] = "https://example.com/"
+        self.assertEqual(self.problems(), [
+            'click-total-none: links[0].url is "https://example.com/", '
+            f'but should be "{LINKS[0]["url"]}"'])
+
+    def test_a_long_text_is_cut_to_the_part_that_differs(self):
+        self.annotations["click-total-none"]["why"] = "a" * 300 + "right" + "b" * 200
+        self.bug["why"] = "a" * 300 + "wrong" + "b" * 200
+        (problem,) = self.problems()
+        self.assertLess(len(problem), 330)
+        self.assertIn("wrong", problem)
+        self.assertIn("right", problem)
+
+    def test_an_added_or_missing_value_is_found(self):
+        self.bug["extra"] = 1
+        del self.bug["title"]
+        self.assertEqual(self.online(self.bug), [
+            "click-total-none: title is missing", "click-total-none: extra should not be there"])
+
+    def test_true_and_1_are_not_the_same(self):
+        self.bug["difficulty"] = True
+        self.assertEqual(self.problems(), ["click-total-none: difficulty is true, but should be 1"])
+
+    def test_a_case_with_a_part_missing_is_a_problem_and_not_a_crash(self):
+        for part in ("outcome", "files", "original", "pr"):
+            case = copy.deepcopy(self.bug)
+            del case[part]
+            with self.subTest(part=part):
+                problems, _ = check_bundle.offline({**self.bundle, "cases": [case, self.clean]}, self.annotations)
+                self.assertRegex(problems[0], "^click-total-none: the case or its annotation is not complete")
+
+    def test_cases_in_another_order_or_there_twice_are_found(self):
+        for cases in ([self.clean, self.bug], [self.bug, self.bug, self.clean]):
+            with self.subTest(ids=[c["id"] for c in cases]):
+                self.bundle["cases"] = cases
+                self.assertIn("order of their file names", self.problems()[0])
+
+
+class ForgottenRebuildTests(BundleCase):
+    def test_a_changed_annotation_is_found_in_every_field_the_game_shows(self):
+        changes = {
+            "prompt": "Other.", "hint": "Other?", "happened": "Other.", "why": "Other.", "lesson": "Other.",
+            "links": [], "difficulty": 2, "since": 4, "category": "edge-case", "outcome": "revert", "near": [],
+            "quote": "Callers do pass None", "original": "f" * 40, "fix": "f" * 40, "show": ["other.py"], "kind": "clean",
+            "answer": [{"path": fakes.PATH, "side": "old", "line": 3, "code": "return 0"}],
+            "diagnosis": {**fakes.bug()["diagnosis"], "correct": 0}, "repo": "pallets/flask",
+        }
+        self.assertEqual(set(fakes.bug(links=[], since=1)) - set(changes), {"id"})
+        for field, value in changes.items():
+            with self.subTest(field=field), mock.patch.dict(self.annotations["click-total-none"], {field: value}):
+                self.assertRegex(self.problems()[0], "^click-total-none: ")
+
+    def test_an_answer_whose_code_is_not_on_that_line_is_found(self):
+        self.annotations["click-total-none"]["answer"][0]["code"] = "return 0"
+        self.assertIn("annotation says 'return 0'", self.problems()[0])
+
+    def test_a_short_hash_and_a_quote_over_two_lines_are_accepted(self):
+        self.annotations["click-total-none"].update(
+            original=fakes.ORIGINAL[:9].upper(), fix=fakes.FIX[:7], quote=" Callers do pass None\n  when the option is unset. ")
+        self.assertEqual(self.problems(), [])
+
+    def test_a_new_annotation_is_not_a_problem_but_is_named(self):
+        for a in ({**fakes.bug(), "id": "a-new-case"}, None):
+            self.annotations["a-new-case"] = a
+            self.assertEqual(check_bundle.offline(self.bundle, self.annotations), ([], ["a-new-case"]))
+
+    def test_a_case_whose_annotation_was_removed_or_broken_is_found(self):
+        self.annotations["click-total-none"] = None
+        del self.annotations["click-total-simplify"]
+        self.assertEqual([p.split(":")[0] for p in self.problems()], ["click-total-none", "click-total-simplify"])
+
+    def test_the_day_a_clean_case_was_checked_belongs_to_the_day_of_the_build(self):
+        # The builder writes one in local time and the other in UTC.
+        for day, ok in (("2026-12-18", False), ("2026-12-19", True), ("2026-12-21", True), ("2026-12-22", False)):
+            self.clean["outcome"]["checked"] = day
+            with self.subTest(day=day):
+                self.assertEqual(not self.problems(), ok)
+
+
+class BaseTests(BundleCase):
+    def setUp(self):
+        super().setUp()
+        self.base = copy.deepcopy(self.bundle)
+
+    def against_base(self):
+        problems, changed = check_bundle.against_base(self.bundle, self.base, self.annotations)
+        return problems, [c["id"] for c in changed]
+
+    def test_only_cases_that_differ_are_built_again(self):
+        self.assertEqual(self.against_base(), ([], []))
+        self.bug["files"][0]["hunks"][0]["lines"][0]["s"] += " "
+        self.assertEqual(self.against_base(), ([], ["click-total-none"]))
+        self.base["cases"] = [self.bug]
+        self.assertEqual(self.against_base(), ([], ["click-total-simplify"]))
+
+    def test_a_case_taken_out_by_hand_is_found(self):
+        self.bundle["cases"] = [self.clean]
+        self.bundle["retired"] = build_cases.retired(self.base, [self.clean])
+        self.assertEqual(self.against_base(), (
+            ["click-total-none: was taken out of the bundle, but content/annotations/click-total-none.json is still there"], []))
+
+    def test_a_retired_case_leaves_its_facts_behind(self):
+        del self.annotations["click-total-none"]
+        self.bundle["cases"] = [self.clean]
+        self.assertRegex(self.against_base()[0][0], "^retired is ")
+        self.bundle["retired"] = build_cases.retired(self.base, [self.clean])
+        self.assertEqual(self.against_base(), ([], []))
+        self.assertEqual(self.problems(), [])
+        # The next change must keep them as they are.
+        self.base = copy.deepcopy(self.bundle)
+        self.bundle["retired"][0]["daysLive"] = 999
+        self.assertEqual(self.against_base()[0], ["retired[0].daysLive is 999, but should be 12"])
+
+    def test_a_case_is_not_retired_and_active_at_once(self):
+        self.bundle["retired"] = [{"id": "click-total-none"}]
+        self.assertEqual(self.problems(), ["click-total-none: is both a case and a retired case"])
+
+
+class UpstreamTests(BundleCase):
+    def test_a_project_that_moved_on_since_the_build_changes_nothing(self):
+        later = "f6" * 20
+        self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = {"sha": later}
+        self.hub.files[(later, fakes.PATH)] = "nothing is left of it\n"
+        with mock.patch.object(build_cases, "dt", fakes.frozen("2027-08-01T00:00:00")):
+            self.assertEqual(self.online(), [])
+            # The builder itself does turn the case down from then on.
+            with self.assertRaisesRegex(build_cases.Bad, "no longer on the main branch"):
+                build_cases.build(self.annotations["click-total-simplify"])
+
+    def test_the_commit_of_a_clean_case_must_be_on_the_main_branch(self):
+        for status in ("behind", "diverged"):
+            self.hub.responses[COMPARE] = {"status": status}
+            with self.subTest(status=status):
+                self.assertIn("is not on the main branch of pallets/click", self.online(self.clean)[0])
+        del self.hub.responses[COMPARE]
+        self.assertIn("GitHub does not have", self.online(self.clean)[0])
+
+    def test_the_newest_commit_is_on_the_main_branch(self):
+        self.hub.responses[COMPARE] = {"status": "identical"}
+        self.assertEqual(self.online(self.clean), [])
+
+    def test_a_branch_name_is_not_a_commit(self):
+        self.clean["outcome"]["headSha"] = "main"
+        self.assertIn("outcome.headSha is not a commit: 'main'", self.online(self.clean)[0])
+        self.assertEqual(self.hub.asked, [])
+
+    def test_a_clean_case_cannot_have_been_checked_tomorrow(self):
+        self.clean["outcome"]["checked"] = "2026-12-21"
+        self.assertIn("in the future", self.online(self.clean)[0])
+
+    def test_the_main_branch_is_asked_for_once_for_each_commit(self):
+        self.online(self.clean, copy.deepcopy(self.clean))
+        self.assertEqual(self.hub.asked.count(COMPARE), 1)
+
+
+class MainTests(BundleCase):
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "content" / "annotations").mkdir(parents=True)
+        patch = mock.patch.object(check_bundle, "ROOT", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.base = copy.deepcopy(self.bundle)
+
+    def run_main(self, *args, **env):
+        for i, a in self.annotations.items():
+            (self.root / "content" / "annotations" / f"{i}.json").write_text(json.dumps(a), encoding="utf-8")
+        (self.root / "content" / "cases.json").write_text(json.dumps(self.bundle), encoding="utf-8")
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["check_bundle.py", *args]), contextlib.redirect_stdout(out), \
+                mock.patch.object(check_bundle, "bundle_of", lambda commit: self.base), mock.patch.dict(os.environ, env):
+            if not env:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            code = check_bundle.main()
+        out.flush()
+        return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+    def test_a_bundle_that_did_not_change_asks_github_nothing(self):
+        for args in ([], ["--base", "x"]):
+            code, out = self.run_main(*args)
+            self.assertEqual((code, self.hub.asked), (0, []))
+            self.assertIn("matches its annotations (2 cases, 0 compared with GitHub)", out)
+
+    def test_all_builds_every_case_again(self):
+        code, out = self.run_main("--all")
+        self.assertEqual(code, 0)
+        self.assertIn("2 compared with GitHub", out)
+
+    def test_a_problem_fails_and_says_what_to_do_without_asking_github(self):
+        self.bug["why"] = "Edited by hand."
+        code, out = self.run_main("--base", "x")
+        self.assertEqual((code, self.hub.asked), (1, []))
+        self.assertIn('click-total-none: why is "Edited by hand."', out)
+        self.assertIn("Run: python tools/build_cases.py", out)
+
+    def test_an_edited_line_of_code_fails_when_compared_with_the_base(self):
+        self.bug["files"][0]["hunks"][0]["lines"][0]["s"] = "def sum(items):"
+        self.assertEqual(self.run_main()[0], 0)
+        code, out = self.run_main("--base", "x")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r'files\[0\]\.hunks\[0\]\.lines\[\d\]\.s is "def sum\(items\):", but should be "def total')
+
+    def test_a_new_annotation_passes_with_a_note(self):
+        self.annotations["a-new-case"] = fakes.bug(id="a-new-case")
+        note = "Not in the game yet, until a maintainer rebuilds content/cases.json: a-new-case\n"
+        code, out = self.run_main("--base", "x")
+        self.assertEqual((code, out.splitlines(True)[0]), (0, note))
+        self.assertEqual(self.run_main(GITHUB_ACTIONS="true")[1].splitlines(True)[0], "::notice::" + note)
+
+    def test_when_github_cannot_be_asked_the_result_is_not_a_verdict_on_the_cases(self):
+        for error in (gh.RateLimited("the limit is used up"), gh.BadToken("no token"), RuntimeError("gave up on it")):
+            with self.subTest(error=error), mock.patch.object(gh, "api", side_effect=error):
+                code, out = self.run_main("--all")
+                self.assertEqual(code, 2)
+                self.assertIn(f"{error}\nThe bundle could not be checked.", out)
+                self.assertNotIn("not what the annotations build", out)
+
+    def test_the_bundle_of_a_commit_is_read_from_git(self):
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *args],
+                           cwd=self.root, check=True, capture_output=True)
+        self.run_main()
+        git("init", "-q")
+        git("add", "content")
+        git("commit", "-q", "-m", "one")
+        (self.root / "content" / "cases.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(check_bundle.bundle_of("HEAD"), self.base)
+        with self.assertRaisesRegex(SystemExit, "cannot read content/cases.json of nothing"):
+            check_bundle.bundle_of("nothing")
+
+
+if __name__ == "__main__":
+    unittest.main()

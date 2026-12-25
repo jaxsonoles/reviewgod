@@ -55,6 +55,7 @@ bun run typecheck        # TypeScript
 bun run test             # unit tests for lib/, components/ and tools/
 bun run test:coverage    # the same, with a coverage table
 bun run test:tools       # Python tests for the case tools (standard library only)
+python tools/check_bundle.py   # fails if content/cases.json is not what the annotations build
 bun run check:schedule   # fails if your branch changes shifts players may already have been dealt
 bun run build:web        # the browser tests need a build
 bun run check:dist       # checks the build: pages, headers, offline file list, size, nothing private

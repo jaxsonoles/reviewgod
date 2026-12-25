@@ -287,6 +287,14 @@ class RetryTests(GhCase):
         gh.api("repos/a/b")
         self.assertEqual(self.slept, [900])
 
+    def test_a_run_with_a_longest_wait_stops_instead_of_waiting_longer(self):
+        gh.os.environ["CASES_MAX_WAIT"] = "120"
+        self.replies = [error(429, Retry_After=120), error(403, X_RateLimit_Remaining=0, X_RateLimit_Reset=int(self.now) + 1800)]
+        with self.assertRaisesRegex(gh.RateLimited, "limit is used up. It is lifted in about 29 minutes"):
+            gh.api("repos/a/b")
+        self.assertEqual(self.slept, [120])
+        self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
+
     def test_an_answer_cut_off_half_way_is_fetched_again(self):
         cut_off = mock.MagicMock()
         cut_off.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"{", 10)

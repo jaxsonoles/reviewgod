@@ -28,7 +28,7 @@ Run every command in this guide from that folder, the root of the repository. If
 ## How the pieces fit
 
 1. A person writes a **case**: one JSON file in `content/annotations/`. It names two real commits, points at the faulty lines and explains them.
-2. `tools/build_cases.py` fetches the code, dates and messages of those commits from GitHub and rejects a case that does not match them. It writes `content/cases.json` and `content/licenses.json`, which are never edited by hand.
+2. `tools/build_cases.py` fetches the code, dates and messages of those commits from GitHub and rejects a case that does not match them. It writes `content/cases.json` and `content/licenses.json`, which are never edited by hand. GitHub Actions compares `content/cases.json` with the annotations and the real commits, and fails when it is not what this tool writes.
 3. `lib/game/` is the engine: it deals the daily shift, judges answers, counts points and saves progress.
 4. `app/` holds the screens and `components/` the parts they are made of. They read the bundle from step 2 and need no server.
 5. `bun run build:web` turns all of it into a static site in `dist/` that also works offline.
@@ -105,13 +105,13 @@ This prints what the player gets: the prompt and the change, with no answer. Rea
 
 ### Send it
 
-Commit only your file in `content/annotations/` and open a pull request. GitHub Actions runs `--check` on it. Leave `content/cases.json` alone: a new case is not in the game until a maintainer rebuilds that file.
+Commit only your file in `content/annotations/` and open a pull request. GitHub Actions runs `--check` on it. Leave `content/cases.json` alone: a new case is not in the game until a maintainer rebuilds that file. The checks pass without it, and a note in them names your case as one that is not in the game yet.
 
 **Do not give the answer away in the title, the description or a commit message.** A second person has to play your case first.
 
 ### Correct a case that is already in the game
 
-Here you do have to rebuild the bundle. The game shows the text in `content/cases.json`, not the annotation, and a unit test fails when the two disagree about what happened in a clean case.
+Here you do have to rebuild the bundle. The game shows the text in `content/cases.json`, not the annotation. The checks fail when the two disagree, so a correction without the rebuilt bundle cannot pass.
 
 1. Change the file in `content/annotations/` and run `--check` on it.
 2. Rebuild the bundle. This needs the token too, and takes several minutes the first time, because it reads every case again:
@@ -121,9 +121,17 @@ python tools/build_cases.py
 ```
 
 3. Commit your annotation together with `content/cases.json`, and `content/licenses.json` if it changed. The builder also updates the day on which it checked the clean cases. That is fine.
-4. Run `bun run test`. It needs the app set up, see [Change the app](#change-the-app).
+4. Check that the two agree. This needs no token and no network:
 
-If the builder rejects a case that you did not touch, it writes nothing. Open the pull request with your annotation alone and say so, and a maintainer takes it from there. If someone else's rebuild was merged first and yours conflicts, take their `content/cases.json` and run the builder again.
+```sh
+python tools/check_bundle.py
+```
+
+It names every value that differs and says what to do. On your pull request, GitHub Actions also builds each case that changed in the bundle again from the real commits, so a line of code or a date edited by hand does not pass either. If it says that GitHub's request limit is used up, nothing is wrong with your case: a maintainer runs the check again later.
+
+5. Run `bun run test`. It needs the app set up, see [Change the app](#change-the-app).
+
+If the builder rejects a case that you did not touch, it writes nothing. Open the pull request with your annotation alone and say so. The checks fail until a maintainer has rebuilt the bundle on your branch, and that is not your fault. If someone else's rebuild was merged first and yours conflicts, merge the newest `master` into your branch, take its `content/cases.json` and run the builder again.
 
 Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day.
 
