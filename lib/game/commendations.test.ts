@@ -1,5 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
+import { caseFacts } from './cases';
 import { commendations, newlyEarned } from './commendations';
 import { addDays } from './daily';
 import { mulberry32 } from './rng';
@@ -281,6 +282,17 @@ describe('earned commendations stay earned', () => {
     ...Array.from({ length: 6 }, (_, i) => makeCase({ id: `b${i}`, repo: `org/r${i + 2}` })),
     ...Array.from({ length: 6 }, (_, i) => makeCase({ id: `c${i}`, kind: 'clean' })),
   ];
+
+  it('keeps every commendation when the cases it was earned on are retired', () => {
+    const reviews = pool.slice(0, 5).map((c, i) =>
+      makeReview({ caseId: c.id, mode: 'practice', at: 100 + i, verdict: 'caught' }),
+    );
+    const before = earnedMap(reviews, pool);
+    for (const id of ['cold-case', 'unassisted-hard', 'cross-repo']) expect(before.get(id)).not.toBeNull();
+    const retired = [...caseFacts(pool.slice(0, 5), []).values()];
+    const after = commendations(reviews, pool.slice(5), { retired });
+    expect(new Map(after.map((c) => [c.id, c.earnedAt]))).toEqual(before);
+  });
 
   it('keeps a perfect shift when a sixth shift review lands on the same day', () => {
     const perfect = pool.slice(1, 6).map((c, i) =>

@@ -5,12 +5,13 @@ import {
   isShiftFinished,
   RANKS,
   rankFor,
+  reviewedInLibrary,
   shareText,
   stats,
   uptimeStrip,
   type Review,
 } from './stats';
-import type { Category, GameCase } from './types';
+import type { Category, GameCase, RetiredCase } from './types';
 
 function makeCase(id: string, kind: 'bug' | 'clean', category: Category | null = 'edge-case'): GameCase {
   return {
@@ -176,6 +177,27 @@ describe('stats', () => {
     expect(isShiftFinished(three, smallPool.length)).toBe(true);
     expect(stats(two, '2026-12-16', smallPool).streak).toBe(0);
     expect(stats(three, '2026-12-16', smallPool).streak).toBe(1);
+  });
+});
+
+describe('a case removed by an update', () => {
+  const reviews = [
+    makeReview({ caseId: 'a-0', day: '2026-12-16', verdict: 'caught' }),
+    makeReview({ caseId: 'a-3', day: '2026-12-16', verdict: 'got-through', points: 0 }),
+  ];
+  const left = FIXTURE_POOL.filter((c) => c.id !== 'a-3');
+
+  it('keeps its place in the accuracy by category', () => {
+    const { id, repo, kind, category, difficulty } = FIXTURE_POOL[3];
+    const retired: RetiredCase[] = [{ id, repo, kind, category, difficulty, daysLive: 10 }];
+    const before = stats(reviews, '2026-12-16', FIXTURE_POOL, { retired: [] });
+    expect(before.byCategory).toHaveLength(2);
+    expect(stats(reviews, '2026-12-16', left, { retired })).toEqual(before);
+  });
+
+  it('is not counted among the reviewed cases of the library', () => {
+    expect(reviewedInLibrary(reviews, FIXTURE_POOL)).toBe(2);
+    expect(reviewedInLibrary(reviews, left)).toBe(1);
   });
 });
 

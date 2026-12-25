@@ -5,7 +5,7 @@ import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
 import { dailyCases, SCHEDULE_VERSION } from './daily';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
-import { stats, uptimeStrip, type Review } from './stats';
+import { shareText, stats, uptimeStrip, type Review } from './stats';
 import {
   checkStorage,
   createGameStore,
@@ -218,6 +218,27 @@ describe('useGame store', () => {
       ...legacyShift,
       scheduleVersion: SCHEDULE_VERSION,
     });
+  });
+
+  it('keeps today at five shift reviews when an update removes cases from the pack', () => {
+    const day = '2026-12-16';
+    const { openShift, addReview } = useGame.getState();
+    const alive = dailyCases(day).map((c) => c.id).slice(0, 3);
+    // One removed case was reviewed before the update, the other was not.
+    useGame.setState({ shift: { day, ids: ['gone-done', ...alive, 'gone-open'] } });
+    addReview(makeReview({ caseId: 'gone-done', day }));
+    addReview(makeReview({ caseId: alive[0], day }));
+    openShift(day);
+    const { ids } = useGame.getState().shift!;
+    expect(ids).toEqual(expect.arrayContaining(['gone-done', ...alive]));
+    expect(ids).not.toContain('gone-open');
+
+    for (const caseId of ids) addReview(makeReview({ caseId, day }));
+    openShift(day);
+    expect(useGame.getState().shift!.ids).toEqual(ids);
+    expect(useGame.getState().reviews).toHaveLength(5);
+    // The report card shows the same reviews as this text.
+    expect(shareText(day, useGame.getState().reviews)).toContain('5/5');
   });
 
   it('keeps a shift page on the day of its own shift, whatever pack is open by then', () => {

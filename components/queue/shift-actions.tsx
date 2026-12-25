@@ -3,7 +3,6 @@ import { reviewHref, type Shift } from '@/components/game/progress';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { isGood } from '@/lib/game/scoring';
 import { router } from 'expo-router';
 import { ArrowRight, Inbox } from 'lucide-react-native';
 import { View } from 'react-native';
@@ -21,11 +20,10 @@ export function ShiftActions({ shift }: { shift: Shift }) {
   }
 
   if (shift.complete) {
-    const good = shift.entries.filter((e) => e.review && isGood(e.review.verdict)).length;
     return (
       <View className="bg-muted gap-3 rounded-lg px-4 py-4 sm:flex-row sm:items-center">
         <View className="flex-1 gap-0.5">
-          <Text className="font-sans-semibold text-[15px]">Shift done. {good} of {shift.total} went well.</Text>
+          <Text className="font-sans-semibold text-[15px]">Shift done. {shift.good} of {shift.total} went well.</Text>
           <Text className="text-muted-foreground text-sm leading-5">
             A new queue lands tomorrow. On call and practice are open in the meantime.
           </Text>

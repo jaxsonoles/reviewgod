@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { CASES, CATEGORY_LABELS } from '@/lib/game/cases';
+import { reviewedInLibrary } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import type { Category } from '@/lib/game/types';
 import { router } from 'expo-router';
@@ -72,7 +73,7 @@ export default function PracticeScreen() {
   return (
     <Page
       title="Practice"
-      subtitle={`Every case in the library. ${seen.size} of ${CASES.length} reviewed. Retries are for learning and earn nothing.`}
+      subtitle={`Every case in the library. ${reviewedInLibrary(reviews)} of ${CASES.length} reviewed. Retries are for learning and earn nothing.`}
       aside={hydrated ? nextButton : undefined}>
       {!hydrated ? (
         <ListSkeleton rows={6} />

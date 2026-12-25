@@ -552,27 +552,40 @@ export function dailyCases(key: string, all: GameCase[] = CASES): GameCase[] {
   return orderPack(plan.days[dayInSeason], key);
 }
 
-/** Uses the saved shift pack when it matches `day` and every id still exists, else `dailyCases`. */
+/**
+ * The saved shift pack when it is for `day`, else `dailyCases`. A saved case that no longer exists gives
+ * its slot to one of that day's `dailyCases`; the others stay where they are.
+ */
 export function resolveShift(
   day: string,
   saved: SavedShift | null,
   all: GameCase[] = CASES,
 ): GameCase[] {
-  if (saved && saved.day === day && saved.ids.length > 0) {
-    const byId = new Map<string, GameCase>(all.map((c) => [c.id, c]));
-    const resolved: GameCase[] = [];
-    const seen = new Set<string>();
-    let valid = true;
-    for (const id of saved.ids) {
-      const found = byId.get(id);
-      if (!found || seen.has(id)) {
-        valid = false;
-        break;
-      }
-      seen.add(id);
-      resolved.push(found);
-    }
-    if (valid) return resolved;
-  }
-  return dailyCases(day, all);
+  if (!saved || saved.day !== day) return dailyCases(day, all);
+  const byId = new Map<string, GameCase>(all.map((c) => [c.id, c]));
+  const size = Math.min(DAILY_PACK_SIZE, all.length);
+  const slots = [...new Set(saved.ids)].slice(0, size).map((id) => byId.get(id));
+  while (slots.length < size) slots.push(undefined);
+  if (!slots.includes(undefined)) return slots as GameCase[];
+  const spare = dailyCases(day, all).filter((c) => !slots.includes(c));
+  return slots.flatMap((c) => c ?? spare.shift() ?? []);
+}
+
+/**
+ * The ids of a day's shift, as saved. Like `resolveShift`, but a removed case that was already reviewed
+ * that day (`done`) keeps its slot, so an update cannot add a page to the shift or reopen a finished one.
+ */
+export function shiftIds(
+  day: string,
+  saved: SavedShift | null,
+  done: ReadonlySet<string>,
+  all: GameCase[] = CASES,
+): string[] {
+  const known = new Set(all.map((c) => c.id));
+  const ids = saved?.day === day ? saved.ids : [];
+  const kept = [...new Set(ids)].filter((id) => done.has(id) && !known.has(id)).slice(0, DAILY_PACK_SIZE);
+  const rest = saved && { ...saved, ids: ids.filter((id) => !kept.includes(id)) };
+  // Without the kept ones, resolveShift fills their slots at the end.
+  const live = resolveShift(day, kept.length > 0 ? rest : saved, all);
+  return [...kept, ...live.slice(0, Math.max(0, live.length - kept.length)).map((c) => c.id)];
 }

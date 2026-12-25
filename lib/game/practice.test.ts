@@ -52,6 +52,7 @@ function emptyShift(): Shift {
     day: '2026-12-16',
     entries: [],
     done: 0,
+    good: 0,
     total: 0,
     next: -1,
     complete: false,
@@ -78,6 +79,7 @@ describe('nextUnreviewed', () => {
       day: '2026-12-16',
       entries: [{ case: pool[2], review: null }], // easy-1 is pending in today's shift
       done: 0,
+      good: 0,
       total: 1,
       next: 0,
       complete: false,

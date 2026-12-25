@@ -18,7 +18,7 @@ import { Text } from '@/components/ui/text';
 import { getCase } from '@/lib/game/cases';
 import { shiftNumber } from '@/lib/game/daily';
 import { isGood } from '@/lib/game/scoring';
-import { shareText, stats, type Review } from '@/lib/game/stats';
+import { shareText, shiftReviewsByDay, stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -26,14 +26,6 @@ import { ClipboardList } from 'lucide-react-native';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-/** First shift review per case on that day, in the order they were made (array order). Cases removed by an update are left out. */
-function dayReviews(reviews: Review[], day: string): Review[] {
-  const seen = new Set<string>();
-  return reviews
-    .filter((r) => r.mode === 'shift' && r.day === day && getCase(r.caseId))
-    .filter((r) => (seen.has(r.caseId) ? false : (seen.add(r.caseId), true)));
-}
 
 export default function ReportScreen() {
   const params = useLocalSearchParams<{ day?: string }>();
@@ -45,7 +37,7 @@ export default function ReportScreen() {
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
 
-  const list = React.useMemo(() => dayReviews(reviews, day), [reviews, day]);
+  const list = React.useMemo(() => shiftReviewsByDay(reviews).get(day) ?? [], [reviews, day]);
   const st = React.useMemo(() => stats(reviews, today), [reviews, today]);
   const shift = useShift();
   const isToday = day === today;
@@ -53,6 +45,8 @@ export default function ReportScreen() {
   const points = list.reduce((n, r) => n + r.points, 0);
   const shownPoints = useCountUp(points, { duration: 900, delay: 300 });
   const gotThrough = list.filter((r) => r.verdict === 'got-through');
+  // A case removed by an update still counts, as in the shared text, but there is nothing left to show.
+  const removed = list.filter((r) => !getCase(r.caseId)).length;
 
   let body: React.ReactNode;
   if (!hydrated) {
@@ -111,9 +105,14 @@ export default function ReportScreen() {
               ) : null;
             })}
           </View>
+          {removed ? (
+            <Text className="text-muted-foreground pt-2 text-xs">
+              {`${plural(removed, 'pull request')} from this shift ${removed === 1 ? 'is' : 'are'} no longer in the game.`}
+            </Text>
+          ) : null}
         </View>
 
-        {gotThrough.length ? (
+        {gotThrough.some((r) => getCase(r.caseId)) ? (
           <View>
             <SectionTitle>What got through</SectionTitle>
             <View className="gap-3">

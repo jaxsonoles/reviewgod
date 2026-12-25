@@ -93,7 +93,19 @@ export interface GameCase {
   links: { label: string; url: string }[];
 }
 
+/** What saved progress still needs to know about a case that was removed from the game. */
+export interface RetiredCase {
+  id: string;
+  repo: string;
+  kind: GameCase['kind'];
+  category: Category | null;
+  difficulty: Difficulty;
+  /** null for clean cases */
+  daysLive: number | null;
+}
+
 export interface CaseBundle {
   builtAt: string;
   cases: GameCase[];
+  retired?: RetiredCase[];
 }
