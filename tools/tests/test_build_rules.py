@@ -672,8 +672,7 @@ class CleanCaseTests(BuildCase):
 
     def test_a_file_deleted_since_is_not_accepted(self):
         del self.hub.files[(HEAD, PATH)]
-        with self.assertRaises(gh.NotFound):
-            self.build(clean())
+        self.rejects(clean(), f"^{re.escape(PATH)} is no longer on the main branch of {REPO}$")
 
     def test_it_must_have_survived_two_years(self):
         self.at("2022-01-01T11:59:59")
@@ -718,6 +717,14 @@ class CleanCaseTests(BuildCase):
                 self.rejects(clean(category=category), "clean cases have no category")
 
 
+class BlockedTests(BuildCase):
+    def test_a_source_file_that_is_there_but_cannot_be_downloaded_is_not_said_to_be_missing(self):
+        for a, sha in ((bug(), PARENT), (bug(), ORIGINAL), (bug(), FIX_PARENT), (bug(), FIX), (clean(), HEAD)):
+            for code in (451, 422):
+                with self.subTest(sha=sha, code=code), mock.patch.dict(self.hub.files, {(sha, PATH): code}):
+                    self.rejects(a, rf"^{re.escape(PATH)} of {REPO} cannot be downloaded, .* \(answer {code} for {re.escape(PATH)}\)$")
+
+
 class LicenceTests(BuildCase):
     def test_each_repository_is_listed_once_with_its_licence_text(self):
         self.assertEqual(build_cases.licences([REPO, REPO]), {REPO: {
@@ -732,13 +739,10 @@ class LicenceTests(BuildCase):
                 del self.hub.files[(HEAD, name)]
 
     def test_a_notice_that_exists_but_cannot_be_read_stops_the_build(self):
-        def blocked(repo, sha, path, use_cache=True):
-            if path == "NOTICE":
-                raise gh.NotFound(path) from urllib.error.HTTPError(path, 451, "Unavailable", {}, None)
-            return self.hub.raw(repo, sha, path, use_cache)
-
-        with mock.patch.object(gh, "raw", blocked), self.assertRaises(gh.NotFound):
-            build_cases.licences([REPO])
+        for code in (451, 422):
+            self.hub.files[(HEAD, "NOTICE")] = code
+            with self.subTest(code=code), self.assertRaisesRegex(Bad, rf"^NOTICE of {REPO} cannot be downloaded, .* \(answer {code} for NOTICE\)"):
+                build_cases.licences([REPO])
 
 
 if __name__ == "__main__":

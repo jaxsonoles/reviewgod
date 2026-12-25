@@ -45,6 +45,8 @@ SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 # A clean case tells what was true on the day it was checked. lib/game/cases.test.ts has the same words.
 ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b", re.I | re.A)
+NOT_THIS_PROJECT = ("Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the bundle "
+                    "can still be built again with --only")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
 
@@ -92,11 +94,21 @@ def parse_hunks(diff: str) -> list[dict]:
     return hunks
 
 
+def not_given(err: gh.NotFound) -> int:
+    """GitHub's answer for a file it did not give: 404 if it is not there, 451 if it is blocked, 422 if it cannot be asked for."""
+    return getattr(err.__cause__, "code", 404)
+
+
+def cannot_download(repo: str, path: str, err: gh.NotFound) -> str:
+    return f"{path} of {repo} cannot be downloaded, because GitHub blocks or refuses it (answer {not_given(err)} for {err})"
+
+
 def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
     try:
         old, new = gh.raw(repo, old_sha, path), gh.raw(repo, new_sha, path)
     except gh.NotFound as err:
-        raise Bad(f"{path} must exist before and after the change") from err
+        raise Bad(f"{path} must exist before and after the change" if not_given(err) == 404
+                  else cannot_download(repo, path, err)) from err
     # Line endings are not part of the change a player reviews, and lines that differ only in them would look the same.
     old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
     with tempfile.TemporaryDirectory() as tmp:
@@ -265,6 +277,15 @@ def same_change(a: dict) -> str | None:
 def is_line(x: object) -> bool:
     """Whether it can point at a line. In Python True == 1.0 == 1, but the bundle would have what the annotation has."""
     return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
+
+
+def on_main_now(repo: str, head: str, path: str) -> str:
+    """The file as it is on the main branch."""
+    try:
+        return gh.raw(repo, head, path)
+    except gh.NotFound as err:
+        raise Bad(f"{path} is no longer on the main branch of {repo}" if not_given(err) == 404
+                  else cannot_download(repo, path, err)) from err
 
 
 class StopAtFirst:
@@ -459,7 +480,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             with run.part():
                 head = held[0] if held else gh.head(repo)
                 for f in files:
-                    now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
+                    now = {x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")}
                     for h in f["hunks"]:
                         for l in h["lines"]:
                             run.check(l["t"] != "add" or l["s"].strip() in now,
@@ -544,24 +565,18 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
-def licence_text(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
-    """A licence or notice file with plain line endings. The game shows it word for word, so its encoding is not guessed."""
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """A licence or notice file with plain line endings, or None if there was no such file. One that is there but blocked is
+    refused. The game shows it word for word, so its encoding is not guessed."""
     try:
         return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
     except UnicodeDecodeError as err:
         raise Bad(f"{path} of {repo} is not UTF-8 text (byte 0x{err.object[err.start]:02x} at position {err.start}), and the tools do not "
-                  "guess how to read it. Add no case of this project, and ask in an issue. Cases of the projects that have a licence "
-                  "in the bundle can still be built again with --only") from err
-
-
-def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
-    """The same, or None if there was no such file. One that is there but blocked is an error."""
-    try:
-        return licence_text(repo, sha, path, use_cache)
+                  f"guess how to read it. {NOT_THIS_PROJECT}") from err
     except gh.NotFound as err:
-        if getattr(err.__cause__, "code", 404) != 404:
-            raise
-        return None
+        if not_given(err) == 404:
+            return None
+        raise Bad(f"{cannot_download(repo, path, err)}. {NOT_THIS_PROJECT}") from err
 
 
 def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
@@ -576,8 +591,7 @@ def licence_file(repo: str, use_cache: bool = False) -> dict:
         return gh.api(f"repos/{repo}/license", use_cache=use_cache, trust=lambda found: True)
     except gh.NotFound as err:
         raise Bad(f"GitHub does not have a licence file for {repo}, or does not show it, and the game may not show code without its "
-                  "licence. Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the "
-                  "bundle can still be built again with --only") from err
+                  f"licence. {NOT_THIS_PROJECT}") from err
 
 
 def licensed() -> set[str]:
@@ -602,11 +616,18 @@ def no_licence_file(repo: str) -> str | None:
 
 
 def licence(repo: str, file: dict) -> dict:
-    sha = gh.head(repo)
+    try:
+        sha = gh.head(repo)
+    except gh.NotFound as err:
+        raise Bad(f"GitHub does not give the newest commit of {repo}, so its licence file {file['path']} cannot be downloaded. "
+                  f"{NOT_THIS_PROJECT}") from err
+    text = text_at(repo, sha, file["path"])
+    need(text is not None, f"GitHub names {file['path']} as the licence file of {repo}, but it cannot be downloaded: it is not in "
+         f"the newest commit, {sha}. {NOT_THIS_PROJECT}")
     return {
         "spdx": REPOS[repo],
         "url": file["html_url"],
-        "text": licence_text(repo, sha, file["path"]),
+        "text": text,
         "notice": notice_at(repo, sha),
     }
 

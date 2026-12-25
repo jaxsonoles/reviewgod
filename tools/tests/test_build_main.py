@@ -370,6 +370,40 @@ class MainTests(unittest.TestCase):
                     for known in (set(), {repo}):
                         self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), known), [f"{repo}: {said}"])
 
+    def test_a_licence_or_notice_that_cannot_be_downloaded_is_refused_by_name_and_the_check_says_the_same(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the full build works too
+        files, before = dict(self.hub.files), self.both()
+        for name, answer in (("LICENSE.txt", 451), ("LICENSE.txt", 422), ("LICENSE.txt", 404), ("NOTICE", 451), ("NOTICE.md", 422)):
+            self.hub.files = {**files, (fakes.HEAD, name): answer}
+            for repo, args in ((fakes.REPO, []), (flask, ["--only", "flask-case"])):
+                with self.subTest(name=name, answer=answer, args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual((code, self.both()), (1, before))
+                    (said,) = re.findall(r"^NOT WRITTEN: (.*)$", out, re.M)
+                    for part in (name, repo, "cannot be downloaded", "ask in an issue", *([] if answer == 404 else [str(answer)])):
+                        self.assertIn(part, said)
+                    licence = {repo: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{repo}/blob/main/LICENSE.txt"}}
+                    self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25)), [f"{repo}: {said}"])
+                    if answer != 404:  # a licence file that was only moved does not fail one that came in before
+                        self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), {repo}), [f"{repo}: {said}"])
+
+    def test_a_project_whose_newest_commit_cannot_be_asked_for_stops_a_full_build_by_name(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        for answer in (404, 451, 422):
+            self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = answer
+            with self.subTest(answer=answer):
+                code, out = self.run_main()
+                self.assertEqual(code, 1)
+                self.assertIn(f"NOT WRITTEN: GitHub does not give the newest commit of {fakes.REPO}, so its licence file LICENSE.txt cannot be downloaded", out)
+                self.assert_nothing_written()
+
     def test_a_project_without_a_licence_file_is_refused_by_name_and_the_check_says_the_same(self):
         flask = "pallets/flask"
         for path in list(self.hub.responses):

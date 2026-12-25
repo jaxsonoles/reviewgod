@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import sys
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,12 +32,19 @@ def commit(sha: str, message: str, date: str, files: list[str], parents: list[st
     }
 
 
+def given(path: str, found: object) -> object:
+    """What GitHub has, unless that is a number: then it is an answer such as 451, raised as gh does."""
+    if isinstance(found, int):
+        raise gh.NotFound(path) from urllib.error.HTTPError(path, found, "refused", None, None)
+    return found
+
+
 class FakeGitHub:
-    """Answers gh.api and gh.raw from dictionaries. Anything not in them is a 404."""
+    """Answers gh.api and gh.raw from dictionaries. Anything not in them is a 404, and a number is what GitHub answers instead."""
 
     def __init__(self) -> None:
         self.responses: dict[str, object] = {}
-        self.files: dict[tuple[str, str], str | bytes] = {}
+        self.files: dict[tuple[str, str], str | bytes | int] = {}
         self.others: list[tuple[str, dict]] = []  # what build_cases.others() finds, for the tests that put it in its place
         self.asked: list[str] = []
         # What was asked for past the cache. A request with `trust` may come from the cache, so the guard in api() lets it
@@ -58,7 +66,7 @@ class FakeGitHub:
             raise AssertionError("a cached HEAD or licence can be days old")
         if path not in self.responses:
             raise gh.NotFound(path)
-        return copy.deepcopy(self.responses[path])
+        return copy.deepcopy(given(path, self.responses[path]))
 
     def raw(self, repo: str, sha: str, path: str, use_cache: bool = True) -> str:
         self.asked.append(f"{repo}@{sha}:{path}")
@@ -68,7 +76,7 @@ class FakeGitHub:
             sha = self.responses[f"repos/{repo}/commits/HEAD"]["sha"]
         if (sha, path) not in self.files:
             raise gh.NotFound(path)
-        found = self.files[(sha, path)]
+        found = given(path, self.files[(sha, path)])
         return found.decode("utf-8") if isinstance(found, bytes) else found  # as gh.raw does
 
 
