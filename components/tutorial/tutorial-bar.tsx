@@ -69,7 +69,7 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayou
         }
       />
       {/* With very large text the mark scrolls, so it always leaves room for the review. */}
-      <ScrollView className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: low ? undefined : height * 0.4 }}>
+      <ScrollView scrollsToTop={false} className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: low ? undefined : height * 0.4 }}>
         <View className="w-full max-w-[720px] gap-1 self-center px-4 py-3">
           <Text className="text-accent-foreground font-mono text-xs">
             Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}

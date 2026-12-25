@@ -27,6 +27,8 @@ function useTurns(scroller: Scroller, active: boolean, at: { current: number }):
   return {
     // On web a scroll view with nothing to scroll is not in the way, and one that is off would stop a finger on it.
     scrollEnabled: Platform.OS === 'web' || active,
+    // An iPhone scrolls to the top when its status bar is pressed, but only if a single scroll view on the screen asks for it.
+    scrollsToTop: active,
     scrollEventThrottle: 100,
     onScroll: ({ nativeEvent: { contentOffset, contentSize } }: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (active && !waiting.current && contentSize.height > 0) at.current = contentOffset.y / contentSize.height;
