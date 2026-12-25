@@ -189,14 +189,18 @@ def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
             "original": slim(orig, repo), "fix": slim(fix, repo)}
 
 
-def mine_repo(repo: str) -> list[dict]:
+def mine_repo(repo: str, answered: list[bool] | None = None) -> list[dict]:
+    """The pairs of one project. Whether GitHub answered goes on the list `answered`, once for each search."""
+    answered = [] if answered is None else answered
     jobs = {}
     for phrase in PHRASES:
         for page in (1, 2, 3):
             try:
                 res = gh.search_commits(f"repo:{repo} {phrase}", page)
             except (gh.NotFound, gh.Unreachable):
+                answered.append(False)
                 break
+            answered.append(True)
             for item in res["items"]:
                 msg = item["commit"]["message"]
                 for m in SHA_REF.finditer(msg):
@@ -227,14 +231,23 @@ def score(c: dict) -> float:
     return s
 
 
-def bugs() -> None:
+def bugs() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     allc: list[dict] = []
+    answered: list[bool] = []
     for repo in REPOS:
-        allc += mine_repo(repo)
+        allc += mine_repo(repo, answered)
         allc.sort(key=score, reverse=True)
-        (OUT / "bugs.json").write_text(json.dumps(allc, indent=1), encoding="utf-8")
+        if any(answered):  # or an empty list would take the place of what an earlier run found
+            (OUT / "bugs.json").write_text(json.dumps(allc, indent=1), encoding="utf-8")
+    missed = answered.count(False)
+    if missed and missed == len(answered):
+        print(f"GitHub answered none of the {missed} searches. Nothing was written.", file=sys.stderr)
+        return 1
+    if missed:
+        print(f"GitHub did not answer {missed} of the {len(answered)} searches, so there can be more to find.", file=sys.stderr)
     print("total", len(allc))
+    return 0
 
 
 def clean() -> None:
@@ -286,11 +299,10 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__.strip())
         return 2
     try:
-        commands[args[0]]()
+        return commands[args[0]]() or 0
     except (gh.BadToken, gh.RateLimited, gh.DamagedCache, gh.Unreachable) as err:
         print(err, file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":

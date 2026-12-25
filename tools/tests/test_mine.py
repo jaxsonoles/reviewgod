@@ -244,6 +244,33 @@ class StopTests(unittest.TestCase):
                 mine.mine_repo("a/b")
             self.assertIs(caught.exception, error)
 
+    def test_searches_without_an_answer_are_counted_and_a_run_with_no_answer_at_all_fails(self):
+        none = {"items": []}
+        n = len(mine.PHRASES)
+        refused, unreached = gh.NotFound("x"), gh.Unreachable(gh.API + "search/commits", 6, TimeoutError())
+        nothing = f"GitHub answered none of the {2 * n} searches. Nothing was written.\n"
+        for name, answers, code, out, err in (
+            ("all", [none] * 2 * n, 0, "total 0\n", ""),
+            ("all but one", [unreached] + [none] * (2 * n - 1), 0, "total 0\n",
+             f"GitHub did not answer 1 of the {2 * n} searches, so there can be more to find.\n"),
+            ("only the last", [refused] * (2 * n - 1) + [none], 0, "total 0\n",
+             f"GitHub did not answer {2 * n - 1} of the {2 * n} searches, so there can be more to find.\n"),
+            ("none, refused", [refused] * 2 * n, 1, None, nothing),
+            ("none, no network", [unreached] * 2 * n, 1, None, nothing),
+        ):
+            told, said = io.StringIO(), io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "OUT", Path(tmp)), \
+                    mock.patch.object(mine, "REPOS", {"a/b": "MIT", "a/c": "MIT"}), \
+                    mock.patch.object(gh, "search_commits", mock.Mock(side_effect=answers)), \
+                    contextlib.redirect_stdout(told), contextlib.redirect_stderr(said):
+                found = Path(tmp, "bugs.json")
+                found.write_text("found earlier", encoding="utf-8")
+                self.assertEqual(mine.main(["bugs"]), code)
+                self.assertEqual(said.getvalue(), err)
+                self.assertEqual(found.read_text(encoding="utf-8"), "found earlier" if code else "[]")
+                self.assertEqual("total" in told.getvalue(), not code)
+                self.assertTrue(told.getvalue().endswith(out or ""))
+
     def test_a_refusal_after_the_search_stops_the_miner_with_one_line(self):
         found = {"items": [{"sha": FULL, "commit": {"message": f"This reverts commit {fakes.ORIGINAL}"}}]}
         used_up, until = Message(), Message()
