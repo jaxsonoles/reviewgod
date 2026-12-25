@@ -287,7 +287,7 @@ describe('useGame store', () => {
     useGame.getState().startOnCall();
     const run1 = useGame.getState().onCall.run!;
     expect(run1).not.toBeNull();
-    expect(run1.order).toHaveLength(CASES.length);
+    expect(run1.order).toHaveLength(CASES.length - 1); // all but the tutorial's
 
     // Finishing with zero reviews leaves best null
     useGame.getState().finishOnCall();

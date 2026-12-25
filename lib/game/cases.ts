@@ -8,6 +8,9 @@ export const CASES: GameCase[] = data.cases;
 /** Cases removed by an update. They are never dealt or listed, but reviews of them still count. */
 export const RETIRED: RetiredCase[] = data.retired ?? [];
 
+/** The case of the guided first review. Shifts and on call never deal it, so a counted review cannot repeat it. */
+export const TUTORIAL_CASE_ID = 'sklearn-gridsearch-predict-proba';
+
 const BY_ID = new Map<string, GameCase>(CASES.map((c) => [c.id, c]));
 
 export function getCase(id: string): GameCase | undefined {

@@ -1,4 +1,4 @@
-import { CASES } from './cases';
+import { CASES, TUTORIAL_CASE_ID } from './cases';
 import { compareIds, hash32, mulberry32, shuffle } from './rng';
 import { isGood } from './scoring';
 import { firstAttempts, type Review } from './stats';
@@ -86,7 +86,7 @@ function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): Game
 }
 
 /**
- * Every case once, in a fresh random order.
+ * Every case except the tutorial's once, in a fresh random order.
  *
  * Never-reviewed cases come first within each kind, but the bug/clean pattern is drawn over the
  * whole pool. Putting every unseen case first regardless of kind leaks the answer whenever the
@@ -97,7 +97,7 @@ function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): Game
  * looking at difficulty, so difficulty says no more about bug or clean there than anywhere else.
  */
 export function newRun(seed: number, reviews: Review[], all: GameCase[] = CASES): OnCallRun {
-  const canonical = all.slice().sort(compareIds);
+  const canonical = all.filter((c) => c.id !== TUTORIAL_CASE_ID).sort(compareIds);
   const reviewedIds = new Set(reviews.map((r) => r.caseId));
   const rng = mulberry32(hash32(`oncall:${seed}`));
 

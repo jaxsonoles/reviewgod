@@ -75,6 +75,9 @@ export function useShift(): Shift {
 
 export type ReviewMode = Review['mode'];
 
+/** What the review screen can be showing. The tutorial is never saved, so no review has it as its mode. */
+export type FlowMode = ReviewMode | 'tutorial';
+
 export function reviewHref(id: string, mode: ReviewMode, extra?: { pos?: number; retry?: boolean; run?: string }) {
   const params: { id: string; mode: ReviewMode; pos?: string; retry?: string; run?: string } = { id, mode };
   if (extra?.pos) params.pos = String(extra.pos);

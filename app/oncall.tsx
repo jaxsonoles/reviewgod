@@ -190,7 +190,7 @@ function Summary({ state, isBest, play }: { state: OnCallState; isBest: boolean;
           </Text>
           <Text className="text-muted-foreground text-[15px] leading-6">
             {won
-              ? `You handled every pull request in the library with ${plural(state.budgetLeft, 'error')} to spare. The pager is quiet.`
+              ? `You handled every on-call pull request with ${plural(state.budgetLeft, 'error')} to spare. The pager is quiet.`
               : `Three reviews went wrong, so the pager goes to the next person. You handled ${plural(state.handled, 'page')} first.`}
           </Text>
         </Animated.View>

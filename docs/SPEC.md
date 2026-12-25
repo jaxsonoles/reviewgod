@@ -16,6 +16,8 @@ Expo app (iOS, Android, web) with expo-router. Works offline, no account, no ser
 
 Other places: **Practice** (every case, filter by status, category, difficulty), **Post-mortems** (everything you reviewed, the ones that got through first, retry), **Performance review** (rank, catch rate, false alarms, accuracy by category, settings, licences).
 
+**First visit.** Three short pages, then "Try one together": one real Easy bug with coach marks, in the normal review screen. It is for learning only. It saves no review, points, medals, hint or time, can be skipped at every step, and can be replayed from the Performance review screen. Its case (`TUTORIAL_CASE_ID`) is never dealt to a shift or an on-call run. It is still in Practice, and counts there as a first attempt, since the game keeps no trace of the tutorial. Only leaving the tutorial, or skipping the pages before it, marks a player as onboarded.
+
 ## Verdicts
 | Verdict | When | Base |
 |---|---|---|
@@ -42,6 +44,7 @@ Pure and tested, except `store.ts`.
 ```ts
 // cases.ts
 export const CASES: GameCase[]; export function getCase(id: string): GameCase | undefined;
+export const TUTORIAL_CASE_ID: string; // the guided first review, never dealt to a shift or on call
 export const RETIRED: RetiredCase[]; // cases removed by an update: a few facts, so medals and accuracy keep them
 export const CATEGORY_LABELS: Record<Category, string>;
 // scoring.ts
@@ -99,7 +102,7 @@ export function shiftIds(day: string, saved: SavedShift | null, done: ReadonlySe
 // oncall.ts
 export const ERROR_BUDGET = 3;
 export interface OnCallRun { id: string; startedAt: number; order: string[] }
-export function newRun(seed: number, reviews: Review[], all?: GameCase[]): OnCallRun; // all cases, never-reviewed ones first, bugs and clean well mixed
+export function newRun(seed: number, reviews: Review[], all?: GameCase[]): OnCallRun; // all cases but the tutorial's, never-reviewed ones first, bugs and clean well mixed
 export interface OnCallState { handled: number; good: number; misses: number; budgetLeft: number; points: number; nextId: string | null; over: boolean; cleared: boolean }
 export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[]): OnCallState;
 export function onCallShareText(state: OnCallState, url?: string): string; // same rules as shareText

@@ -1,0 +1,99 @@
+import { useLayout } from '@/components/hooks/use-layout';
+import { TopBar } from '@/components/review/top-bar';
+import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
+import { Text } from '@/components/ui/text';
+import type { Verdict } from '@/lib/game/scoring';
+import { useGame } from '@/lib/game/store';
+import { ArrowRight } from 'lucide-react-native';
+import * as React from 'react';
+import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { COACH_STEPS, coachStep, coachText, hasNext } from './coach';
+import { leaveTutorial } from './leave-tutorial';
+
+interface TutorialBarProps {
+  phase: 'review' | 'diagnose' | 'outcome';
+  selected: boolean;
+  /** how it went, once decided */
+  verdict: Verdict | null;
+  /** scrolls the diff into view, on layouts where it can be out of sight */
+  onShowDiff?: () => void;
+}
+
+/**
+ * The top bar of the guided review with the current coach mark under it. The mark takes its own space above
+ * the scroll area instead of floating over it, so it can never cover a line. It stays mounted from the
+ * description to the outcome, so a screen reader hears each new step.
+ */
+export function TutorialBar({ phase, selected, verdict, onShowDiff }: TutorialBarProps) {
+  const { wide } = useLayout();
+  const { height } = useWindowDimensions();
+  const onboarded = useGame((s) => s.settings.onboarded);
+  const [read, setRead] = React.useState(0);
+  const step = coachStep(phase, read, selected);
+  const keys = Platform.OS === 'web' && wide && step === 'pick' ? ' On a keyboard, j and k move between lines and c picks one.' : '';
+  const text = coachText(step, verdict) + keys;
+
+  // iOS has no live regions.
+  const announced = React.useRef(text);
+  React.useEffect(() => {
+    if (announced.current === text) return;
+    announced.current = text;
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+
+  const next = () => {
+    setRead(read + 1);
+    onShowDiff?.();
+  };
+
+  return (
+    <View>
+      <TopBar
+        // Without onboarding done, the You screen sends the player to the introduction.
+        backLabel={onboarded ? 'You' : 'Introduction'}
+        backHref="/you"
+        title="Tutorial"
+        status={
+          phase === 'outcome' ? undefined : (
+            <Button variant="ghost" size="sm" onPress={leaveTutorial} accessibilityLabel="Skip the tutorial">
+              <Text className="text-muted-foreground">Skip</Text>
+            </Button>
+          )
+        }
+      />
+      {/* With very large text the mark scrolls, so it always leaves room for the review. */}
+      <ScrollView className="bg-accent border-border border-b" style={{ flexGrow: 0, maxHeight: height * 0.4 }}>
+        <View className="w-full max-w-[720px] gap-1 self-center px-4 py-3">
+          <Text className="text-accent-foreground font-mono text-xs">
+            Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}
+          </Text>
+          <View aria-live="polite">
+            <Text className="text-sm leading-5">{text}</Text>
+          </View>
+          {hasNext(step) ? (
+            <Button size="sm" className="mt-1 self-start" onPress={next}>
+              <Text>Next</Text>
+              <Icon as={ArrowRight} className="text-primary-foreground size-4" />
+            </Button>
+          ) : step === 'pick' && onShowDiff ? (
+            <Button size="sm" variant="outline" className="mt-1 self-start" onPress={onShowDiff}>
+              <Text>Show the code</Text>
+            </Button>
+          ) : null}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+/** What comes after the tutorial's outcome. */
+export function TutorialActions() {
+  const onboarded = useGame((s) => s.settings.onboarded);
+  return (
+    <Button size="lg" onPress={leaveTutorial}>
+      <Text>{onboarded ? 'Done' : 'Open the queue'}</Text>
+      {onboarded ? null : <Icon as={ArrowRight} className="text-primary-foreground size-4" />}
+    </Button>
+  );
+}

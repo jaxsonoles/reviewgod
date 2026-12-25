@@ -7,7 +7,7 @@ import { Text } from '@/components/ui/text';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
-import { ArrowRight, GitPullRequest, MessageSquare, ShieldCheck, type LucideIcon } from 'lucide-react-native';
+import { ArrowRight, GitPullRequest, GraduationCap, MessageSquare, ShieldCheck, type LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
@@ -40,8 +40,16 @@ const BEATS: Beat[] = [
     icon: MessageSquare,
     title: 'Block the line, or approve',
     body: [
-      'The diff shows what changed: green lines were added, red lines were removed.',
+      'The diff shows what changed: green lines were added, red lines were removed. You can tap either kind.',
       'Spot a bug? Tap that line, then Request changes. Looks fine? Approve. Blocking good changes costs you too.',
+    ],
+  },
+  {
+    icon: GraduationCap,
+    title: 'Try one together',
+    body: [
+      'Next is one short, real pull request, with tips along the way.',
+      'It is only for learning: no points, and nothing is saved. You can skip it at any time.',
     ],
   },
 ];
@@ -60,6 +68,8 @@ export default function WelcomeScreen() {
     setSetting('onboarded', true);
     router.replace('/');
   };
+  // Leaving the tutorial marks the player as onboarded. Until then, opening the game leads back here.
+  const startTutorial = () => router.replace('/tutorial');
 
   return (
     <View className="bg-background flex-1" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
@@ -70,11 +80,9 @@ export default function WelcomeScreen() {
               <LogoMark size={26} />
               <Text className="font-sans-semibold text-[15px]">Got Through</Text>
             </View>
-            {!last ? (
-              <Button variant="ghost" size="sm" onPress={finish}>
-                <Text className="text-muted-foreground">Skip</Text>
-              </Button>
-            ) : null}
+            <Button variant="ghost" size="sm" onPress={finish}>
+              <Text className="text-muted-foreground">Skip</Text>
+            </Button>
           </View>
 
           <Animated.View key={step} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} className="gap-6">
@@ -94,7 +102,7 @@ export default function WelcomeScreen() {
                 </Text>
               ))}
             </View>
-            {step === 0 ? <PrSample /> : step === 1 ? <StripSample /> : <LineSample />}
+            {step === 0 ? <PrSample /> : step === 1 ? <StripSample /> : step === 2 ? <LineSample /> : null}
           </Animated.View>
 
           <View className="min-h-10 flex-1" />
@@ -111,8 +119,8 @@ export default function WelcomeScreen() {
                   <Text>Back</Text>
                 </Button>
               ) : null}
-              <Button size="lg" className="flex-[2]" onPress={last ? finish : () => setStep(step + 1)}>
-                <Text>{last ? 'Open the queue' : 'Next'}</Text>
+              <Button size="lg" className="flex-[2]" onPress={last ? startTutorial : () => setStep(step + 1)}>
+                <Text>{last ? 'Start' : 'Next'}</Text>
                 <Icon as={ArrowRight} className="text-primary-foreground size-4" />
               </Button>
             </View>
