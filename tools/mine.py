@@ -223,5 +223,22 @@ def clean() -> None:
         (OUT / "clean.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 
 
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args in (["--help"], ["-h"]):
+        print(__doc__.strip())
+        return 0
+    commands = {"bugs": bugs, "clean": clean}
+    if len(args) != 1 or args[0] not in commands:
+        print(__doc__.strip())
+        return 2
+    try:
+        commands[args[0]]()
+    except gh.BadToken as err:
+        print(err, file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    {"bugs": bugs, "clean": clean}[sys.argv[1]]()
+    sys.exit(main())

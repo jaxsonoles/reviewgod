@@ -38,9 +38,16 @@ class BadToken(Exception):
 def token() -> str:
     global _token
     if _token is None:
-        found = os.environ.get("GITHUB_TOKEN", "").strip() or subprocess.run(
-            ["gh", "auth", "token"], capture_output=True, text=True, check=True
-        ).stdout.strip()
+        found = os.environ.get("GITHUB_TOKEN", "").strip()
+        if not found:
+            try:
+                found = subprocess.run(
+                    ["gh", "auth", "token"], capture_output=True, text=True, check=True
+                ).stdout.strip()
+            except FileNotFoundError:
+                raise BadToken(
+                    "No GitHub token found. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
+                ) from None
         # Python's own error for a header it cannot send quotes the whole header, token and all.
         if not re.fullmatch(r"[!-~]+", found):
             raise BadToken("the GitHub token is empty or has a space, line break or other character no token has")

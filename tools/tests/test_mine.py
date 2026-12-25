@@ -1,6 +1,8 @@
 """mine.py: which files count as source, how changes are measured, and which messages name a culprit."""
 import contextlib
 import io
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -228,6 +230,56 @@ class CleanTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             mine.clean()
         self.assertIn(f"repos/{fakes.REPO}/commits/HEAD", hub.asked)
+
+
+class CliTests(unittest.TestCase):
+    SCRIPT = str(Path(__file__).resolve().parent.parent / "mine.py")
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, self.SCRIPT, *args], capture_output=True, text=True)
+
+    def test_help_prints_usage_and_exits_zero(self):
+        for flag in ("--help", "-h"):
+            with self.subTest(flag=flag):
+                res = self.run_cli(flag)
+                self.assertEqual(res.returncode, 0)
+                self.assertIn("python tools/mine.py bugs", res.stdout)
+                self.assertNotIn("Traceback", res.stderr)
+
+    def test_unknown_or_missing_argument_prints_usage_and_exits_nonzero(self):
+        for args in ((), ("--nope",), ("unknown",)):
+            with self.subTest(args=args):
+                res = self.run_cli(*args)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("python tools/mine.py bugs", res.stdout + res.stderr)
+                self.assertNotIn("Traceback", res.stdout + res.stderr)
+
+    def test_extra_argument_prints_usage_and_exits_nonzero(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(mine, "bugs", side_effect=AssertionError("must not run bugs")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mine.main(["bugs", "extra"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("python tools/mine.py bugs", out.getvalue() + err.getvalue())
+
+    def test_without_token_and_github_cli_stops_with_one_line_saying_how_to_set_a_token(self):
+        for command in ("bugs", "clean"):
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
+                    mock.patch.object(gh, "_token", None), \
+                    mock.patch.object(mine, "OUT", Path(tmp, "out")), \
+                    mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                    mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}), \
+                    mock.patch("subprocess.run", side_effect=FileNotFoundError("gh")), \
+                    mock.patch("time.sleep"), \
+                    mock.patch("urllib.request.urlopen", side_effect=AssertionError("must not touch network")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = mine.main([command])
+                self.assertNotEqual(code, 0)
+                lines = (out.getvalue() + err.getvalue()).strip().splitlines()
+                self.assertEqual(len(lines), 1)
+                self.assertIn("GITHUB_TOKEN", lines[0])
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ python tools/mine.py clean    # writes content/candidates/clean.json
 
 1. Copy `content/annotations/django-shallow-where-clone.json` to a new file in the same folder. Name it `<project>-<short-slug>.json`. The slug must not give the bug away.
 2. Set `id` to the file name without `.json`.
-3. Fill in the rest. [docs/CURATION.md](docs/CURATION.md#fields) explains every field and its limits. Take line numbers from the commit page on GitHub: the left column is `"side": "old"`, the right column is `"side": "new"`.
+3. Set `repo`, `original` (and `fix` for a bug) and `show`, then run `--show` (below) to print the diff with line numbers: the left column is `"side": "old"`, the right column is `"side": "new"`. Fill in the rest; [docs/CURATION.md](docs/CURATION.md#fields) explains every field and its limits.
 4. Set `since` to the number this prints, so your case does not change shifts that players already have:
 
 ```sh
@@ -95,13 +95,13 @@ This prints `1 ok, 0 rejected`, or `REJECTED` and the first thing that does not 
 python tools/build_cases.py --show content/annotations/django-shallow-where-clone.json
 ```
 
-This prints the change and the fix with line numbers, to check that you point at the right lines.
+This prints the change and the fix with line numbers, to find or check the lines you point at. It still prints the diff for a draft whose commit can be fetched, and lists any checks that failed after it.
 
 ```sh
 python tools/build_cases.py --blind content/annotations/django-shallow-where-clone.json
 ```
 
-This prints what the player gets: the prompt and the change, with no answer. Read it as someone who has never seen the project. `--show` and `--blind` only print a case that passes `--check`.
+This prints what the player gets: the prompt and the change, with no answer. Read it as someone who has never seen the project. Like `--show`, it still prints the diff for a draft whose commit can be fetched, and lists any failed checks after it.
 
 ### Send it
 

@@ -89,6 +89,16 @@ class TokenTests(GhCase):
             gh.api("repos/a/b")
         self.assertEqual(self.requests, [])
 
+    def test_without_token_and_github_cli_a_plain_error_says_how_to_set_a_token(self):
+        gh.os.environ.pop("GITHUB_TOKEN")
+        self.cli.side_effect = FileNotFoundError("gh")
+        with self.assertRaises(gh.BadToken) as caught:
+            gh.api("repos/a/b")
+        message = str(caught.exception)
+        self.assertNotIn("\n", message)
+        self.assertIn("GITHUB_TOKEN", message)
+        self.assertEqual(self.requests, [])
+
     def test_the_token_is_sent_to_the_api_and_nowhere_else(self):
         self.replies = [reply({}), reply(b"x = 1\n")]
         gh.api("repos/a/b")

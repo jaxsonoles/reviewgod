@@ -181,94 +181,211 @@ def moment(date: str) -> dt.datetime:
     return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
 
-def build(a: dict) -> dict:
-    repo = a["repo"]
-    need(repo in REPOS, f"{repo} is not on the permissive licence list")
-    need(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
+def _build(a: dict, errors: list[str] | None = None, fallback_id: str = "") -> dict | None:
+    def check(ok: bool, why: str) -> bool:
+        if ok:
+            return True
+        if errors is None:
+            raise Bad(why)
+        errors.append(why)
+        return False
+
+    repo = a["repo"] if errors is None else a.get("repo")
+    has_repo = check(isinstance(repo, str) and bool(repo.strip()), "repo is missing") if errors is not None else True
+    if has_repo:
+        check(repo in REPOS, f"{repo} is not on the permissive licence list")
+    kind = a["kind"] if errors is None else a.get("kind")
+    check(kind in ("bug", "clean"), "kind must be bug or clean")
     for field, limit in LIMITS.items():
-        need(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing")
-        need(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
+        if check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
+            check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
     # In Python True == 1, so a plain "in" would take true for a number.
-    need(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
+    check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
-    need(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
-    orig = gh.commit(repo, a["original"])
-    need(len(orig["parents"]) == 1, "original must have one parent")
-    parent = orig["parents"][0]["sha"]
-    src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
-    need(bool(a["show"]), "show must name at least one file")
-    need(len(set(a["show"])) == len(a["show"]), "show names a file twice")
-    need(set(a["show"]) <= set(src), f"show must be a subset of {src}")
-    files = [diff_file(repo, parent, orig["sha"], p) for p in a["show"]]
+    check(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
+    original_sha = a["original"] if errors is None else a.get("original")
+    if errors is not None:
+        if not has_repo:
+            return None
+        if not check(isinstance(original_sha, str) and bool(original_sha.strip()), "original is missing"):
+            return None
+        try:
+            orig = gh.commit(repo, original_sha)
+        except gh.NotFound as err:
+            errors.append(f"NotFound: {err}")
+            return None
+    else:
+        orig = gh.commit(repo, original_sha)
+    has_parent = check(len(orig.get("parents", [])) == 1, "original must have one parent")
+    src = [f["filename"] for f in orig.get("files", []) if is_source(f["filename"])]
+    show_list = a["show"] if errors is None else a.get("show")
+    has_show = check(isinstance(show_list, list) and bool(show_list), "show must name at least one file")
+    if has_show:
+        if check(all(isinstance(p, str) for p in show_list), "show must name file paths"):
+            check(len(set(show_list)) == len(show_list), "show names a file twice")
+            check(set(show_list) <= set(src), f"show must be a subset of {src}")
+    files: list[dict] = []
+    shown_paths: list[str] = []
+    if has_parent:
+        parent = orig["parents"][0]["sha"]
+        if errors is None:
+            shown_paths = list(show_list)
+            files = [diff_file(repo, parent, orig["sha"], p) for p in shown_paths]
+        else:
+            requested = [p for p in dict.fromkeys(show_list) if isinstance(p, str) and p in src] if has_show else []
+            shown_paths = requested or src
+            for p in shown_paths:
+                try:
+                    files.append(diff_file(repo, parent, orig["sha"], p))
+                except Bad as err:
+                    if p in requested:
+                        errors.append(str(err))
     # Say so when real source files are left out, so the player is not misled.
-    hidden = len(orig["files"]) - len(files)
-    left_out = sorted(set(src) - set(a["show"]))
-    if left_out:
+    hidden = len(orig.get("files", [])) - len(files)
+    left_out = sorted(set(src) - set(shown_paths))
+    if left_out and isinstance(a.get("id"), str):
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
+    case_id = a["id"] if errors is None else (a.get("id") if isinstance(a.get("id"), str) and a["id"] else fallback_id)
+    prompt = a["prompt"] if isinstance(a.get("prompt"), str) and a["prompt"].strip() else "(no prompt yet)"
     case = {
-        "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
+        "id": case_id, "kind": kind, "since": since, "repo": repo, "license": REPOS.get(repo),
         "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
         "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
-        "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
-        "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
-        "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
-        "links": a.get("links", []),
+        "files": files, "hiddenFiles": hidden, "prompt": prompt, "hint": a.get("hint"),
+        "category": a.get("category"), "difficulty": a.get("difficulty"), "answer": [], "near": [],
+        "diagnosis": None, "happened": a.get("happened"), "why": a.get("why"), "lesson": a.get("lesson"),
+        "links": a.get("links", []), "outcome": {},
     }
-    for link in case["links"]:
-        need(link["url"].startswith("https://"), f"bad link {link}")
+    links = a.get("links", [])
+    if check(isinstance(links, list), "links must be a list"):
+        for link in links:
+            if errors is None:
+                need(link["url"].startswith("https://"), f"bad link {link}")
+            else:
+                url = link.get("url") if isinstance(link, dict) else None
+                check(isinstance(url, str) and url.startswith("https://"), f"bad link {link}")
     start = moment(case["original"]["date"])
-    if a["kind"] == "clean":
-        need(not a.get("answer"), "clean cases have no answer line")
-        need(a.get("category") is None, "clean cases have no category")
-        head = gh.head(repo)
-        for f in files:
-            now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
-            for h in f["hunks"]:
-                for l in h["lines"]:
-                    need(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
+    if kind == "clean":
+        check(not a.get("answer"), "clean cases have no answer line")
+        check(a.get("category") is None, "clean cases have no category")
+        head = None
+        if files:
+            try:
+                head = gh.head(repo)
+                for f in files:
+                    now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
+                    for h in f["hunks"]:
+                        for l in h["lines"]:
+                            check(l["t"] != "add" or l["s"].strip() in now, f"no longer on the main branch: {l['s'].strip()!r}")
+            except gh.NotFound as err:
+                if errors is None:
+                    raise
+                errors.append(f"NotFound: {err}")
         checked = dt.datetime.now(dt.timezone.utc)
         years = (checked - start).days / 365.25
-        need(years >= 2, "clean cases must have survived two years")
+        check(years >= 2, "clean cases must have survived two years")
         case["outcome"] = {"type": "held", "checked": checked.date().isoformat(), "headSha": head}
-        return case
-    need(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
-    need(1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines")
-    need(len(a.get("near", [])) <= 8, "a bug has at most eight near lines")
-    for key in ("answer", "near"):
-        for x in a.get(key, []):
-            find(files, x)
-            case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
-    d = a["diagnosis"]
-    need(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
-    need(len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
-    need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
-    lengths = [len(x) for x in d["options"]]
-    need(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1], "correct option is much longer than the others, which gives it away")
-    case["diagnosis"] = d
-    fix = gh.commit(repo, a["fix"])
-    msg = re.sub(r"\s+", " ", fix["commit"]["message"])
-    a = {**a, "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
-    need(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
-    fix_parent = fix["parents"][0]["sha"]
-    fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
-    shown = [p for p in fix_src if p in a["show"]] or fix_src
-    need(bool(shown), "fix touches no source file")
-    fix_pr = pull(repo, fix)
-    if pr and fix_pr and branch(pr) != branch(fix_pr):
-        need(a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
-             f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
-             'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
-             "branches in happened")
-    fixed = ref(repo, fix, fix_pr)
-    end = moment(fixed["date"])
-    need(end >= start, "fix is older than the original")
-    case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
-                       "quote": a["quote"],
-                       "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
-    need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
-    return case
+        return case if (errors is None or files) else None
+    if kind != "bug":
+        return case if files else None
+    check(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
+    answer = a["answer"] if errors is None else a.get("answer")
+    if check(isinstance(answer, list) and 1 <= len(answer) <= 4, "a bug needs one to four answer lines"):
+        for x in answer:
+            if errors is None:
+                find(files, x)
+                case["answer"].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+            elif files:
+                try:
+                    find(files, x)
+                    case["answer"].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+                except (Bad, AttributeError, KeyError, TypeError) as err:
+                    errors.append(str(err) if isinstance(err, Bad) else f"{type(err).__name__}: {err}")
+    near = a.get("near", [])
+    if check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"):
+        for x in near:
+            if errors is None:
+                find(files, x)
+                case["near"].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+            elif files:
+                try:
+                    find(files, x)
+                    case["near"].append({"path": x["path"], "side": x["side"], "line": x["line"]})
+                except (Bad, AttributeError, KeyError, TypeError) as err:
+                    errors.append(str(err) if isinstance(err, Bad) else f"{type(err).__name__}: {err}")
+    d = a["diagnosis"] if errors is None else a.get("diagnosis")
+    has_question = check(isinstance(d, dict) and isinstance(d.get("question"), str) and bool(d["question"].strip()),
+                         "diagnosis needs a question")
+    if isinstance(d, dict):
+        opts = d.get("options")
+        correct = d.get("correct")
+        if check(isinstance(opts, list) and len(opts) == 3 and all(isinstance(x, str) for x in opts)
+                 and type(correct) is int and correct in (0, 1, 2),
+                 "diagnosis needs three options and a correct index"):
+            check(all(len(x) <= 150 for x in opts), "diagnosis options are limited to 150 chars")
+            lengths = [len(x) for x in opts]
+            check(lengths[correct] <= 1.5 * sorted(lengths)[1], "correct option is much longer than the others, which gives it away")
+            if has_question:
+                case["diagnosis"] = d
+    fix_sha = a["fix"] if errors is None else a.get("fix")
+    fix = None
+    if errors is None:
+        fix = gh.commit(repo, fix_sha)
+    elif check(isinstance(fix_sha, str) and bool(fix_sha.strip()), "fix is missing"):
+        try:
+            fix = gh.commit(repo, fix_sha)
+        except gh.NotFound as err:
+            errors.append(f"NotFound: {err}")
+    quote = a["quote"] if errors is None else a.get("quote")
+    if fix is not None:
+        msg = re.sub(r"\s+", " ", fix["commit"]["message"])
+        if errors is None or check(isinstance(quote, str) and bool(quote.strip()), "quote is missing"):
+            clean_quote = re.sub(r"\s+", " ", quote).strip()
+            check(len(clean_quote) >= 15 and clean_quote in msg, "quote is not in the fix commit message")
+        else:
+            clean_quote = ""
+        fix_parents = fix.get("parents", [])
+        if errors is None:
+            fix_parent = fix_parents[0]["sha"]
+        else:
+            fix_parent = fix_parents[0]["sha"] if fix_parents else None
+            if not fix_parent:
+                errors.append("fix must have a parent")
+        fix_src = [f["filename"] for f in fix.get("files", []) if is_source(f["filename"])]
+        shown = [p for p in fix_src if p in shown_paths] or fix_src
+        has_fix_src = check(bool(shown), "fix touches no source file")
+        fix_pr = pull(repo, fix)
+        if pr and fix_pr and branch(pr) != branch(fix_pr):
+            happened = a.get("happened") if isinstance(a.get("happened"), str) else ""
+            check(a.get("twoBranches") is True and all(names(happened, p["base"]) for p in (pr, fix_pr)),
+                  f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
+                  'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
+                  "branches in happened")
+        fixed = ref(repo, fix, fix_pr)
+        end = moment(fixed["date"])
+        check(end >= start, "fix is older than the original")
+        fix_files = []
+        if fix_parent and has_fix_src:
+            for p in shown:
+                if errors is None:
+                    fix_files.append(diff_file(repo, fix_parent, fix["sha"], p))
+                else:
+                    try:
+                        fix_files.append(diff_file(repo, fix_parent, fix["sha"], p))
+                    except Bad as err:
+                        errors.append(str(err))
+        case["outcome"] = {"type": a.get("outcome"), "fix": fixed, "daysLive": (end - start).days,
+                           "quote": clean_quote, "files": fix_files}
+    else:
+        check(isinstance(quote, str) and bool(quote.strip()), "quote is missing")
+    check(a.get("outcome") in ("revert", "hotfix"), "outcome must be revert or hotfix")
+    return case if (errors is None or files) else None
+
+
+def build(a: dict) -> dict:
+    return _build(a)
 
 
 def show(case: dict, blind: bool = False) -> None:
@@ -379,37 +496,59 @@ def main() -> int:
         return 0
     paths = [Path(p) for p in args] or sorted(ANNOTATIONS.glob("*.json"))
     good, bad, ids = [], 0, set()
-    for p in paths:
-        try:
-            need(p.is_file(), "there is no such file")
-            a = json.loads(p.read_text(encoding="utf-8"))
-            need(a["id"] == p.stem, "id must match the file name")
-            need(a["id"] not in ids, "duplicate id")
-            ids.add(a["id"])
-            case = build(a)
-            good.append(case)
-            if mode in ("--show", "--blind"):
-                show(case, blind=mode == "--blind")
-        except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
-            bad += 1
-            print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
-    print(f"{len(good)} ok, {bad} rejected")
-    if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
-        path = ROOT / "content" / "cases.json"
-        old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
-        season = current_season()
-        changed = reshuffled(old["cases"], good, season)
-        if changed and not reshuffle:
-            print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
-            print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
-            return 1
-        bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
-        # Everything is fetched before anything is written, so new cases never ship with old licences.
-        texts = licences([c["repo"] for c in good])
-        path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
-        (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
-        print("wrote content/cases.json and content/licenses.json")
-        print("\n".join(split(good)))
+    try:
+        for p in paths:
+            try:
+                need(p.is_file(), "there is no such file")
+                a = json.loads(p.read_text(encoding="utf-8"))
+                if mode in ("--show", "--blind"):
+                    need(isinstance(a, dict), "annotation must be a JSON object")
+                    errors: list[str] = []
+                    if not isinstance(a.get("id"), str) or a["id"] != p.stem:
+                        errors.append("id must match the file name")
+                    elif a["id"] in ids:
+                        errors.append("duplicate id")
+                    else:
+                        ids.add(a["id"])
+                    case = _build(a, errors=errors, fallback_id=p.stem)
+                    if case is not None:
+                        show(case, blind=mode == "--blind")
+                    if errors:
+                        bad += 1
+                        print(f"REJECTED {p.name}:")
+                        for why in errors:
+                            print(f"  - {why}")
+                    else:
+                        good.append(case)
+                else:
+                    need(a["id"] == p.stem, "id must match the file name")
+                    need(a["id"] not in ids, "duplicate id")
+                    ids.add(a["id"])
+                    case = build(a)
+                    good.append(case)
+            except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
+                bad += 1
+                print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
+        print(f"{len(good)} ok, {bad} rejected")
+        if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
+            path = ROOT / "content" / "cases.json"
+            old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
+            season = current_season()
+            changed = reshuffled(old["cases"], good, season)
+            if changed and not reshuffle:
+                print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
+                print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
+                return 1
+            bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
+            # Everything is fetched before anything is written, so new cases never ship with old licences.
+            texts = licences([c["repo"] for c in good])
+            path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+            (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
+            print("wrote content/cases.json and content/licenses.json")
+            print("\n".join(split(good)))
+    except gh.BadToken as err:
+        print(err, file=sys.stderr)
+        return 1
     return 1 if bad else 0
 
 
