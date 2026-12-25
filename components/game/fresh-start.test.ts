@@ -364,6 +364,27 @@ describe('the notes a tab keeps outside the save', () => {
       expect(notes()).toEqual(NONE);
     });
 
+    it('wait with a reset until the save can be read, or the pages would start over on the old progress', async () => {
+      openTab().getState().reset();
+      await settle();
+      const tab = await openWatchedTab({ away: true });
+      tab.getState().addReview(review(NOON + 1000));
+      await settle();
+      const other = openTab();
+      await settle();
+      other.getState().reset();
+      await settle();
+      const reset = files.get('got-through-game')!;
+      files.set('got-through-game', '{ damaged');
+      await tab.persist.rehydrate();
+      expect(tab.getState().reviews.length).toBe(1);
+      expect(notes()).toEqual(KEPT);
+      files.set('got-through-game', reset);
+      await tab.persist.rehydrate();
+      expect(tab.getState().reviews).toEqual([]);
+      expect(notes()).toEqual(NONE);
+    });
+
     // Loads and writes of one tab can overlap where storage is slow. Each read of the save waits here until it is let go.
     describe('when a load has read the old mark and is still waiting for the save', () => {
       async function openHeldTab() {
