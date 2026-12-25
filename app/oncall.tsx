@@ -101,7 +101,8 @@ export default function OnCallScreen() {
                 <PrRow
                   key={r.caseId}
                   item={c}
-                  review={counted ? r : { ...r, points: 0 }}
+                  review={r}
+                  counted={counted}
                   extra={counted ? undefined : <Text className="text-muted-foreground text-xs">Seen before</Text>}
                   href={reviewHref(c.id, 'oncall', { run: r.run })}
                 />

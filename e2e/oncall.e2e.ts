@@ -110,7 +110,8 @@ test('a page reviewed before the run earns nothing, and the rows add up to the p
 
   await expect(text(page, `2 pages handled, 2 went well, ${done.points} points from first attempts.`)).toBeVisible();
   await expect(row(page, seen).getByText('Seen before', { exact: true })).toBeVisible();
-  await expect(row(page, seen).getByText('0 pts', { exact: true })).toBeVisible();
+  await expect(row(page, seen).getByText('No points', { exact: true })).toBeVisible();
+  await expect(row(page, seen)).not.toContainText('pts');
   await expect(row(page, fresh).getByText(`${done.points} pts`, { exact: true })).toBeVisible();
   await expect(row(page, fresh).getByText('Seen before')).toBeHidden();
 });
@@ -130,7 +131,7 @@ test('a page of the run that is no longer in the game is named under the rows, w
   );
   await page.goto('/oncall');
   await expect(text(page, `3 pages handled, 3 went well, ${kept.points + gone.points} points from first attempts.`)).toBeVisible();
-  await expect(row(page, seen).getByText('0 pts', { exact: true })).toBeVisible();
+  await expect(row(page, seen).getByText('No points', { exact: true })).toBeVisible();
   await expect(row(page, fresh).getByText(`${kept.points} pts`, { exact: true })).toBeVisible();
   await expect(text(page, `1 pull request from this run is no longer in the game. It earned ${gone.points} pts.`)).toBeVisible();
 });
