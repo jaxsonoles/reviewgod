@@ -123,7 +123,7 @@ test('Escape drops the picked line, and Enter on a button presses that button, n
   await page.keyboard.press('c');
   await expect(text(page, /^Blocking on /)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(text(page, 'Found a bug? Tap its line. If not, approve.')).toBeVisible();
+  await expect(text(page, 'Found a bug? Pick its line. If not, approve.')).toBeVisible();
   await expect(button(page, 'Request changes')).toBeDisabled();
 
   await page.keyboard.press('j');

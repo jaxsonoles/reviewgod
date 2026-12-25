@@ -19,7 +19,7 @@ interface ActionBarProps {
 export function ActionBar({ selected, onApprove, onRequestChanges, layout, bottomInset = 0 }: ActionBarProps) {
   const status = selected
     ? `Blocking on ${selected.side === 'old' ? 'removed ' : ''}line ${selected.line}`
-    : 'Found a bug? Tap its line. If not, approve.';
+    : 'Found a bug? Pick its line. If not, approve.';
   return (
     <View
       className={cn(

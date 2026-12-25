@@ -383,7 +383,7 @@ export async function diagnose(page: Page, item: GameCase, right: boolean, { cou
   const pick = right ? q.correct : (q.correct + 1) % q.options.length;
   await page.getByRole('radio', { name: q.options[pick] }).click();
   const praise = counted ? 'Right. +50 points.' : 'Right.';
-  await expect(text(page, right ? praise : 'Not quite. The green one is what broke.', true)).toBeVisible();
+  await expect(text(page, right ? praise : `Not quite. The right answer is “${q.options[q.correct]}”.`, true)).toBeVisible();
   await button(page, 'See what happened').click();
 }
 

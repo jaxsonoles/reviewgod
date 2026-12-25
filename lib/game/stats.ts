@@ -52,7 +52,7 @@ export const RANKS: Rank[] = [
     id: 'intern',
     title: 'Intern',
     min: 0,
-    blurb: 'You just got repo access. Read the diff twice before tapping Approve.',
+    blurb: 'You just got repo access. Read the diff twice before you approve.',
   },
   {
     id: 'junior',
