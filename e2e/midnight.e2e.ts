@@ -73,11 +73,13 @@ for (const zone of ['Pacific/Kiritimati', 'America/Los_Angeles']) {
   });
 }
 
-test('the shift starts at local midnight, not at midnight UTC', async ({ browser, baseURL }) => {
+test('the shift starts at local midnight, not at midnight UTC', async ({ browser, baseURL, errors }) => {
   // One moment, two players: it is already tomorrow in Kiritimati and still today in Los Angeles.
   const now = zonedTime(day, '20:00:00', 'America/Los_Angeles');
   for (const [zone, expected] of [['America/Los_Angeles', day], ['Pacific/Kiritimati', tomorrow]] as const) {
     const context = await browser.newContext({ baseURL, timezoneId: zone, serviceWorkers: 'block' });
+    // The error log watches only the context it was given, and these are new ones.
+    errors.watch(context);
     await context.clock.install({ time: now });
     const page = await openTab(context);
     await seed(page, savedGame());

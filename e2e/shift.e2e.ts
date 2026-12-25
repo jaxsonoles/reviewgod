@@ -319,6 +319,9 @@ test.describe('with animations on', () => {
     await expect(heading(page, 'First day on the team', 1)).toBeVisible();
     await page.reload();
     await expect(heading(page, 'First day on the team', 1)).toBeVisible();
+    // The next step is the one that still fades in.
+    await button(page, 'Next').click();
+    await expect(heading(page, 'Some of them broke things', 1)).toBeVisible();
     await page.goto(`/review/${item.id}`);
     await play(page, { item, verdict: 'caught', decision: decisionFor(item, 'caught')! }, { hint: true });
   });

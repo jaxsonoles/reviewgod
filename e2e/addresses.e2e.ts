@@ -1,3 +1,4 @@
+import { CASES, TUTORIAL_CASE_ID } from '../lib/game/cases';
 import { shiftNumber } from '../lib/game/daily';
 import {
   button,
@@ -18,6 +19,15 @@ test.skip(({ isMobile }) => isMobile, 'Nothing here depends on the size of the s
 
 const { day } = dayWith(['caught', 'got-through', 'false-alarm']);
 const clean = caseWith(['clean-approve']);
+const tutorial = CASES.find((c) => c.id === TUTORIAL_CASE_ID)!;
+
+test('/tutorial opens the guided review by its address', async ({ page }) => {
+  await seed(page, savedGame());
+  const response = await page.goto('/tutorial');
+  expect(response?.status()).toBe(200);
+  await expectReviewing(page, tutorial);
+  await expect(text(page, 'Step 1 of 6')).toBeVisible();
+});
 
 for (const id of ['no-such-case', '__proto__', 'constructor']) {
   test(`/review/${id} says there is no such pull request, and leads back to the queue`, async ({ page, errors }) => {

@@ -112,7 +112,10 @@ test('crossing a rank is celebrated once, with a dialog that can be closed', asy
   await button(page, 'Practice').click();
   await goTo(page, 'You');
   await expect(text(page, next.title, true)).toBeVisible();
-  await page.goBack();
+  // Back on the reviewed case, well past the delay the dialog opens with: it must not come again.
+  await page.goto(`/review/${item.id}`);
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await page.clock.fastForward(5000);
   await expect(dialog).toBeHidden();
 });
 
