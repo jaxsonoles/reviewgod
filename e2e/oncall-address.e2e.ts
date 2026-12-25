@@ -354,24 +354,51 @@ test.describe('an address from before, with the number of the run in it', () => 
     expect(saved.seconds).toBeGreaterThanOrEqual(42);
   });
 
-  for (const [what, save] of [
-    ['another run, even if the new one waits at the same case', savedGame({ onCall: { run: NEW, best: null } })],
-    ['a run when there is none', savedGame()],
-    ['a run that has ended', during(OLD, 3)],
+  const waiting = savedGame({ onCall: { run: NEW, best: null } });
+  for (const [what, save, number, shown] of [
+    ['another run, even if the new one waits at the same case', waiting, OLD.id, 'practice'],
+    ['no run at all', waiting, 'nonsense', 'practice'],
+    ['nothing', waiting, '', 'practice'],
+    ['a run when there is none', savedGame(), OLD.id, 'practice'],
+    ['a run when nothing was ever saved', null, OLD.id, 'practice'],
+    // Its number is right, so the address stays. The run has no open pages left.
+    ['a run that has ended', during(OLD, 3), OLD.id, 'oncall'],
   ] as const) {
     test(`of ${what} opens practice, now and after a reload, and loses the number too`, async ({ page }) => {
-      const item = save.state.reviews.length ? order[4] : order[0];
-      await seed(page, save);
-      await page.goto(`${onCallUrl(item)}&run=${OLD.id}`);
+      const item = save?.state.reviews.length ? order[4] : order[0];
+      if (save) await seed(page, save);
+      await page.goto(`${onCallUrl(item)}&run=${number}`);
       await expectReviewing(page, item);
       await expectPractice(page, item);
-      await expect.poll(() => addressOf(page)).toBe(onCallUrl(item));
+      await expect.poll(() => addressOf(page)).toBe(`/review/${item.id}?mode=${shown}`);
       await page.reload();
       await expectReviewing(page, item);
       await expectPractice(page, item);
       await decide(page, item, wrong(item).decision);
       await expect.poll(() => filedUnder(page, item)).toEqual(['practice:']);
-      expect((await readSave(page)).state.onCall.run).toEqual(save.state.onCall.run);
+      expect((await readSave(page)).state.onCall.run).toEqual(save?.state.onCall.run ?? null);
+    });
+  }
+
+  for (const [what, number] of [
+    ['another run', OLD.id],
+    ['no run at all', 'nonsense'],
+  ] as const) {
+    test(`of ${what} leaves the page of the current run, one step back, on call`, async ({ page }) => {
+      const item = order[1];
+      await seed(page, during(NEW));
+      await page.goto('/oncall');
+      await button(page, 'Continue the run').click();
+      await expectOnCall(page, item, 2);
+      await page.goto(`${onCallUrl(item)}&run=${number}`);
+      await expectReviewing(page, item);
+      await expectPractice(page, item);
+
+      await page.goBack();
+      await expectOnCall(page, item, 2);
+      await expect(page.getByRole('img', { name: 'Error budget: 2 of 3 left', exact: true })).toBeVisible();
+      await play(page, wrong(item), { diagnosis: false });
+      expect(await filedUnder(page, item)).toEqual([`oncall:${NEW.id}`]);
     });
   }
 });

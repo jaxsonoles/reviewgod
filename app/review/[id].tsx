@@ -45,18 +45,22 @@ export default function ReviewScreen() {
   const key = `${params.id}|${params.mode}|${asked}`;
   const [resolved, setResolved] = React.useState<Resolved | null>(null);
 
-  // Older versions put the number of the run in the address, and it is still in histories and bookmarks. The tab
-  // remembers it, so the page stays in its own run, and the entry in the history is replaced by one without it.
+  // Older versions put the number of the run in the address, and it is still in histories and bookmarks. The entry in
+  // the history is replaced by one without it. A page of the current run stays one, because the tab remembers it. Any
+  // other is practice, and its new address says so: what the tab remembers belongs to the page of the current run,
+  // which may be one step back.
   const oldRun = params.run === undefined ? null : String(params.run);
   React.useEffect(() => {
     if (!hydrated || oldRun === null) return;
-    if (item && params.mode === 'oncall') rememberRun(item.id, oldRun);
-    navigation.setParams({ run: undefined } as never);
-  }, [hydrated, item, params.mode, oldRun, navigation]);
+    const current = oldRun === run?.id;
+    if (item && current && params.mode === 'oncall') rememberRun(item.id, oldRun);
+    const mode = params.mode === 'oncall' && !current ? 'practice' : params.mode;
+    navigation.setParams({ mode, run: undefined } as never);
+  }, [hydrated, item, params.mode, oldRun, run, navigation]);
 
-  // After the effect above, which remembers the run of an old address.
   React.useEffect(() => {
-    if (!hydrated || !item || resolved?.key === key) return;
+    // An old address is decided once it has been replaced.
+    if (!hydrated || !item || oldRun !== null || resolved?.key === key) return;
     const first = firstReview(reviews, item.id);
     const retry = asked && first !== null;
     const idx = shift.entries.findIndex((e) => e.case.id === item.id);
@@ -76,7 +80,7 @@ export default function ReviewScreen() {
     }
 
     setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, retry, existing: retry ? null : first });
-  }, [hydrated, item, reviews, resolved, params.mode, asked, key, shift, run]);
+  }, [hydrated, item, reviews, resolved, params.mode, oldRun, asked, key, shift, run]);
 
   if (!item) {
     return (
