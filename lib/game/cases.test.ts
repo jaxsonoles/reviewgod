@@ -184,6 +184,12 @@ describe('cases', () => {
     expect([original.date.slice(0, 10), outcome.fix.date.slice(0, 10), outcome.daysLive]).toEqual([merged, fixed, days]);
   });
 
+  it('says so when the change is one commit from a pull request about something else', () => {
+    const c = getCase('twisted-repr-qualname')!;
+    expect(c.pr!.number).toBe(1570);
+    expect(c.happened).toContain('one commit from pull request #1570');
+  });
+
   it('gives the same number of days in the story as in the timeline', () => {
     const told = CASES.flatMap((c) => {
       const days = c.outcome.type === 'held' ? null : c.outcome.daysLive;
