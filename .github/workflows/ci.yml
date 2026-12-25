@@ -1,0 +1,131 @@
+name: CI
+
+# Runs on every pull request, whatever branch it targets, so each layer of a
+# stack of pull requests is checked on its own. Also runs on master after a merge.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# A newer push to the same pull request or branch replaces the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.5.0
+  NODE_VERSION: 22
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+
+  build:
+    name: Web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # The build scripts in tools/ run under Node and need import.meta.dirname.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run build:web
+        env:
+          EXPO_PUBLIC_COMMIT: ${{ github.sha }}
+          CI: 'true'
+      - name: Check the export has what the game needs to start and work offline
+        run: |
+          set -euo pipefail
+          for f in index.html sw.js manifest.json; do
+            test -s "dist/$f" || { echo "::error::dist/$f is missing or empty"; exit 1; }
+          done
+          ls dist/_expo/static/js/web/*.js > /dev/null || { echo "::error::no JavaScript bundle in dist/_expo"; exit 1; }
+          node --check dist/sw.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  cases:
+    name: Changed cases match their sources
+    # Each case is checked against the real commits on GitHub, so only the
+    # annotation files a pull request touches are checked.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: List changed annotation files
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          files=$(git diff --name-only --diff-filter=AMR "$BASE_SHA...HEAD" -- 'content/annotations/*.json' | tr '\n' ' ')
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "Changed annotation files: ${files:-none}"
+      - uses: actions/setup-python@v5
+        if: steps.changed.outputs.files != ''
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        if: steps.changed.outputs.files != ''
+        with:
+          path: tools/.cache
+          key: case-sources-${{ github.run_id }}
+          restore-keys: case-sources-
+      - name: Check changed cases
+        if: steps.changed.outputs.files != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FILES: ${{ steps.changed.outputs.files }}
+        run: python tools/build_cases.py --check $FILES
