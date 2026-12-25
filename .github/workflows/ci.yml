@@ -216,6 +216,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CASES_MAX_WAIT: 120
+          # The most requests this step may make, so that one pull request cannot use up those of all the
+          # others: the repository has 1,000 an hour. The next step has the same limit, MOST_REQUESTS.
+          CASES_MAX_REQUESTS: 450
         # The names go from git to the tool as they are, whatever characters are in them. The shell never reads them.
         run: |
           set -euo pipefail
