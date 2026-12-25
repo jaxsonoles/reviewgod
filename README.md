@@ -28,7 +28,7 @@ bun run test             # unit tests for lib/, components/ and tools/
 bun run test:coverage    # the same, with a coverage table
 bun run test:tools       # Python tests for the case tools (standard library only)
 bun run build:web        # the browser tests need a build
-bun run check:dist       # checks the build: pages, titles, offline file list, size, nothing private
+bun run check:dist       # checks the build: pages, offline file list, size, nothing private
 bunx playwright install chromium   # once
 bun run test:e2e         # plays the built game in a browser, desktop and phone
 ```

@@ -7,7 +7,7 @@ let first: string | null = null;
 let moved = false;
 
 /** Whether the player has gone from the address the page was loaded at to another one, if only to come back. */
-export function hasMoved(pathname: string): boolean {
+function hasMoved(pathname: string): boolean {
   first ??= pathname;
   if (pathname !== first) moved = true;
   return moved;

@@ -24,7 +24,7 @@ async function expectSound(page: Page, where: string): Promise<void> {
       ones: levels.filter((l) => l === 1).length,
       jumps: levels.filter((l, i) => l > (levels[i - 1] ?? 0) + 1),
       nested: document.querySelectorAll('main main, main nav, nav main, nav nav').length,
-      ids: document.querySelectorAll('#content').length,
+      ids: [...document.querySelectorAll('#content')].filter(seen).length,
     };
   });
   expect(found, where).toEqual({ ones: 1, jumps: [], nested: 0, ids: 1 });
@@ -147,6 +147,15 @@ test('the focus goes to the title of a screen that opens, but not of a page that
   await goTo(page, 'You');
   await page.getByRole('link', { name: /^How cases are made/ }).click();
   await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+});
+
+test('a new player who skips the introduction lands on the title of the queue', async ({ page }) => {
+  // The queue is at the address the page was loaded at, but the player was somewhere else in between.
+  await page.goto('/');
+  await expect(page).toHaveTitle('Welcome - Got Through');
+  await button(page, 'Skip').click();
+  await expect(heading(page, 'Queue', 1)).toBeFocused();
+  await expect(page).toHaveTitle('Queue - Got Through');
 });
 
 test('a window that gets narrow or wide has one navigation and keeps the screen as it was', async ({ page, isMobile }) => {

@@ -1,5 +1,4 @@
 import { cn } from '@/lib/utils';
-import { useIsFocused } from 'expo-router';
 import * as React from 'react';
 import { Platform, View, type ViewProps } from 'react-native';
 
@@ -9,22 +8,17 @@ const InsideMain = React.createContext(false);
 
 /**
  * The part of a screen that is its own, without the navigation and the bar at the top. On web it is the `main`
- * landmark. Inside another one it is a plain box, so an error screen can use it wherever it is shown.
+ * landmark. Inside another one it is a plain box, so an error screen can use it wherever it is shown. For the same
+ * reason it asks nothing of the router, which may be what broke.
  */
 export function Main({ className = 'flex-1', ...props }: ViewProps) {
   const inside = React.useContext(InsideMain);
-  const Box = Platform.OS === 'web' && !inside ? Landmark : View;
+  const landmark = Platform.OS === 'web' && !inside ? ({ role: 'main', id: CONTENT_ID } as const) : undefined;
   return (
     <InsideMain.Provider value={true}>
-      <Box className={className} {...props} />
+      <View {...landmark} className={cn('web:outline-none', className)} {...props} />
     </InsideMain.Provider>
   );
-}
-
-function Landmark({ className, ...props }: ViewProps) {
-  // Screens further back in the history stay in the page, out of sight. Only the one on top may have the id.
-  const focused = useIsFocused();
-  return <View role="main" id={focused ? CONTENT_ID : undefined} className={cn('web:outline-none', className)} {...props} />;
 }
 
 /** Web only: the first stop of the Tab key, out of sight until then. It leads past the navigation. */
@@ -33,7 +27,8 @@ export function SkipLink() {
   const skip = (e: React.MouseEvent) => {
     // The router must not take the "#content" for a new address.
     e.preventDefault();
-    const main = document.getElementById(CONTENT_ID);
+    // Screens further back in the history stay in the page without taking any room. The player means the one on top.
+    const main = [...document.querySelectorAll<HTMLElement>('main')].find((el) => el.getClientRects().length > 0);
     if (!main) return;
     // Only for now. If it could always be focused, a click on any text would put the focus on it.
     main.tabIndex = -1;
