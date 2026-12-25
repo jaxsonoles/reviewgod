@@ -1,4 +1,5 @@
 import { buttonTextVariants, buttonVariants } from '@/components/ui/button';
+import { DialogScroll, FIT_SCREEN, HEADER_GIVES_WAY } from '@/components/ui/dialog-scroll';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -62,6 +63,7 @@ function AlertDialogContent({
             Platform.select({
               web: 'animate-in fade-in-0 zoom-in-95 web:max-w-[calc(100%-2rem)] duration-200',
             }),
+            FIT_SCREEN,
             className
           )}
           {...props}
@@ -74,7 +76,7 @@ function AlertDialogContent({
 function AlertDialogHeader({ className, ...props }: ViewProps) {
   return (
     <TextClassContext.Provider value="text-center sm:text-left">
-      <View className={cn('flex flex-col gap-2', className)} {...props} />
+      <View className={cn('flex flex-col gap-2', HEADER_GIVES_WAY, className)} {...props} />
     </TextClassContext.Provider>
   );
 }
@@ -105,10 +107,12 @@ function AlertDialogDescription({
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
   return (
-    <AlertDialogPrimitive.Description
-      className={cn('text-muted-foreground font-sans text-sm', className)}
-      {...props}
-    />
+    <DialogScroll>
+      <AlertDialogPrimitive.Description
+        className={cn('text-muted-foreground font-sans text-sm', className)}
+        {...props}
+      />
+    </DialogScroll>
   );
 }
 

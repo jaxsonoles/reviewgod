@@ -1,3 +1,4 @@
+import { DialogScroll, FIT_SCREEN, HEADER_GIVES_WAY } from '@/components/ui/dialog-scroll';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
@@ -42,8 +43,10 @@ function DialogOverlay({
         className={cn(
           'absolute bottom-0 left-0 right-0 top-0 z-50 flex items-center justify-center bg-black/50 p-2',
           Platform.select({
-            // On web the content is in a box of its own here, which would grow with the longest word in it.
-            web: 'animate-in fade-in-0 fixed cursor-default [&>*]:max-w-full [&>*]:cursor-auto',
+            // On web the content is in a box of its own here, which would grow with the longest word in it. It is
+            // as high as the dialog wants to be, so 85% of its height says nothing about the screen. It has to have the
+            // limit of the screen itself.
+            web: 'animate-in fade-in-0 fixed cursor-default [&>*]:flex [&>*]:max-h-full [&>*]:max-w-full [&>*]:cursor-auto [&>*]:flex-col',
           }),
           className
         )}
@@ -81,6 +84,7 @@ function DialogContent({
             Platform.select({
               web: 'animate-in fade-in-0 zoom-in-95 web:max-w-[calc(100%-2rem)] duration-200',
             }),
+            FIT_SCREEN,
             className
           )}
           {...props}>
@@ -108,7 +112,7 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: ViewProps) {
   return (
-    <View className={cn('flex flex-col gap-2 text-center sm:text-left', className)} {...props} />
+    <View className={cn('flex flex-col gap-2 text-center sm:text-left', HEADER_GIVES_WAY, className)} {...props} />
   );
 }
 
@@ -135,10 +139,12 @@ function DialogDescription({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
-    <DialogPrimitive.Description
-      className={cn('text-muted-foreground font-sans text-sm', className)}
-      {...props}
-    />
+    <DialogScroll>
+      <DialogPrimitive.Description
+        className={cn('text-muted-foreground font-sans text-sm', className)}
+        {...props}
+      />
+    </DialogScroll>
   );
 }
 

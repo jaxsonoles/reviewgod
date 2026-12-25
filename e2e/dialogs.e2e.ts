@@ -1,0 +1,202 @@
+import type { Locator, Page } from '@playwright/test';
+import licenses from '../content/licenses.json';
+import { rankFor } from '../lib/game/stats';
+import { button, caseWith, dayWith, expect, expectReviewing, madeReview, savedGame, seed, test, type StoredSave } from './helpers';
+
+// Every dialog on low screens: 320×256 is a 1280×1024 window at 400% zoom (WCAG 1.4.10), 844×390 a phone on its side.
+
+const { day } = dayWith(['caught']);
+test.use({ day });
+
+type Role = 'dialog' | 'alertdialog';
+interface Kind {
+  what: string;
+  role: Role;
+  title: string;
+  /** every button in it */
+  buttons: string[];
+  /** what has the focus once it is open */
+  first: string;
+  /** what opened it, and gets the focus back */
+  opener: string | null;
+  /** whether its text needs to scroll at 320×256 */
+  long?: true;
+  save?: StoredSave;
+  open: (page: Page) => Promise<void>;
+}
+
+const [longest] = Object.entries(licenses).sort(([, a], [, b]) => b.text.length - a.text.length)[0];
+const clean = caseWith(['clean-approve']);
+const next = rankFor(0).next!;
+// One good review short of the next rank.
+const almost = { ...madeReview(caseWith(['got-through']), 'got-through', { day, mode: 'practice' }), points: next.min - 50 };
+
+const press = async (page: Page, path: string, name: string) => {
+  await page.goto(path);
+  await button(page, name).focus();
+  await page.keyboard.press('Enter');
+};
+
+const KINDS: Kind[] = [
+  {
+    what: 'a licence',
+    role: 'dialog',
+    title: longest,
+    buttons: ['Open the original', 'Close'],
+    first: 'Licence text',
+    opener: `View the ${longest} licence`,
+    open: (page) => press(page, '/licenses', `View the ${longest} licence`),
+  },
+  {
+    what: 'a promotion',
+    role: 'dialog',
+    title: next.title,
+    buttons: ['Back to work', 'Close'],
+    first: 'Back to work',
+    opener: null,
+    save: savedGame({ reviews: [almost] }),
+    open: async (page) => {
+      await page.removeLocatorHandler(button(page, 'Back to work'));
+      await page.goto(`/review/${clean.id}`);
+      await expectReviewing(page, clean);
+      await button(page, 'Approve').click();
+    },
+  },
+  {
+    what: 'the question before a reset',
+    role: 'alertdialog',
+    title: 'Reset all progress?',
+    long: true,
+    buttons: ['Keep my progress', 'Reset everything'],
+    first: 'Keep my progress',
+    opener: 'Reset',
+    open: (page) => press(page, '/you', 'Reset'),
+  },
+  {
+    what: 'the question before an import',
+    role: 'alertdialog',
+    title: 'Replace your progress?',
+    long: true,
+    buttons: ['Keep my progress', 'Replace it'],
+    first: 'Keep my progress',
+    opener: null,
+    open: async (page) => {
+      await page.goto('/you');
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Import').click()]);
+      await chooser.setFiles({ name: 'got-through.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(savedGame({ reviews: [almost] }))) });
+    },
+  },
+  {
+    what: 'the question before a new run',
+    role: 'alertdialog',
+    title: 'Start a new run?',
+    buttons: ['Keep this run', 'Start a new run'],
+    first: 'Keep this run',
+    opener: 'Start over',
+    open: async (page) => {
+      await page.goto('/oncall');
+      await button(page, 'Take the pager').click();
+      await button(page, 'Approve').click();
+      await button(page, 'Take a break').click();
+      await button(page, 'Start over').focus();
+      await page.keyboard.press('Enter');
+    },
+  },
+];
+
+async function opened(page: Page, kind: Kind): Promise<Locator> {
+  await seed(page, kind.save ?? savedGame());
+  await kind.open(page);
+  const dialog = page.getByRole(kind.role, { name: kind.title, exact: true });
+  await expect(dialog).toBeVisible();
+  // The dialog grows as it comes in. What counts is where that ends.
+  await page.evaluate(() => document.getAnimations().forEach((a) => Number.isFinite(a.effect?.getComputedTiming().endTime) && a.finish()));
+  return dialog;
+}
+
+const focusedName = (page: Page) =>
+  page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? (document.activeElement as HTMLElement | null)?.innerText ?? '').trim());
+
+/** The boxes in the dialog with more in them than they show, by their names. */
+const scrollers = (dialog: Locator) =>
+  dialog.evaluate((el) =>
+    [el, ...el.querySelectorAll<HTMLElement>('*')]
+      .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight)
+      .map((e) => e.getAttribute('aria-label') ?? 'no name')
+  );
+
+for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, height: 390 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test.describe(`on a screen of ${width}×${height}, ${theme}`, () => {
+      test.use({ viewport: { width, height }, colorScheme: theme });
+
+      for (const kind of KINDS) {
+        test(`${kind.what} shows its title and all of its buttons`, async ({ page }) => {
+          const dialog = await opened(page, kind);
+          const parts = [dialog.getByText(kind.title, { exact: true }), ...kind.buttons.map((name) => dialog.getByRole('button', { name, exact: true }))];
+          await expect(dialog.getByRole('button')).toHaveCount(kind.buttons.length);
+          const check = async () => {
+            for (const part of parts) {
+              await expect(part).toBeInViewport({ ratio: 1, timeout: 2000 });
+              // Nothing lies over it, and it is where a finger can get at it.
+              expect(
+                await part.evaluate((el) => {
+                  const { left, top, right, bottom } = el.getBoundingClientRect();
+                  return [[left + 2, top + 2], [right - 2, bottom - 2], [(left + right) / 2, (top + bottom) / 2]].every(([x, y]) => {
+                    const hit = document.elementFromPoint(x, y);
+                    return !!hit && (el.contains(hit) || hit.contains(el));
+                  });
+                }),
+                `${await part.textContent()} can be reached`
+              ).toBe(true);
+            }
+          };
+          await check();
+          const box = (await dialog.locator('visible=true').first().boundingBox())!;
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(height);
+          expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+          expect(await focusedName(page)).toBe(kind.first);
+
+          // At most one box scrolls, never the whole dialog, and a screen reader hears what it is.
+          const long = await scrollers(dialog);
+          if (kind.what === 'a licence') expect(long).toEqual(['Licence text']);
+          else expect(long).toEqual(kind.long && height === 256 ? ['Details'] : []);
+          if (long.length) {
+            // The keyboard gets to it, reads it to its end, and the title and the buttons stay where they are.
+            const body = dialog.getByLabel(long[0], { exact: true });
+            for (let i = 0; i < 4 && (await focusedName(page)) !== long[0]; i++) await page.keyboard.press('Shift+Tab');
+            await expect(body).toBeFocused();
+            const left = () => body.evaluate((el) => Math.floor(el.scrollHeight - el.clientHeight - el.scrollTop));
+            expect(await left()).toBeGreaterThan(0);
+            expect(await body.evaluate((el) => el.clientHeight), 'a line and a half at least').toBeGreaterThanOrEqual(30);
+            await page.keyboard.press('ArrowDown');
+            await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+            await page.keyboard.press('End');
+            await expect.poll(left).toBeLessThanOrEqual(0);
+            await check();
+          }
+
+          await page.keyboard.press('Escape');
+          await expect(dialog).toBeHidden();
+          if (kind.opener) await expect(button(page, kind.opener)).toBeFocused();
+        });
+      }
+    });
+  }
+}
+
+test.describe('on a screen with room', () => {
+  test('a short dialog has nothing to scroll and no extra stop for the Tab key', async ({ page }) => {
+    const kind = KINDS.find((k) => k.opener === 'Reset')!;
+    const dialog = await opened(page, kind);
+    expect(await scrollers(dialog)).toEqual([]);
+    await expect(dialog.locator('[tabindex="0"]').and(dialog.locator(':not(button)'))).toHaveCount(0);
+    const stops = new Set<string>();
+    for (let i = 0; i < 4; i++) {
+      stops.add(await focusedName(page));
+      await page.keyboard.press('Tab');
+    }
+    expect([...stops].sort()).toEqual([...kind.buttons].sort());
+  });
+});

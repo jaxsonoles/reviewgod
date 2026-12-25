@@ -10,10 +10,11 @@ import {
 } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { cn } from '@/lib/utils';
 import type { Rank } from '@/lib/game/stats';
 import { BadgeCheck } from 'lucide-react-native';
 import * as React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Animated, { ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
 const DELAY_MS = 1400;
@@ -35,7 +36,11 @@ export function RankUpDialog({ rank, onClosed }: { rank: Rank; onClosed?: () => 
         <DialogHeader className="items-center gap-3 sm:items-start">
           <Animated.View
             entering={ZoomIn.delay(120).springify().damping(10).reduceMotion(ReduceMotion.System)}
-            className="bg-accent size-14 items-center justify-center rounded-2xl">
+            className={cn(
+              'bg-accent size-14 items-center justify-center rounded-2xl',
+              // On a very low screen the words need its room.
+              Platform.select({ web: '[@media(max-height:20rem)]:hidden' })
+            )}>
             <Icon as={BadgeCheck} className="text-accent-foreground size-8" />
           </Animated.View>
           <View className="items-center gap-1 sm:items-start">
