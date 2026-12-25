@@ -83,6 +83,12 @@ for (const width of [412, 320]) {
       await dialog.evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.finish()));
       await expect.soft(button(page, 'Close'), repo).toBeInViewport({ ratio: 1, timeout: 1000 });
       expect.soft(await sticksOut(page), repo).toEqual([]);
+      // The box of the dialog itself: a few pixels over the side hide its edge and nothing else, so nothing above sees it.
+      const over = await dialog.evaluate((el) => {
+        const boxes = [el, ...el.children].map((e) => e.getBoundingClientRect());
+        return { left: Math.min(0, ...boxes.map((b) => b.left)), right: Math.max(0, ...boxes.map((b) => b.right - window.innerWidth)) };
+      });
+      expect.soft(over, repo).toEqual({ left: 0, right: 0 });
       // Nor is any of the text hidden at the side of its own box.
       const hidden = await dialog.evaluate((el) =>
         Math.max(...[...el.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowY === 'auto').map((e) => e.scrollWidth - e.clientWidth))
