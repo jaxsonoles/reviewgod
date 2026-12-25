@@ -301,5 +301,7 @@ test.describe('the report of a finished shift', () => {
     expect(said).toContainEqual({ role: 'image', name: plan.map((p, i) => `Pull request ${i + 1}: ${LABEL[p.verdict]}`).join(', ') });
     const total = reviews.reduce((n, r) => n + r.points, 0);
     expect(said.filter((n) => n.role === 'StaticText' && n.name.includes('points this shift')).map((n) => n.name)).toEqual([`${total} points this shift`]);
+    // Not the number that counts up as well, wherever it stands.
+    expect(said.filter((n) => [String(total), total.toLocaleString('en-US')].includes(n.name))).toEqual([]);
   });
 });
