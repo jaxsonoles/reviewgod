@@ -1,4 +1,4 @@
-import { usePathname } from 'expo-router';
+import { useIsFocused, usePathname } from 'expo-router';
 import * as React from 'react';
 import { Platform } from 'react-native';
 import { useMoveFocus } from './use-move-focus';
@@ -22,12 +22,23 @@ export function useNoteMoves(): void {
 }
 
 /**
- * Web only: moves the focus to the title of a screen that opens, so that a screen reader says where the player is now.
- * A page that has just been loaded is left alone, as the browser reads that one out itself.
+ * False on web while another screen lies over this one. A screen that was left that way stays in the page, and what had
+ * the focus on it does not get it back. Always true on phones, which look after this themselves.
+ */
+export function useOnTop(): boolean {
+  const focused = useIsFocused();
+  return Platform.OS !== 'web' || focused;
+}
+
+/**
+ * Web only: moves the focus to the title of a screen that opens or comes back, so that a screen reader says where the
+ * player is now. A page that has just been loaded is left alone, as the browser reads that one out itself.
  */
 export function useTitleFocus() {
   const pathname = usePathname();
-  // Settled once, or the first screen would take the focus later on.
-  const [moves] = React.useState(() => Platform.OS === 'web' && hasMoved(pathname));
-  return useMoveFocus({ when: moves });
+  const onTop = useOnTop();
+  // Not worked out again for a screen that stays on top, or the first one would take the focus later on.
+  const [moves, setMoves] = React.useState(() => Platform.OS === 'web' && hasMoved(pathname));
+  if (!onTop && !moves) setMoves(true);
+  return useMoveFocus({ when: moves && onTop });
 }

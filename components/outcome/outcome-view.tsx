@@ -7,6 +7,7 @@ import { VERDICT } from '@/components/game/verdict-meta';
 import { useHaptics } from '@/components/hooks/use-haptics';
 import { useLayout } from '@/components/hooks/use-layout';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
+import { useOnTop } from '@/components/hooks/use-title-focus';
 import { Main } from '@/components/shell/main';
 import { TeammateReaction } from '@/components/team/teammate-reaction';
 import { Badge } from '@/components/ui/badge';
@@ -74,7 +75,10 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
   const meta = VERDICT[review.verdict];
   // Called here and not in the hero, which is drawn anew when a window gets wide or narrow.
   const reduced = useReducedMotion();
+  const onTop = useOnTop();
   const titleRef = useMoveFocus({
+    // Again when the player comes back from the You page, which a medal opens over this one.
+    when: onTop,
     entrance: reduced ? 0 : TITLE_ENTRANCE_MS,
     say: fresh ? `${meta.title}. ${meta.line}` : undefined,
   });
