@@ -3,6 +3,7 @@ import ast
 import contextlib
 import inspect
 import io
+import json
 import sys
 import textwrap
 import unittest
@@ -15,6 +16,7 @@ from fakes import FIX, HEAD, ORIGINAL, PATH, REPO, bug, clean
 
 LINK = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
 LINE = bug()["answer"][0]
+HALF = "\ud83d"  # the first half of a surrogate pair, which is how JSON writes an emoji
 REFUSED = (build_cases.Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound)  # as in main()
 
 
@@ -24,6 +26,12 @@ def without(field):
 
 def diagnosis(**changes):
     return bug(diagnosis={**bug()["diagnosis"], **changes})
+
+
+def with_text(a, words, *more):
+    """The annotation as it is read when these words are put in front of the rest of it, or in the place of others."""
+    text = json.dumps(a)
+    return build_cases.read_annotation(text.replace(words, *more) if more else "{" + words + ", " + text[1:])
 
 
 def commit(sha):
@@ -46,6 +54,25 @@ def different_branches(hub):
 # where build() fails on it in some other way.
 BROKEN = {
     "an unknown top-level key": (bug(nears=[]),),
+    "a key twice": (with_text(bug(), '"answer": []'),),
+    "a key twice in a clean case": (with_text(clean(), '"prompt": "Another one."'),),
+    "a key twice in answer": (with_text(bug(), '"side": "old"', '"side": "new", "side": "old"'),),
+    "a key twice in diagnosis": (with_text(bug(), '"correct": 1', '"correct": 0, "correct": 1'),),
+    "a key twice in a link": (with_text(bug(links=[LINK]), '"label": "Issue"', '"label": "x", "label": "Issue"'),),
+    **{f"half a character in {f}": (bug(**{f: bug()[f] + HALF}),) for f in ("id", *build_cases.LIMITS, "quote")},
+    "half a character in the prompt of a clean case": (clean(prompt=HALF + " It adds."),),
+    "half a character in the question": (diagnosis(question="What breaks?" + HALF),),
+    "half a character in an option": (diagnosis(options=["Empty lists crash", "None now crashes", "The total is wrong" + HALF]),),
+    "half a character in the label of a link": (bug(links=[{**LINK, "label": HALF}]),),
+    "half a character in the url of a link": (bug(links=[{**LINK, "url": LINK["url"] + HALF}]),),
+    "half a character in the title of original": (
+        bug(), lambda hub: hub.responses[commit(ORIGINAL)]["commit"].update(message=f"Drop {HALF} (#77)\n\nIt is never None.")),
+    "half a character in the address of the pull request of original": (bug(), lambda hub: hub.responses.update({
+        f"{commit(ORIGINAL)}/pulls": [{
+            "number": 77, "html_url": f"https://github.com/{REPO}/pull/77{HALF}", "merged_at": "2020-01-01T12:00:00Z",
+            "merge_commit_sha": ORIGINAL, "title": "x", "base": {"ref": "main", "repo": {"full_name": REPO, "default_branch": "main"}}}]})),
+    "half a character in the title of fix": (
+        bug(), lambda hub: hub.responses[commit(FIX)]["commit"].update(message=f"Handle {HALF}\n\n" + bug()["quote"])),
     "repo not listed": (bug(repo="someone/private"),),
     "no repo": (without("repo"),),
     "kind": (bug(kind="maybe"),),
@@ -187,6 +214,30 @@ class AgreeTests(unittest.TestCase):
                 refused, errors = self.both(a, change)
                 self.assertIsNotNone(refused, "only draft() has this rule")
                 self.assertEqual(errors, [words or refused])
+
+    def test_the_field_and_the_key_are_named(self):
+        broken = "has a broken character, which cannot be written as UTF-8: '\\ud83d'"
+        for name, words in {
+            "half a character in prompt": f"prompt {broken}",
+            "half a character in quote": f"quote {broken}",
+            "half a character in the question": f"question of diagnosis {broken}",
+            "half a character in an option": f"entry 3 of options of diagnosis {broken}",
+            "half a character in the label of a link": f"label of entry 1 of links {broken}",
+            "half a character in the title of original": f"original: the title {broken}",
+            "half a character in the address of the pull request of original": f"original: url of the pull request {broken}",
+            "half a character in the title of fix": f"fix: the title {broken}",
+            "a key twice": "key 'answer' is there more than once",
+            "a key twice in answer": "key 'side' is there more than once in entry 1 of answer",
+            "a key twice in diagnosis": "key 'correct' is there more than once in diagnosis",
+            "a key twice in a link": "key 'label' is there more than once in entry 1 of links",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.both(*BROKEN[name]), (words, [words]))
+
+    def test_a_character_of_two_surrogates_is_a_good_one(self):
+        a = build_cases.read_annotation(json.dumps(bug(prompt="It adds \U0001f600 and \u00e9.", links=[LINK])))
+        self.assertIn("\\ud83d\\ude00", json.dumps(a))
+        self.assertEqual(self.both(a), (None, []))
 
     def test_every_rule_is_broken_by_one_of_the_annotations_above(self):
         """So a new rule needs an entry in BROKEN, and the test above then holds build() and draft() to it."""

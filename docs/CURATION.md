@@ -21,7 +21,7 @@ Keep a clean case only if the change is real logic that a nervous reviewer might
 Aim for variety in repository, category and difficulty.
 
 ## Fields
-Only the fields listed below are allowed, and the same goes for the keys inside `answer`, `near`, `diagnosis` and `links`. The builder refuses any unknown key. A bug case has every field, except those whose entry says they can be left out. A clean case also omits the ones named at the end of the list.
+Only the fields listed below are allowed, and the same goes for the keys inside `answer`, `near`, `diagnosis` and `links`. The builder refuses any unknown key, and any key that is in one object more than once: JSON would keep the last value and drop the others without a word. It also refuses a text with a broken character, such as `\ud83d` without the second half of its pair, because that cannot be written to a file. Type or paste the character itself. A bug case has every field, except those whose entry says they can be left out. A clean case also omits the ones named at the end of the list.
 
 - `id`: `<project>-<short-slug>`, same as the file name. The slug must not describe the bug any more than the PR title does.
 - `kind`: `bug` or `clean`.
@@ -58,6 +58,8 @@ python tools/build_cases.py --blind content/annotations/ID.json   # what the pla
 python tools/check_bundle.py                                      # does the game have what the annotations say?
 ```
 
-The first three read the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick.
+The first three read the commits from GitHub, so you do not need a clone of the project the case comes from. What it reads is kept in `tools/.cache/`, so a second run is quick. If a file in there is damaged, the command stops and names it: delete that file and run the command again.
+
+The last one needs no network. It refuses a repeated key, an unknown key, a broken character and a line that is twice in `answer` or in `near` in the words of the builder.
 
 `--check` stops at the first thing that is wrong. `--show` and `--blind` still print the diff with line numbers for a draft whose commit can be fetched: `--show` lists any failed checks after it, and `--blind` reports only how many checks failed so it never spoils the answer. The left column is `"side": "old"`, the right column is `"side": "new"`.

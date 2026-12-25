@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -67,6 +68,14 @@ class Unreachable(RuntimeError):
         super().__init__(f"{self.what} ({detail})")
 
 
+class DamagedCache(Exception):
+    """A file in the cache is not what was put there: it was cut off, for example because the disk was full. Not a RuntimeError,
+    for the same reason as BadToken. The name of the file is made from a hash, so the text is safe to print under --blind."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"{path} is damaged or cannot be read. Delete it and run this again: it is then asked from GitHub once more.")
+
+
 def _limited(err: urllib.error.HTTPError) -> bool:
     """Whether a refusal says that it is about the number of requests, and not about who asks."""
     return bool(err.headers.get("Retry-After")) or err.headers.get("X-RateLimit-Remaining") == "0"
@@ -101,7 +110,13 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
     global _requests
     path = _cache_path(accept + " " + url)
     if use_cache and path.exists():
-        data = gzip.decompress(path.read_bytes())
+        try:
+            packed = path.read_bytes()
+            data = gzip.decompress(packed)
+        except (OSError, EOFError, zlib.error) as err:
+            raise DamagedCache(path) from err
+        if not packed:  # gzip takes a file with nothing in it for an empty text
+            raise DamagedCache(path)
         refused = _REFUSED.fullmatch(data)
         if trust and (refused or not trust(data)):
             pass  # ask again
@@ -160,13 +175,25 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
     return data
 
 
+def _json(url: str, use_cache: bool, trust: Callable[[dict | list], bool] | None = None) -> dict | list:
+    accept = "application/vnd.github+json"
+
+    def read(data: bytes) -> dict | list:
+        try:
+            return json.loads(data)
+        except ValueError as err:
+            raise DamagedCache(_cache_path(accept + " " + url)) from err
+
+    return read(_fetch(url, accept, use_cache, trust and (lambda data: trust(read(data)))))
+
+
 def api(path: str, /, use_cache: bool = True, trust: Callable[[dict | list], bool] | None = None, **params) -> dict | list:
     """The answer to a request. `trust` says whether a cached answer still holds: if not, or if it was "not found", GitHub is
     asked again, once."""
     url = API + path.lstrip("/")
     if params:
         url += "?" + urllib.parse.urlencode(params)
-    return json.loads(_fetch(url, "application/vnd.github+json", use_cache, trust and (lambda data: trust(json.loads(data)))))
+    return _json(url, use_cache, trust)
 
 
 def search_commits(query: str, page: int = 1) -> dict:
@@ -179,7 +206,7 @@ def search_commits(query: str, page: int = 1) -> dict:
         with _search_lock:
             time.sleep(max(0.0, 2.2 - (time.time() - _last_search)))
             _last_search = time.time()
-    return json.loads(_fetch(url, "application/vnd.github+json", True))
+    return _json(url, True)
 
 
 def commit(repo: str, sha: str) -> dict:

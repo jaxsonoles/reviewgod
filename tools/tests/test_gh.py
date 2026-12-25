@@ -207,6 +207,56 @@ class CacheTests(GhCase):
             gh.API + "repos/a/b/commits/abc", "https://raw.githubusercontent.com/a/b/abc/dir%20name/x%231.py"])
 
 
+class DamagedCacheTests(GhCase):
+    whole = gzip.compress(b'{"n": 1, "text": "long enough to be cut in the middle"}')
+    damaged = {"empty": b"", "cut off": whole[:-12], "cut off in its first bytes": whole[:5], "not gzip": b'{"n": 1}',
+               "changed inside": whole[:12] + b"\xff\xff\xff" + whole[15:], "another check sum": whole[:-8] + b"\0" * 8}
+
+    def refused(self, path, call):
+        with self.assertRaises(gh.DamagedCache) as caught:
+            call()
+        self.assertTrue(str(caught.exception).startswith(f"{path} is damaged"), str(caught.exception))
+        self.assertNotIn("\n", str(caught.exception))
+        self.assertNotIn("a/b", str(caught.exception).replace(str(path), ""))
+        self.assertEqual(self.requests, [])
+
+    def test_a_file_that_is_not_what_was_put_there_is_named_and_github_is_not_asked(self):
+        self.cache.mkdir()
+        api = gh._cache_path("application/vnd.github+json " + URL)
+        raw = gh._cache_path("text/plain https://raw.githubusercontent.com/a/b/abc/x.py")
+        for name, data in self.damaged.items():
+            with self.subTest(name):
+                for path in (api, raw):
+                    path.write_bytes(data)
+                self.refused(api, lambda: gh.api("repos/a/b"))
+                self.refused(api, lambda: gh.api("repos/a/b", trust=lambda found: True))
+                self.refused(raw, lambda: gh.raw("a/b", "abc", "x.py"))
+
+    def test_an_answer_of_the_api_that_is_not_json_is_named_too(self):
+        self.cache.mkdir()
+        search = gh.API + "search/commits?q=x&per_page=100&page=1"
+        for url, call in ((URL, lambda: gh.api("repos/a/b")), (URL, lambda: gh.api("repos/a/b", trust=lambda found: True)),
+                          (search, lambda: gh.search_commits("x"))):
+            path = gh._cache_path("application/vnd.github+json " + url)
+            for data in (b"", b'{"n": ', b"<html>", b"\xff\xfe\xfd"):
+                with self.subTest(url=url, data=data):
+                    path.write_bytes(gzip.compress(data))
+                    self.refused(path, call)
+
+    def test_once_it_is_deleted_github_is_asked_again(self):
+        self.cache.mkdir()
+        path = gh._cache_path("application/vnd.github+json " + URL)
+        path.write_bytes(b"")
+        self.refused(path, lambda: gh.api("repos/a/b"))
+        path.unlink()
+        self.replies = [reply({"n": 1})]
+        self.assertEqual([gh.api("repos/a/b"), gh.api("repos/a/b")], [{"n": 1}] * 2)
+
+    def test_an_empty_file_of_a_project_is_no_damage(self):
+        self.replies = [reply(b"")]
+        self.assertEqual([gh.raw("a/b", "abc", "__init__.py") for _ in range(2)], ["", ""])
+
+
 class NotFoundTests(GhCase):
     def test_a_missing_page_raises_not_found_now_and_from_the_cache(self):
         for code in (404, 422, 451):
