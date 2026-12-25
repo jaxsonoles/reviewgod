@@ -102,6 +102,43 @@ for (const viewport of [{ width: 320, height: 256 }, { width: 320, height: 180 }
   });
 }
 
+for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 256 }]) {
+  test.describe(`the tutorial on a screen of ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport });
+
+    for (const early of [false, true]) {
+      test(`says what to press, next to the button, once a line is picked${early ? ' before its turn' : ''}`, async ({ page }) => {
+        const tutorial = CASES.find((c) => c.id === TUTORIAL_CASE_ID)!;
+        await page.goto('/tutorial');
+        await expectReviewing(page, tutorial);
+        const line = diffLine(page, tutorial, changedLines(tutorial)[0]);
+        if (early) await line.click();
+        await button(page, 'Next').click();
+        // The steps that are only read come first in any case.
+        await expect(text(page, /^Step 2 of 6$/)).toBeInViewport({ ratio: 1 });
+        await button(page, 'Next').click();
+        if (!early) {
+          await button(page, 'Show the code').click();
+          await line.click();
+        }
+        const look = async () => {
+          await expect(text(page, /^Press Request changes to block/).last()).toBeInViewport({ ratio: 1 });
+          for (const name of ['Request changes', 'Approve']) {
+            await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+            await button(page, name).click({ trial: true });
+          }
+        };
+        await look();
+        // Again for another line.
+        await diffLine(page, tutorial, changedLines(tutorial)[1]).click();
+        await look();
+        await button(page, 'Request changes').click();
+        await expect(text(page, /^Step [56] of 6$/)).toBeInViewport({ ratio: 1 });
+      });
+    }
+  });
+}
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   test.describe(`on a phone held upright, ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport });

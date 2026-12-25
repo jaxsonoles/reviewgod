@@ -10,12 +10,15 @@ import { cn } from '@/lib/utils';
 import { ArrowRight } from 'lucide-react-native';
 import * as React from 'react';
 import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
-import { COACH_STEPS, coachStep, coachText, hasNext } from './coach';
+import { COACH_STEPS, coachStep, coachText, hasNext, type CoachStep } from './coach';
 import { leaveTutorial } from './leave-tutorial';
 
 interface TutorialBarProps {
   phase: 'review' | 'diagnose' | 'outcome';
   selected: boolean;
+  /** how many of the steps that are only read are done */
+  read: number;
+  onRead: (read: number) => void;
   /** how it went, once decided */
   verdict: Verdict | null;
   /** scrolls the diff into view, on layouts where it can be out of sight */
@@ -30,11 +33,10 @@ interface TutorialBarProps {
  * the scroll area instead of floating over it, so it can never cover a line. It stays mounted from the
  * description to the outcome, so a screen reader hears each new step.
  */
-export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayout }: TutorialBarProps) {
+export function TutorialBar({ phase, selected, read, onRead, verdict, onShowDiff, low, onLayout }: TutorialBarProps) {
   const { wide } = useLayout();
   const { height } = useWindowDimensions();
   const onboarded = useGame((s) => s.settings.onboarded);
-  const [read, setRead] = React.useState(0);
   const step = coachStep(phase, read, selected);
   const keys = Platform.OS === 'web' && wide && step === 'pick' ? ' On a keyboard, j and k move between lines and c picks one.' : '';
   const text = coachText(step, verdict) + keys;
@@ -48,7 +50,7 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayou
   }, [text]);
 
   const next = () => {
-    setRead(read + 1);
+    onRead(read + 1);
     // On a low screen that would scroll the next step away before it is read.
     if (!low) onShowDiff?.();
   };
@@ -71,9 +73,7 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayou
       {/* With very large text the mark scrolls, so it always leaves room for the review. */}
       <ScrollView scrollsToTop={false} className={cn('bg-accent border-border border-b', FOCUS_RING_INSET)} style={{ flexGrow: 0, maxHeight: low ? undefined : height * 0.4 }}>
         <View className="w-full max-w-[720px] gap-1 self-center px-4 py-3">
-          <Text className="text-accent-foreground font-mono text-xs">
-            Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}
-          </Text>
+          <StepNumber step={step} />
           <View aria-live="polite">
             <Text className="text-sm leading-5">{text}</Text>
           </View>
@@ -89,6 +89,27 @@ export function TutorialBar({ phase, selected, verdict, onShowDiff, low, onLayou
           ) : null}
         </View>
       </ScrollView>
+    </View>
+  );
+}
+
+function StepNumber({ step }: { step: CoachStep }) {
+  return (
+    <Text className="text-accent-foreground font-mono text-xs">
+      Step {COACH_STEPS.indexOf(step) + 1} of {COACH_STEPS.length}
+    </Text>
+  );
+}
+
+/**
+ * The step that says which button to press, once more right above the buttons. For a low screen, where the bar at the
+ * top is out of sight by then. Not a live region: the one at the top has already said it.
+ */
+export function DecideStep() {
+  return (
+    <View className="bg-accent border-border gap-1 border-t px-4 py-3">
+      <StepNumber step="decide" />
+      <Text className="text-sm leading-5">{coachText('decide', null)}</Text>
     </View>
   );
 }

@@ -9,7 +9,8 @@ import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
 import { Main } from '@/components/shell/main';
-import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
+import { coachStep } from '@/components/tutorial/coach';
+import { DecideStep, TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
 import { useShowDiff } from '@/components/tutorial/use-show-diff';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
@@ -87,7 +88,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const onCallRun = useGame((s) => s.onCall.run);
 
   const sink = attemptSink(mode);
-  const { page, scroller, onPageLayout, onBarLayout, onViewLayout, onDiffLayout, showDiff } = useShowDiff(low);
+  const { page, scroller, onPageLayout, onBarLayout, onViewLayout, onDiffLayout, showDiff, showActions } = useShowDiff(low);
 
   // Whether this attempt counts: shifts always do; practice and on call only on a first attempt.
   const [counted, setCounted] = React.useState(() => {
@@ -107,6 +108,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const [selected, setSelected] = React.useState<LineRef | null>(null);
   const [hintUsed, setHintUsed] = React.useState(carried.hintUsed);
   const [comment, setComment] = React.useState('');
+  const [coachRead, setCoachRead] = React.useState(0);
   const [wrap, setWrap] = React.useState(!wide);
   // Called here and not in the header, which is drawn anew when a window gets wide or narrow. The tutorial starts
   // with its first step, above the title.
@@ -152,6 +154,14 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       setCounted(false);
     }
   }, [reviews, phase, counted, item.id, mode, shiftDay, run, retry, sink, attemptKey]);
+
+  // The tutorial says which button to press once a line is picked. On a low screen both would be out of sight.
+  const decideStep = low && mode === 'tutorial' && coachStep(phase.name, coachRead, selected !== null) === 'decide';
+  const latestShow = React.useRef(showActions);
+  latestShow.current = showActions;
+  React.useEffect(() => {
+    if (decideStep) latestShow.current();
+  }, [decideStep, selected]);
 
   const selectLine = React.useCallback(
     (ref: LineRef | null) => {
@@ -225,6 +235,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
       <TutorialBar
         phase={phase.name}
         selected={selected !== null}
+        read={coachRead}
+        onRead={setCoachRead}
         verdict={phase.name === 'outcome' ? phase.review.verdict : null}
         onShowDiff={wide ? undefined : showDiff}
         low={low}
@@ -369,6 +381,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           <View className="px-4">{info}</View>
           {diff}
         </BetweenBars>
+        {decideStep ? <DecideStep /> : null}
         {actions('bar')}
       </Main>
     </BarsScreen>
