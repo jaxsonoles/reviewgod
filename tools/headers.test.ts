@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { hashOf, inlineCode } from './headers.mjs';
+import { hashOf, headersFor, inlineCode, parseHeaders } from './headers.mjs';
 
 describe('finding the code inside a page', () => {
   it('takes inline scripts, and leaves files, comments, styles and text alone', () => {
@@ -27,4 +27,19 @@ it('hashes a script the way browsers do', () => {
   // The example in the Content Security Policy specification.
   expect(hashOf("alert('Hello, world.');")).toBe("'sha256-qznLcsROx4GACP2dm0UCKCzCG+HiZ1guq6ZZDob/Tng='");
   expect(hashOf('a();\r\nb();\rc();')).toBe(hashOf('a();\nb();\nc();'));
+});
+
+describe('the headers Cloudflare Pages sends for an address', () => {
+  const sent = (text: string) => headersFor(parseHeaders(text), '/a')['x-a'];
+
+  it('lets the detach lines of a block go first, wherever they stand', () => {
+    expect(sent('/a\n  X-A: one\n  ! X-A\n  X-A: two\n')).toBe('one, two');
+    expect(sent('/a\n  X-A: one\n  ! X-A\n')).toBe('one');
+    expect(sent('/*\n  X-A: all\n/a\n  X-A: one\n  ! X-A\n')).toBe('one');
+  });
+
+  it('joins what several blocks set, unless a later block detaches it', () => {
+    expect(sent('/*\n  X-A: all\n/a\n  X-A: one\n')).toBe('all, one');
+    expect(sent('/*\n  X-A: all\n/a\n  ! X-A\n')).toBeUndefined();
+  });
 });

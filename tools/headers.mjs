@@ -163,14 +163,10 @@ export function headersFor(rules, pathname) {
   const values = new Map();
   for (const rule of rules) {
     if (!patternToRegex(rule.pattern).test(pathname)) continue;
+    // Wherever they stand in a block, its detach lines come first: they only take away what earlier blocks set.
+    for (const entry of rule.entries) if (entry.kind === 'detach') values.delete(entry.name);
     for (const entry of rule.entries) {
-      if (entry.kind === 'detach') {
-        values.delete(entry.name);
-      } else {
-        const list = values.get(entry.name) ?? [];
-        list.push(entry.value);
-        values.set(entry.name, list);
-      }
+      if (entry.kind === 'set') values.set(entry.name, [...(values.get(entry.name) ?? []), entry.value]);
     }
   }
   /** @type {Record<string, string>} */
