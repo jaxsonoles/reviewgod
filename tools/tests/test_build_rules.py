@@ -404,6 +404,15 @@ class BugCaseTests(BuildCase):
             with self.subTest(question=question):
                 self.rejects(bug(diagnosis={**question, "options": ["aaa", "bbb", "ccc"], "correct": 1}), "needs a question")
 
+    def test_a_list_of_another_sort_is_refused_and_nothing_is_asked_for_before_that_is_known(self):
+        for field, why in (("show", "show must name at least one file"), ("answer", "one to four answer lines"),
+                           ("near", "at most eight near lines"), ("links", "links must be a list")):
+            for value in ({}, {PATH: 1}, "", "ab", None, 5, False):
+                with self.subTest(field=field, value=value):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: value}), why)
+                    self.assertEqual(self.hub.asked, [])
+
     def test_true_is_not_a_difficulty(self):
         self.rejects(bug(difficulty=True), "difficulty")
 
@@ -585,6 +594,15 @@ class CleanCaseTests(BuildCase):
 
     def test_a_clean_case_that_shows_no_file_is_rejected(self):
         self.rejects(clean(show=[]), "show must name at least one file")
+
+    def test_a_clean_case_has_no_answer_or_near_lines_of_any_sort(self):
+        self.build(clean(answer=[], near=[]))
+        for field, why in (("answer", "no answer line"), ("near", "no near lines")):
+            for value in (bug()["near"], None, "", {}, 0):
+                with self.subTest(field=field, value=value):
+                    self.hub.asked.clear()
+                    self.rejects(clean(**{field: value}), f"^clean cases have {why}$")
+                    self.assertEqual(self.hub.asked, [])
 
     def test_a_clean_case_with_a_bug_category_is_rejected(self):
         for category in ("made-up", "edge-case", ""):

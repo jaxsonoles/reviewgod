@@ -235,7 +235,7 @@ def names_commit(sha: str, c: dict) -> bool:
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
-    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
+    def check(self, rule: bool | Callable[[], bool], why: str) -> bool:
         need(rule() if callable(rule) else rule, why)
         return True
 
@@ -255,11 +255,10 @@ class ListAll:
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
 
-    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
-        """A rule that cannot be looked at, because the field is missing or of another sort, is broken too. `shaped` is for
-        a field of a sort on which the rule means nothing, such as a text in place of a list."""
+    def check(self, rule: bool | Callable[[], bool], why: str) -> bool:
+        """A rule that cannot be looked at, because the field is missing or of another sort, is broken too."""
         try:
-            ok = all(x() if callable(x) else x for x in (shaped, rule))
+            ok = bool(rule() if callable(rule) else rule)
         except (AttributeError, KeyError, IndexError, TypeError):
             ok = False
         return self.shaped(ok, why)
@@ -316,7 +315,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     Only a draft can come back as None, or without its answer and outcome."""
     def links() -> None:
         listed = a.get("links", [])
-        if run.shaped(isinstance(listed, list), "links must be a list"):
+        if run.check(isinstance(listed, list), "links must be a list"):
             for link in listed:
                 run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
                 run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")
@@ -344,6 +343,17 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
         isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
         f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
+    # A text or an object also has a length and can be gone through, so each list is asked to be one.
+    show_ok = run.check(isinstance(a.get("show"), list) and bool(a["show"]), "show must name at least one file")
+    near = a.get("near", [])
+    counted = {} if a["kind"] != "bug" else {
+        "answer": run.check(isinstance(a.get("answer"), list) and 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines"),
+        "near": run.check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"),
+    }
+    if a["kind"] == "clean":
+        run.check(a.get("answer", []) == [], "clean cases have no answer line")
+        run.check(a.get("near", []) == [], "clean cases have no near lines")
+    links()
     orig = None
     if repo_ok and named:
         missing = no_licence_file(repo)
@@ -351,13 +361,12 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         with run.part():
             orig = gh.commit(repo, a["original"])
     if orig is None:
-        links()
         return None
     run.check(names_commit(a["original"], orig), f"original must be a commit hash: {a['original']!r} is the name of a branch or tag")
     one_parent = run.check(len(orig["parents"]) == 1, "original must have one parent")
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
     shown: list[str] = []
-    if run.check(lambda: bool(a["show"]), "show must name at least one file", shaped=isinstance(a["show"], list)):
+    if show_ok:
         if run.shaped(all(isinstance(p, str) for p in a["show"]), "show must name file paths"):
             run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
             run.check(set(a["show"]) <= set(src), f"show must be a subset of {src}")
@@ -386,10 +395,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
         "links": a.get("links", []),
     }
-    links()
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
-        run.check(not a.get("answer"), "clean cases have no answer line")
         run.check(a.get("category") is None, "clean cases have no category")
         head = None
         if files:
@@ -409,12 +416,6 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if a["kind"] != "bug":
         return case
     run.check(lambda: a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
-    near = a.get("near", [])
-    counted = {
-        "answer": run.check(lambda: 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines",
-                            shaped=isinstance(a.get("answer"), list)),
-        "near": run.check(lambda: len(near) <= 8, "a bug has at most eight near lines", shaped=isinstance(near, list)),
-    }
     for key in ("answer", "near"):
         for x in a.get(key, []) if counted[key] and files else []:
             with run.part():
