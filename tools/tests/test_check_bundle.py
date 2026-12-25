@@ -587,6 +587,7 @@ class UpstreamLicenceTests(BundleCase):
         self.assertEqual(self.api_requests(), [])
 
     def test_every_edit_by_hand_is_found_also_when_the_base_has_it(self):
+        self.hub.history[0]["commit"]["committer"]["date"] = "2025-01-01T00:00:00Z"  # both files are older than 14 days
         for known in (False, True):
             for part, value in (("text", self.licence["text"] + "More."), ("text", self.licence["text"].strip()), ("notice", "Other"),
                                 *([] if known else [("notice", None), ("url", self.licence["url"].replace("main", "master"))])):
@@ -607,6 +608,25 @@ class UpstreamLicenceTests(BundleCase):
     def test_a_first_notice_upstream_does_not_fail_a_licence_that_is_the_same_as_in_the_base(self):
         self.licence["notice"] = None
         self.assertEqual(self.online(known=True), [])
+
+    def test_a_new_licence_without_a_notice_is_right_when_the_first_one_was_added_in_the_last_14_days(self):
+        self.licence["notice"] = None
+        del self.hub.files[(fakes.HEAD, "NOTICE")]
+        start = self.hub.history[-1:], [("LICENSE.txt", fakes.HEAD)], dict(self.hub.files)
+        for path in ("NOTICE", "NOTICE.md"):
+            for changes, ok in (
+                ([("2026-12-15", "First")], True), ([("2026-12-06", "First"), ("2026-12-15", "Second")], True),
+                ([("2026-12-05", "First")], False), ([("2025-01-01", "First"), ("2026-12-15", "Second")], False),
+                ([("2025-01-01", "First"), ("2025-01-02", None), ("2026-12-15", "Second")], True),
+            ):
+                self.hub.history, self.hub.touched = list(start[0]), list(start[1])
+                self.hub.files = dict(start[2])
+                for day, text in changes:
+                    self.hub.changed(path, f"{day}T00:00:00Z", text)
+                with self.subTest(path=path, changes=changes):
+                    problems = self.online()
+                    self.assertEqual(not problems, ok, problems)
+                    self.assertEqual("pallets/click has changed its notice" in self.said, ok)
 
     def test_a_new_licence_may_be_the_one_from_before_a_change_of_the_last_14_days(self):
         for date, ok in (("2026-12-06T00:00:00Z", True), ("2026-12-05T23:59:59Z", False)):

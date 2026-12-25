@@ -337,17 +337,35 @@ def paths_of(url: str) -> tuple[str, ...]:
     return tuple("/".join(parts[i:]) for i in range(1, len(parts)))
 
 
+def changes(repo: str, path: str) -> list[dict]:
+    """Every commit of the main branch that changed the file, newest first."""
+    return gh.api(f"repos/{repo}/commits", use_cache=False, path=path, per_page=100)
+
+
+def before(repo: str, c: dict, since: dt.datetime) -> bool:
+    """Whether the commit was on the main branch by then, which can be long after it was made."""
+    return build_cases.moment(build_cases.ref(repo, c, build_cases.pull(repo, c))["date"]) < since
+
+
 def was_there(repo: str, paths: tuple[str, ...], text: str, since: dt.datetime | None) -> bool:
     """Whether one of these files had this text on the main branch at some moment since then, or ever."""
     for path in paths:
-        # Every commit of the main branch that changed the file, newest first.
-        for c in gh.api(f"repos/{repo}/commits", use_cache=False, path=path, per_page=100):
+        for c in changes(repo, path):
             if build_cases.text_at(repo, c["sha"], path) == text:
                 return True
-            # What is older than this commit was there until it reached the main branch, which can be long after it was made.
-            if since and build_cases.moment(build_cases.ref(repo, c, build_cases.pull(repo, c))["date"]) < since:
+            # What is older than this commit was there until it reached the main branch.
+            if since and before(repo, c, since):
                 break
     return False
+
+
+def had_no_notice(repo: str, since: dt.datetime) -> bool:
+    """Whether the project had none of the notice files at that moment, so that it added its first one later."""
+    for path in build_cases.NOTICES:
+        last = next((c for c in changes(repo, path) if before(repo, c, since)), None)
+        if last and build_cases.text_at(repo, last["sha"], path) is not None:
+            return False
+    return True
 
 
 def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset()) -> list[str]:
@@ -371,8 +389,11 @@ def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset(
             for part, paths in (("text", files), ("notice", build_cases.NOTICES)):
                 if have[part] == now[part]:
                     continue
-                # Without a notice there is nothing to look for. The project can have added its first one since.
-                if old if have[part] is None else was_there(repo, paths, have[part], None if old else since):
+                if have[part] is None:  # there is no text to look for, but the project can have added its first notice since
+                    fine = old or had_no_notice(repo, since)
+                else:
+                    fine = was_there(repo, paths, have[part], None if old else since)
+                if fine:
                     print(f"{repo} has changed its {'licence' if part == 'text' else 'notice'}. The next full build brings the new one in.")
                 else:
                     wrong.append(f"{part} is not what {repo} has{' or ever had' if old else f' or had in the last {MOST_DAYS} days'}: "
