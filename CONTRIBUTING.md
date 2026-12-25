@@ -1,0 +1,148 @@
+# Contributing
+
+Thank you for helping. You can add a case, review someone else's case, fix the app or report a problem. You do not need to be an expert: the players are students, and many good cases are small.
+
+- Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
+- Found a security problem? Do not open an issue. Follow [SECURITY.md](SECURITY.md).
+- Issues and pull requests are public. Do not put your age, school, email address or anything else private in them.
+
+**[OWNER TO FILL IN BEFORE LAUNCH: the licence for code and case writing, and the terms contributions are accepted under (issue #84)]**
+
+## Set up
+
+You need:
+
+- [Git](https://git-scm.com) and [Python](https://www.python.org/downloads/) for cases. The tools use only what comes with Python. GitHub Actions runs them on 3.13.
+- [Bun](https://bun.sh) and [Node.js](https://nodejs.org) 22 as well, if you want to run or change the app.
+
+Fork the repository on GitHub, then clone your fork and make a branch:
+
+```sh
+git clone https://github.com/YOUR-NAME/reviewgod.git
+cd reviewgod
+git checkout -b my-change
+```
+
+Run every command in this guide from that folder, the root of the repository. If your computer has no `python` command, type `python3` instead.
+
+## How the pieces fit
+
+1. A person writes a **case**: one JSON file in `content/annotations/`. It names two real commits, points at the faulty lines and explains them.
+2. `tools/build_cases.py` fetches the code, dates and messages of those commits from GitHub and rejects a case that does not match them. It writes `content/cases.json` and `content/licenses.json`, which are never edited by hand.
+3. `lib/game/` is the engine: it deals the daily shift, judges answers, counts points and saves progress.
+4. `app/` holds the screens and `components/` the parts they are made of. They read the bundle from step 2 and need no server.
+5. `bun run build:web` turns all of it into a static site in `dist/` that also works offline.
+
+[docs/SPEC.md](docs/SPEC.md) describes how the game should behave. [docs/PRIVACY_RULES.md](docs/PRIVACY_RULES.md) lists what it must never do with data about players.
+
+## Propose a case
+
+A case is a real change that was merged into an open-source Python project. A **bug** case was later reverted or fixed because it broke something. A **clean** case looks risky but held up.
+
+If you have an idea and do not want to write the file, [open a "Propose a case" issue](https://github.com/jaxsonoles/reviewgod/issues/new?template=propose-case.yml). Someone else can take it from there. To write it yourself, carry on.
+
+### Find a change
+
+You do not need any tool for this. Search commit messages on GitHub for words like "Regression in" or "This reverts commit", for example [in Django](https://github.com/search?q=repo%3Adjango%2Fdjango+%22Regression+in%22&type=commits). You want two commits:
+
+- the **original**: the change that caused the problem
+- the **fix**: the later commit that repaired or reverted it, with a message that says what went wrong
+
+A clean case needs only the original, and it must be at least two years old.
+
+The project has to be in the `REPOS` list in [`tools/mine.py`](tools/mine.py). Those are the projects whose licence we checked. To use another one, ask in an issue first.
+
+Then read "Picking" in [docs/CURATION.md](docs/CURATION.md#picking). The most common reason to turn a case down is that nobody could find the bug from the lines on screen.
+
+There is also a miner that searches every project on the list. It needs a token (see below), runs for a long time and is optional:
+
+```sh
+python tools/mine.py bugs     # writes content/candidates/bugs.json
+python tools/mine.py clean    # writes content/candidates/clean.json
+```
+
+### Write it
+
+1. Copy `content/annotations/django-shallow-where-clone.json` to a new file in the same folder. Name it `<project>-<short-slug>.json`. The slug must not give the bug away.
+2. Set `id` to the file name without `.json`.
+3. Fill in the rest. [docs/CURATION.md](docs/CURATION.md#fields) explains every field and its limits. Take line numbers from the commit page on GitHub: the left column is `"side": "old"`, the right column is `"side": "new"`.
+4. Set `since` to the number this prints, so your case does not change shifts that players already have:
+
+```sh
+python -c "import sys; sys.path.insert(0, 'tools'); import build_cases; print(build_cases.current_season() + 1)"
+```
+
+### Get a GitHub token
+
+The case tools read public commits through GitHub's API, which needs a login. Use one of these:
+
+- Install the [GitHub CLI](https://cli.github.com) and run `gh auth login`. The tools find that login by themselves.
+- Or make a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new). Choose public repositories only and add no permissions. Put it in the `GITHUB_TOKEN` environment variable of your terminal: `export GITHUB_TOKEN=...` on macOS and Linux, `$env:GITHUB_TOKEN = "..."` in PowerShell.
+
+A token is a password. Never put it in a file in this folder, an issue or a pull request.
+
+### Check it
+
+These examples use a case that is already there. Put the name of your own file in its place.
+
+```sh
+python tools/build_cases.py --check content/annotations/django-shallow-where-clone.json
+```
+
+This prints `1 ok, 0 rejected`, or `REJECTED` and the first thing that does not match the real commits. Fix that and run it again. Nothing is written.
+
+```sh
+python tools/build_cases.py --show content/annotations/django-shallow-where-clone.json
+```
+
+This prints the change and the fix with line numbers, to check that you point at the right lines.
+
+```sh
+python tools/build_cases.py --blind content/annotations/django-shallow-where-clone.json
+```
+
+This prints what the player gets: the prompt and the change, with no answer. Read it as someone who has never seen the project. `--show` and `--blind` only print a case that passes `--check`.
+
+### Send it
+
+Commit only your file in `content/annotations/` and open a pull request. Leave `content/cases.json` alone: a maintainer rebuilds it, because the builder reads every case again and two people doing that at once would clash.
+
+**Do not give the answer away in the title or the description.** A second person has to play your case first.
+
+### The blind review
+
+Every case is checked by someone who did not write it. That person plays it with `--blind` **before** opening the annotation, then checks every claim with [docs/CASE_REVIEW.md](docs/CASE_REVIEW.md). The author and the reviewer both sign off in the pull request, and they cannot be the same person.
+
+Reviewing is a good first contribution. To check out a pull request without seeing the answer, use its number and look at the list of files, not at the diff:
+
+```sh
+git fetch https://github.com/jaxsonoles/reviewgod.git pull/NUMBER/head:case-review
+git checkout case-review
+```
+
+## Change the app
+
+```sh
+bun install
+bun run dev
+```
+
+Press `w` to open the game in a browser, or scan the code with Expo Go on a phone. The [Tests section of the README](README.md#tests) lists every check. Before you open a pull request, run at least:
+
+```sh
+bun run typecheck
+bun run test
+bun run test:tools
+```
+
+GitHub Actions runs these and the browser tests on every pull request.
+
+- Keep a pull request to one thing, and say what changes for the player.
+- Add a test that fails without your change, where a test is possible.
+- Ask in an issue before you add a dependency.
+- A change that adds a network request or stores anything new must follow [docs/PRIVACY_RULES.md](docs/PRIVACY_RULES.md).
+- Players' saved progress must survive. A change to the save format needs a migration and a test that an old save still loads.
+
+## Report a problem
+
+[Open an issue](https://github.com/jaxsonoles/reviewgod/issues/new/choose). For a wrong case, give its title and a link to the commit or discussion that shows what is wrong. GitHub needs an account, and its terms set a minimum age of 13. If you are younger, ask a parent or a teacher to send it.

@@ -1,16 +1,20 @@
 # Checking someone else's case
 
-You did not write these cases. Assume nothing in them is right until you have seen the evidence.
+A case is reviewed by someone who did not write it. Assume nothing in it is right until you have seen the evidence.
+
+Do not read the annotation, the issue that proposed the case or the discussion on the pull request before step 1: they give the answer away. Run the commands from the root of the repository.
 
 For each case, in this order:
-1. **Play it blind.** Run `python build_cases.py --blind ../content/annotations/ID.json` from `tools/`. Do not open the annotation. Write down: approve or the line you would block on, why, and how sure you are. Then open the annotation.
+1. **Play it blind.** Run `python tools/build_cases.py --blind content/annotations/ID.json`. Do not open the annotation. Write down: approve or the line you would block on, why, and how sure you are. Then open the annotation.
 2. **Fairness.** Could a student who knows basic Python get there from the diff and the prompt? Did you hit an `answer` or `near` line? If a smart reader would tap another line for a sound reason, that line belongs in `answer` or `near`. Is the difficulty honest?
 3. **Spoilers.** Does the prompt, hint or id lean towards bug or clean? Prompts for bug cases and clean cases must be indistinguishable.
 4. **Facts.** Check `happened`, `why`, `quote` and the diagnosis against the two commits, and the issue or pull request. Anything not supported by a source you read gets cut or corrected. Where you can, run the faulty logic as a small standalone Python snippet to prove the mechanism.
 5. **Second bug.** Is there another real problem in the diff that a player could rightly block on? For a clean case, is it truly fine, and do later commits never fix those lines?
 6. **Diagnosis options.** Exactly one is right, and the two wrong ones are really wrong.
-7. **Writing.** Plain, short, kind, correct. No em dashes. Follows docs/CURATION.md.
+7. **Writing.** Plain, short, kind, correct. No em dashes. Follows [CURATION.md](CURATION.md).
 
-Fix problems directly in the annotation, then run `--check`. If a case cannot be made fair and true, move it to `content/rejected/` with a `"rejected"` field saying why.
+Small fixes can go straight into the annotation. Then run `python tools/build_cases.py --check content/annotations/ID.json` again. If a case cannot be made fair and true, move it to `content/rejected/` with a `"rejected"` field saying why, so nobody spends time on it again.
 
-GitHub API quota is shared and limited. Prefer the cached helpers in `tools/gh.py`. Never clone.
+When you are done, sign off in the pull request: say what you answered in step 1 and what you checked.
+
+The tools keep every answer from GitHub in `tools/.cache/`, so checking a case again does not use up your GitHub API limit.
