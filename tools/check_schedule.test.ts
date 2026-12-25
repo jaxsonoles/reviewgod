@@ -73,6 +73,18 @@ describe('comparing the shifts dealt before and after a change', () => {
     expect(compare([...POOL, extra(3)], day(SEASON_DAYS)).ok).toBe(true);
   });
 
+  it('gives an update three days to reach players', () => {
+    // In plain numbers, so a margin that is changed by accident does not go unnoticed.
+    expect(compare([...POOL, extra(2)], day(SEASON_DAYS - 4)).ok).toBe(true);
+    expect(compare([...POOL, extra(2)], day(SEASON_DAYS - 3)).ok).toBe(false);
+  });
+
+  it('tells a developer of a game that is not public yet to move the launch day first', () => {
+    const { ok, text } = compare(POOL.slice(1), day(10));
+    expect(ok).toBe(false);
+    expect(text).toContain(`move LAUNCH_DAY (${LAUNCH_DAY}) to the real launch day first`);
+  });
+
   it('counts a season as begun from the margin before its first day', () => {
     const free = compare([...POOL, extra(2)], day(SEASON_DAYS - MARGIN_DAYS - 1));
     const late = compare([...POOL, extra(2)], day(SEASON_DAYS - MARGIN_DAYS));

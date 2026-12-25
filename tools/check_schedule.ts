@@ -97,6 +97,7 @@ export function compareSchedules(base: Schedule, head: Schedule, today: string):
     '',
     `A new case needs "since": ${seasonOn(newest, head) + 1} or later. A season counts as begun ${MARGIN_DAYS} days before it starts.`,
     'Changing the difficulty or kind of a case, removing one, or changing the schedule code must leave these days as they are.',
+    `If the game is not public yet, move LAUNCH_DAY (${head.launchDay}) to the real launch day first, in a change of its own. Until that day is still to come, its first season counts as dealt.`,
   ];
   if (base.launchDay !== head.launchDay) lines.push(`LAUNCH_DAY moved from ${base.launchDay} to ${head.launchDay}, which renumbers every shift.`);
   if (base.version !== head.version) {

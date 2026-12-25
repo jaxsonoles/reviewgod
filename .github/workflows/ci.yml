@@ -76,15 +76,25 @@ jobs:
     timeout-minutes: 5
     steps:
       # A pull request is checked out as a merge commit, and its first parent is the tip of the
-      # base branch. On master the first parent is master before the merge. Depth 2 has both.
+      # base branch. Depth 2 has both.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # A push to master can bring several commits at once (a rebase merge, or a direct push), so
+      # the first parent is not always master as it was. Compare with the commit the push replaced.
+      - name: Fetch master as it was before this push
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: git fetch --no-tags --depth=1 origin "$BEFORE"
       # The script and the schedule code import no packages, so there is nothing to install.
-      - run: bun run check:schedule HEAD^1
+      - name: Compare the dealt shifts
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD^1' }}
+        run: bun run check:schedule "$BASE"
 
   build:
     name: Web build
