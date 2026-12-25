@@ -138,7 +138,7 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 
 > **Children**
 >
-> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab or the app. So does a note of which on-call run you opened a case in, until you close the tab or the app.
+> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it, use "Reset progress", or close the tab or the app. A note of which on-call run you opened a case in stays until you use "Reset progress" or close the tab or the app. "Reset progress" also leaves a random number on your device, so that other open tabs notice it. It says nothing about you and is never sent.
 >
 > When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the address of the page, and what your browser says about itself, such as its kind and version, the system it runs on and your languages.
 >
