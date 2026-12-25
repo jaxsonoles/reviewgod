@@ -115,6 +115,13 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.read_bundle()["builtAt"], "2026-12-20")
         self.assertEqual(list(json.loads(self.licences.read_text(encoding="utf-8"))), [fakes.REPO])
 
+    def test_a_full_build_asks_for_the_licence_file_past_the_cache(self):
+        # The file can have been moved, or the branch in its address renamed, since the answer in the cache.
+        self.annotate(fakes.bug(since=2))
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"repos/{fakes.REPO}/license", self.hub.fresh)
+
     def test_one_bad_annotation_stops_the_whole_bundle(self):
         self.annotate(fakes.bug(since=2))
         self.annotate(fakes.bug(id="broken-case", why=""))
@@ -328,7 +335,8 @@ class MainTests(unittest.TestCase):
         self.hub.asked.clear()
         self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
         self.only("flask-case")
-        self.assertEqual([a for a in self.hub.asked if a.endswith("/license")], [f"repos/{flask}/license"])
+        # Once to see that there is one, before the case is built, and once for its text.
+        self.assertEqual([a for a in self.hub.asked if a.endswith("/license")], [f"repos/{flask}/license"] * 2)
         texts = json.loads(self.licences.read_text(encoding="utf-8"))
         self.assertEqual(list(texts), [fakes.REPO, flask])
         self.assertEqual(texts[fakes.REPO], json.loads(self.texts)[fakes.REPO])
@@ -358,6 +366,45 @@ class MainTests(unittest.TestCase):
                     licence = {repo: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{repo}/blob/main/LICENSE.txt"}}
                     for known in (set(), {repo}):
                         self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25), known), [f"{repo}: {said}"])
+
+    def test_a_project_without_a_licence_file_is_refused_by_name_and_the_check_says_the_same(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.library()
+        path = self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the full build works too
+        before = self.both()
+        self.assertEqual(self.run_main("--check", path)[0], 0)
+        del self.hub.responses[f"repos/{flask}/license"]
+        said = set()
+        for args in ([], ["--only", "flask-case"], ["--check", path], ["--show", path]):
+            with self.subTest(args=args):
+                code, out = self.run_main(*args)
+                self.assertEqual((code, self.both()), (1, before))
+                self.assertRegex(out, r"REJECTED flask-case\.json:")
+                self.assertEqual("--- CHANGE" in out, "--show" in args)
+                said |= set(re.findall(rf"GitHub does not have a licence file for {flask}, .*", out))
+        (said,) = said
+        licence = {flask: {**json.loads(self.texts)[fakes.REPO], "url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}}
+        self.assertEqual(check_bundle.online_licences(licence, dt.date(2026, 12, 25)), [f"{flask}: {said}"])
+
+    def test_a_licence_file_that_is_gone_since_the_last_build_stops_a_full_build_by_name(self):
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.both()
+        del self.hub.responses[f"repos/{fakes.REPO}/license"]
+        code, out = self.run_main()
+        self.assertEqual((code, self.both()), (1, before))
+        self.assertIn(f"2 ok, 0 rejected\nNOT WRITTEN: GitHub does not have a licence file for {fakes.REPO}, ", out)
+
+    def test_github_is_not_asked_whether_a_project_in_the_bundle_has_a_licence_file(self):
+        self.library()
+        for mode in ("--check", "--show", "--blind"):
+            self.assertEqual(self.run_main(mode, str(self.annotations / "click-total-none.json"))[0], 0)
+        annotations = check_bundle.read_annotations(self.annotations)
+        self.assertEqual(check_bundle.online(self.before["cases"][:1], annotations, dt.date(2026, 12, 25)), [])
+        self.assertNotIn(f"repos/{fakes.REPO}/license", self.hub.asked)
 
     def check_against(self, base):
         """check_bundle.py --base, where the base has these two files. GitHub answers as before."""
@@ -563,8 +610,7 @@ class MainTests(unittest.TestCase):
         self.annotate(fakes.bug(since=2))
         self.keep_old_bundle()
         del self.hub.responses[f"repos/{fakes.REPO}/license"]
-        with contextlib.suppress(gh.NotFound):
-            self.run_main()
+        self.assertEqual(self.run_main()[0], 1)
         self.assert_nothing_written()
 
     # Drafts and missing tokens.

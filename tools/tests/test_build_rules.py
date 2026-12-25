@@ -186,6 +186,28 @@ class BugCaseTests(BuildCase):
                 self.commit(ORIGINAL)["commit"]["message"] = subject
                 self.assertEqual(self.build(bug())["title"], title)
 
+    def test_a_branch_or_tag_is_not_a_commit_and_nothing_is_asked_for(self):
+        for field, sha in (("original", ORIGINAL), ("fix", FIX)):
+            for name in ("main", "v8.1.0", "HEAD", sha[:6], f" {sha}", "", None):
+                self.hub.responses[f"repos/{REPO}/commits/{name}"] = self.commit(sha)
+                with self.subTest(field=field, name=name):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: name}), f"^{field} must be a commit hash: {name!r}$")
+                    self.assertEqual(self.hub.asked, [])
+
+    def test_a_branch_or_tag_that_looks_like_a_hash_is_not_a_commit(self):
+        for field, sha in (("original", ORIGINAL), ("fix", FIX)):
+            for name in ("20240131", "DeadBeef"):
+                self.hub.responses[f"repos/{REPO}/commits/{name}"] = self.commit(sha)
+                with self.subTest(field=field, name=name):
+                    self.rejects(bug(**{field: name}), f"^{field} must be a commit hash: '{name}' is the name of a branch or tag$")
+
+    def test_the_start_of_a_hash_names_the_commit_and_the_case_has_all_of_it(self):
+        short = {"original": ORIGINAL[:7], "fix": FIX[:9].upper()}
+        for field, sha in (("original", ORIGINAL), ("fix", FIX)):
+            self.hub.responses[f"repos/{REPO}/commits/{short[field]}"] = self.commit(sha)
+        self.assertEqual(self.build(bug(**short)), self.build(bug()))
+
     def test_the_repository_must_be_on_the_licence_list(self):
         self.rejects(bug(repo="someone/private"), "not on the permissive licence list")
         self.rejects(bug(repo="getpelican/pelican"), "not on the permissive licence list")
@@ -276,6 +298,13 @@ class BugCaseTests(BuildCase):
                                  (["a", "b", "c"], None)):
             with self.subTest(options=options, correct=correct):
                 self.rejects(self.diagnosis(options, correct), "three options and a correct index")
+
+    def test_the_options_are_a_list_of_texts_and_nothing_is_asked_for_before_that_is_known(self):
+        for options in ("abc", {"a": 1, "b": 2, "c": 3}, ["a", ["b"], "c"], ["a", {"b": 1}, "c"], [1, 2, 3], None):
+            with self.subTest(options=options):
+                self.hub.asked.clear()
+                self.rejects(self.diagnosis(options), f"^{re.escape(f'diagnosis needs a list of three options, each a text: {options!r}')}$")
+                self.assertEqual(self.hub.asked, [])
 
     def test_an_option_holds_at_most_150_characters(self):
         self.build(self.diagnosis(["x" * 150] * 3))

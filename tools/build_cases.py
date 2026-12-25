@@ -227,6 +227,11 @@ def is_hash(sha: object) -> bool:
     return isinstance(sha, str) and HEX_SHA.fullmatch(sha) is not None
 
 
+def names_commit(sha: str, c: dict) -> bool:
+    """Whether the commit GitHub gave for this hash has it. A branch or tag can be called 20240131 or deadbeef too."""
+    return c["sha"].startswith(sha.lower())
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
@@ -328,18 +333,27 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     since = a.get("since", 1)
     run.check(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
     named = (run.shaped(isinstance(a.get("original"), str) and bool(a["original"].strip()), "original is missing")
-             and run.shaped(is_hash(a["original"]), f"original must be a commit hash: {a['original']!r}"))
+             and run.check(is_hash(a.get("original")), f"original must be a commit hash: {a.get('original')!r}"))
     # A fix that is not a commit hash is never fetched, but the change of a draft is still shown: finding the fix is
     # often the last thing a curator does. A clean case has no fix, and nothing reads the field.
-    fix_named = (a["kind"] == "clean" or a.get("fix") in (None, "")
-                 or run.shaped(is_hash(a["fix"]), f"fix must be a commit hash: {a['fix']!r}"))
+    fix_named = a["kind"] == "clean" or (
+        run.shaped(a.get("fix") not in (None, ""), "fix is missing")
+        and run.check(is_hash(a.get("fix")), f"fix must be a commit hash: {a.get('fix')!r}"))
+    asked = a.get("diagnosis")
+    # A text has a length and letters too, so without this "abc" would be three options. A clean case has no diagnosis.
+    options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
+        isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
+        f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
     orig = None
     if repo_ok and named:
+        missing = no_licence_file(repo)
+        run.check(missing is None, missing)
         with run.part():
             orig = gh.commit(repo, a["original"])
     if orig is None:
         links()
         return None
+    run.check(names_commit(a["original"], orig), f"original must be a commit hash: {a['original']!r} is the name of a branch or tag")
     one_parent = run.check(len(orig["parents"]) == 1, "original must have one parent")
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
     shown: list[str] = []
@@ -411,19 +425,19 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         run.check(set(d) <= {"question", "options", "correct"},
                   f"diagnosis has a question, options and correct, and nothing else: {sorted(d)}")
         run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
-        if run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
-                     "diagnosis needs three options and a correct index",
-                     shaped=lambda: isinstance(d["options"], list) and all(isinstance(x, str) for x in d["options"])):
+        if options_ok and run.check(lambda: len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2),
+                                    "diagnosis needs three options and a correct index"):
             run.check(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
             lengths = [len(x) for x in d["options"]]
             run.check(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1],
                       "correct option is much longer than the others, which gives it away")
     fix = None
-    if fix_named and run.shaped(isinstance(a.get("fix"), str) and bool(a["fix"].strip()), "fix is missing"):
+    if fix_named:
         with run.part():
             fix = gh.commit(repo, a["fix"])
     quoted = run.shaped(isinstance(a.get("quote"), str) and bool(a["quote"].strip()), "quote is missing")
     if fix is not None:
+        run.check(names_commit(a["fix"], fix), f"fix must be a commit hash: {a['fix']!r} is the name of a branch or tag")
         msg = re.sub(r"\s+", " ", fix["commit"]["message"])
         if quoted:
             a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
@@ -495,10 +509,36 @@ def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
     return next((t for t in texts if t is not None), None)
 
 
-def licence_file(repo: str) -> dict:
+def licence_file(repo: str, use_cache: bool = False) -> dict:
     """What GitHub names as the licence of the project: its `path` and its `html_url`. Not from the cache: the file can have
-    been moved, or the branch in its address renamed, since the last build."""
-    return gh.api(f"repos/{repo}/license", use_cache=False)
+    been moved, or the branch in its address renamed, since the last build. That it had none is never taken from the cache."""
+    try:
+        return gh.api(f"repos/{repo}/license", use_cache=use_cache, trust=lambda found: True)
+    except gh.NotFound as err:
+        raise Bad(f"GitHub does not have a licence file for {repo}, or does not show it, and the game may not show code without its "
+                  "licence. Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the "
+                  "bundle can still be built again with --only") from err
+
+
+def licensed() -> set[str]:
+    """The projects with a licence in the bundle as it is."""
+    try:
+        return set(json.loads((ROOT / "content" / "licenses.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def no_licence_file(repo: str) -> str | None:
+    """Why a case of this project cannot be in the game, or None if there is a licence to put next to it. GitHub is only asked
+    about a project that has none in the bundle yet, so checking the cases that are in it costs no request more. A full build
+    asks about all of them after this, in licences()."""
+    if repo in licensed():
+        return None
+    try:
+        licence_file(repo, use_cache=True)
+    except Bad as err:
+        return str(err)
+    return None
 
 
 def licence(repo: str, file: dict) -> dict:

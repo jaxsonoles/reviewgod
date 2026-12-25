@@ -582,6 +582,11 @@ class UpstreamLicenceTests(BundleCase):
         self.assertEqual((self.online(), self.said), ([], ""))
         self.assertEqual(len(self.api_requests()), 2)
 
+    def test_a_new_or_changed_licence_is_compared_with_the_file_github_names_now_and_not_in_the_cache(self):
+        self.hub.fresh.clear()
+        self.assertEqual(self.online(), [])
+        self.assertIn(f"repos/{fakes.REPO}/license", self.hub.fresh)
+
     def test_a_licence_that_did_not_change_costs_no_request_to_the_api(self):
         self.assertEqual((self.online(known=True), self.said), ([], ""))
         self.assertEqual(self.api_requests(), [])
@@ -697,7 +702,7 @@ class UpstreamLicenceTests(BundleCase):
 
     def test_a_project_without_a_licence_file_is_a_problem_and_not_a_crash(self):
         del self.hub.responses[f"repos/{fakes.REPO}/license"]
-        self.assertIn("pallets/click: GitHub does not have", self.online()[0])
+        self.assertRegex("\n".join(self.online()), r"^pallets/click: GitHub does not have a licence file for pallets/click, .* ask in an issue\b.*$")
 
 
 class MainTests(BundleCase):

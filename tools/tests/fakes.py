@@ -38,6 +38,9 @@ class FakeGitHub:
         self.responses: dict[str, object] = {}
         self.files: dict[tuple[str, str], str | bytes] = {}
         self.asked: list[str] = []
+        # What was asked for past the cache. A request with `trust` may come from the cache, so the guard in api() lets it
+        # through: a test of something that must be fresh looks here.
+        self.fresh: list[str] = []
 
     def add_commit(self, c: dict, repo: str = REPO) -> None:
         self.responses[f"repos/{repo}/commits/{c['sha']}"] = c
@@ -48,7 +51,9 @@ class FakeGitHub:
 
     def api(self, path: str, /, use_cache: bool = True, trust: object = None, **params) -> object:
         self.asked.append(path)
-        if path.endswith(("/commits/HEAD", "/license")) and use_cache:
+        if not use_cache:
+            self.fresh.append(path)
+        if path.endswith(("/commits/HEAD", "/license")) and use_cache and not (trust and path.endswith("/license")):
             raise AssertionError("a cached HEAD or licence can be days old")
         if path not in self.responses:
             raise gh.NotFound(path)

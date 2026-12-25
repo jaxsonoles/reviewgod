@@ -30,6 +30,11 @@ def commit(sha):
     return f"repos/{REPO}/commits/{sha}"
 
 
+def tag(sha):
+    """GitHub also gives the commit a branch or tag points at when it is asked for a commit by that name."""
+    return lambda hub: hub.responses.update({commit("20240131"): hub.responses[commit(sha)]})
+
+
 def different_branches(hub):
     for number, sha, base in ((77, ORIGINAL, "8.1.x"), (78, FIX, "main")):
         hub.responses[f"{commit(sha)}/pulls"] = [{
@@ -49,7 +54,9 @@ BROKEN = {
     "difficulty": (bug(difficulty=True),),
     "since": (bug(since=0),),
     "no original": (without("original"), None, "original is missing"),
-    "original is no hash": (bug(original="TODO"), None, "original must be a commit hash: 'TODO'"),
+    "original is no hash": (bug(original="v8.1.0"),),
+    "original is a tag that looks like a hash": (bug(original="20240131"), tag(ORIGINAL)),
+    "no licence file": (bug(), lambda hub: hub.responses.pop(f"repos/{REPO}/license")),
     "original is not there": (bug(original="f" * 40),),
     "original is a merge": (bug(), lambda hub: hub.responses[commit(ORIGINAL)]["parents"].append({"sha": HEAD})),
     "original was not merged": (bug(), lambda hub: hub.compare(ORIGINAL, "HEAD", "diverged")),
@@ -80,11 +87,16 @@ BROKEN = {
     "a diagnosis with another key": (diagnosis(note="x"),),
     "no question": (diagnosis(question=" "),),
     "two options": (diagnosis(options=["a", "b"]),),
-    "options that are no texts": (diagnosis(options=[1, 2, 3]), None, "diagnosis needs three options and a correct index"),
+    "options that are one text": (diagnosis(options="abc"),),
+    "options that are no texts": (diagnosis(options=["a", ["b"], "c"]),),
+    "no options": (bug(diagnosis={"question": "What breaks?", "correct": 1}),),
+    "no correct option": (diagnosis(correct=3),),
     "long options": (diagnosis(options=["x" * 151] * 3),),
     "a correct option that stands out": (diagnosis(options=["x" * 10, "x" * 16, "x" * 10]),),
     "no fix": (without("fix"), None, "fix is missing"),
-    "fix is no hash": (bug(fix="TODO"), None, "fix must be a commit hash: 'TODO'"),
+    "fix is empty": (bug(fix=""), None, "fix is missing"),
+    "fix is no hash": (bug(fix="main"),),
+    "fix is a branch that looks like a hash": (bug(fix="20240131"), tag(FIX)),
     "fix is not there": (bug(fix="f" * 40),),
     "fix has no parent": (bug(), lambda hub: hub.responses[commit(FIX)]["parents"].clear(), "fix must have a parent"),
     "fix has no source file": (bug(), lambda hub: hub.responses[commit(FIX)].update(files=[{"filename": "docs/index.rst"}])),
@@ -118,6 +130,7 @@ class AgreeTests(unittest.TestCase):
             change(hub)
         with mock.patch.object(gh, "api", hub.api), mock.patch.object(gh, "raw", hub.raw), \
                 mock.patch.object(build_cases, "diff_file", fakes.remembered_diffs(hub)), \
+                mock.patch.object(build_cases, "licensed", set), \
                 mock.patch.object(build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")), contextlib.redirect_stdout(io.StringIO()):
             refused, errors = None, []
             try:
