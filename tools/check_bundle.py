@@ -146,11 +146,17 @@ def from_annotation(a: dict, case: dict) -> dict:
     outcome = {**case["outcome"], "type": a["outcome"] if bug else "held"}
     if bug:
         outcome |= {"fix": commit(outcome["fix"], a["fix"]), "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
+    def known(x: object, keys: set[str]) -> object:
+        """Without the keys the builder does not know: build_cases.unknown_keys() names those."""
+        return {k: v for k, v in x.items() if k in keys} if isinstance(x, dict) else x
+
+    links = a.get("links", [])
     pr = case["pr"]
     return {
         **case, **{k: a[k] for k in ("id", "kind", "repo", "prompt", "hint", "difficulty", "happened", "why", "lesson")},
         **lines, "since": a.get("since", 1), "license": REPOS.get(a["repo"]), "category": a.get("category"),
-        "diagnosis": a["diagnosis"] if bug else None, "links": a.get("links", []), "outcome": outcome,
+        "diagnosis": known(a["diagnosis"], build_cases.DIAGNOSIS_KEYS) if bug else None, "outcome": outcome,
+        "links": [known(x, build_cases.LINK_KEYS) for x in links] if isinstance(links, list) else links,
         "original": commit(case["original"], a["original"]),
         "pr": {**pr, "url": f"https://github.com/{a['repo']}/pull/{pr['number']}"} if pr else None,
     }

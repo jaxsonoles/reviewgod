@@ -438,6 +438,7 @@ class BugCaseTests(BuildCase):
             ("top-level nears", bug(nears=[]), "^unknown key 'nears' \\(did you mean 'near'\\?\\)$"),
             ("top-level link", bug(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
             ("top-level twoBranch", bug(twoBranch=True), "^unknown key 'twoBranch' \\(did you mean 'twoBranches'\\?\\)$"),
+            ("top-level NEAR", bug(NEAR=[]), "^unknown key 'NEAR' \\(did you mean 'near'\\?\\)$"),
             ("top-level unrelated", bug(xyz=1), "^unknown key 'xyz'$"),
             ("clean unknown key", clean(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
             ("answer sides", bug(answer=[{**bug()["answer"][0], "sides": "old"}]),
@@ -498,6 +499,7 @@ class BugCaseTests(BuildCase):
             ("diagnosis long option", self.diagnosis(["a" * 151, "b", "c"]), "limited to 150"),
             ("diagnosis long correct", self.diagnosis(["a" * 10, "b" * 16, "c" * 10]), "gives it away"),
             ("show dict entry", bug(show=[PATH, {}]), "show must name file paths"),
+            ("show blank entry", bug(show=[PATH, " "]), "show must name file paths"),
             ("show int entry", bug(show=[PATH, 1]), "show must name file paths"),
             ("show duplicate", bug(show=[PATH, PATH]), "show names a file twice"),
             ("bug category invalid", bug(category="other"), "category must be one of"),
@@ -570,6 +572,15 @@ class BugCaseTests(BuildCase):
                     self.rejects(bug(**{field: [line, {**line, "code": code}]}),
                                  rf"^{re.escape(line['path'])}:{line['line']} \({line['side']}\) is listed twice in {field}$")
                     self.assertEqual(self.hub.asked, [])
+
+    def test_the_same_line_of_another_file_or_of_the_other_side_is_another_line(self):
+        self.commit(ORIGINAL)["files"].append({"filename": OTHER})
+        self.hub.files.update({(PARENT, OTHER): fakes.BEFORE, (ORIGINAL, OTHER): fakes.BROKEN})
+        a, b = bug()["answer"][0], bug()["near"][0]
+        for field, lines in (("answer", [a, {**a, "path": OTHER}]), ("near", [b, {**b, "path": OTHER}]), ("answer", [a, b])):
+            with self.subTest(field=field, lines=lines):
+                built = self.build(bug(**{"show": [PATH, OTHER], "near": [], "answer": [{**a, "line": 3, "code": "return 0"}], field: lines}))
+                self.assertEqual(built[field], [{k: x[k] for k in ("path", "side", "line")} for x in lines])
 
     def test_no_text_has_an_em_dash_and_nothing_is_asked_for_before_that_is_known(self):
         for field in build_cases.LIMITS:

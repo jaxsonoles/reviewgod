@@ -239,12 +239,22 @@ class HandEditTests(BundleCase):
                 for x in (a, case):
                     del (x[part][0] if part == "links" else x[part])["extra"]
 
-    def test_an_unknown_key_only_in_the_annotation_is_found_without_the_network(self):
+    def test_an_unknown_key_only_in_the_annotation_is_found_without_the_network_and_told_once(self):
         a = self.annotations["click-total-none"]
-        with mock.patch.dict(a, {"nears": []}):
-            self.assertIn("click-total-none: unknown key 'nears' (did you mean 'near'?)", self.problems())
-        with mock.patch.dict(a["answer"][0], {"sides": "old"}):
-            self.assertIn("click-total-none: unknown key 'sides' in answer (did you mean 'side'?)", self.problems())
+        for key, value, told in (("nears", [], "unknown key 'nears' (did you mean 'near'?)"),
+                                 ("answer", [{**a["answer"][0], "sides": "old"}], "unknown key 'sides' in answer (did you mean 'side'?)"),
+                                 ("near", [{**a["near"][0], "sides": "new"}], "unknown key 'sides' in near (did you mean 'side'?)"),
+                                 ("links", [{**LINKS[0], "note": "x"}], "unknown key 'note' in a link"),
+                                 ("diagnosis", {**a["diagnosis"], "note": "x"}, "unknown key 'note' in diagnosis")):
+            with self.subTest(told), mock.patch.dict(a, {key: value}):
+                self.assertEqual(self.problems(), [f"click-total-none: {told}"])
+
+    def test_a_link_or_a_diagnosis_of_another_sort_is_found_without_the_network(self):
+        a = self.annotations["click-total-none"]
+        for key, value in (("links", None), ("links", "ab"), ("links", ["ab"]), ("diagnosis", None), ("diagnosis", ["ab"])):
+            with self.subTest(key=key, value=value), mock.patch.dict(a, {key: value}):
+                self.assertEqual(len(self.problems()), 1)
+                self.assertRegex(self.problems()[0], f"^click-total-none: {key}.* should be ")
 
     def test_a_missing_key_is_found_without_the_network(self):
         for key in ("builtAt", "cases", "retired"):

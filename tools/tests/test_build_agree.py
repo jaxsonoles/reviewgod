@@ -70,6 +70,7 @@ BROKEN = {
     "no show": (without("show"),),
     "show is empty": (bug(show=[]),),
     "show is no list of paths": (bug(show=[PATH, {}]),),
+    "show entry is blank": (bug(show=[PATH, " "]),),
     "show entry is a number": (bug(show=[PATH, 1]),),
     "show is an object": (bug(show={PATH: 1}),),
     "show twice": (bug(show=[PATH, PATH]),),

@@ -298,7 +298,8 @@ def unknown_key(key: str, known: set[str], where: str = "") -> str:
 
 
 def unknown_keys(a: dict) -> list[str]:
-    """Every key in an annotation, or in its lines, links or diagnosis, that the builder does not know."""
+    """Every key in an annotation, or in its lines, links or diagnosis, that the builder does not know. The only place that looks
+    for them: examine() refuses what is found here, and so does check_bundle.py for an annotation that is in the bundle."""
     out = [unknown_key(k, ANNOTATION_KEYS) for k in sorted(set(a) - ANNOTATION_KEYS)]
     if a.get("kind") == "bug":
         for key in ("answer", "near"):
@@ -412,15 +413,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                 # A list of the two names has the same set of them as an object with the two keys.
                 if not run.check(isinstance(link, dict), f"a link has a label and a url, and nothing else: {link}"):
                     continue
-                for k in sorted(set(link) - LINK_KEYS):
-                    run.check(False, unknown_key(k, LINK_KEYS, "a link"))
                 run.check(isinstance(link.get("label"), str) and bool(link["label"].strip()),
                           f"the label of a link must be a text that is not empty: {link}")
                 run.check(isinstance(link.get("url"), str) and link["url"].startswith("https://"),
                           f"bad link url, must start with https://: {link}")
 
-    for k in sorted(set(a) - ANNOTATION_KEYS):
-        run.check(False, unknown_key(k, ANNOTATION_KEYS))
+    for why in unknown_keys(a):
+        run.check(False, why)
     repo_ok = (run.check(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
                and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
     repo = a.get("repo")
@@ -456,8 +455,6 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if kind == "bug":
         d = a.get("diagnosis")
         if run.check(isinstance(d, dict), "diagnosis is missing" if d is None else f"diagnosis must be an object: {d!r}"):
-            for k in sorted(set(d) - DIAGNOSIS_KEYS):
-                run.check(False, unknown_key(k, DIAGNOSIS_KEYS, "diagnosis"))
             run.check(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
             # A text has a length and letters too, so without this "abc" would be three options.
             options_ok = run.check(
@@ -492,9 +489,6 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     for key in lines:
         seen: set[tuple[str, str, int]] = set()
         for x in a.get(key, []) if counted.get(key) else []:
-            if isinstance(x, dict):
-                for k in sorted(set(x) - LINE_KEYS):
-                    run.check(False, unknown_key(k, LINE_KEYS, key))
             if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}"):
                 ref_key = (x["path"], x["side"], x["line"])
                 if run.check(ref_key not in seen, f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"):
