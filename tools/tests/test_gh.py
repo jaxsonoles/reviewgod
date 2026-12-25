@@ -246,18 +246,44 @@ class RetryTests(GhCase):
 
     def test_waits_grow_and_after_six_tries_it_gives_up_without_caching(self):
         self.replies = [error(500)] * 6
-        with self.assertRaisesRegex(RuntimeError, "gave up on " + re.escape(URL)):
+        with self.assertRaisesRegex(gh.Unreachable, r"^GitHub answered with status 500 after 6 tries \(asked for " + re.escape(URL)):
             gh.api("repos/a/b")
         self.assertEqual(len(self.requests), 6)
         self.assertEqual(self.slept, sorted(set(self.slept)))
         self.assertFalse(self.cache.exists() and list(self.cache.iterdir()))
 
     def test_an_error_that_will_not_pass_is_raised_at_once(self):
-        for code, expected in ((400, urllib.error.HTTPError), (401, gh.BadToken)):
+        for code, expected in ((400, gh.Unreachable), (401, gh.BadToken), (409, gh.Unreachable)):
             self.replies = [error(code)]
             with self.subTest(code=code), self.assertRaises(expected):
                 gh.api("repos/a/b")
         self.assertEqual(self.slept, [])
+
+    def test_the_last_failure_is_the_one_that_is_told(self):
+        for last, words in ((error(502), "GitHub answered with status 502 after 6 tries"),
+                            (TimeoutError(), "GitHub could not be reached after 6 tries")):
+            self.replies = [error(403), OSError("no route")] * 2 + [error(500), last]
+            with self.subTest(words), self.assertRaises(gh.Unreachable) as caught:
+                gh.api("repos/a/b")
+            self.assertEqual(caught.exception.what, words)
+            self.assertIs(caught.exception.__cause__, last)
+
+    def test_only_a_refusal_that_can_be_about_the_token_says_so(self):
+        about_the_token = "GitHub answered with status 403 after 6 tries, so it may not accept the token for this"
+        plain = "GitHub answered with status 403 after 6 tries"
+        for headers, ask, words in (({}, lambda: gh.api("repos/a/b"), about_the_token),
+                                    ({"Retry_After": 5}, lambda: gh.api("repos/a/b"), plain),
+                                    ({"X_RateLimit_Remaining": 0, "X_RateLimit_Reset": 0}, lambda: gh.api("repos/a/b"), plain),
+                                    ({}, lambda: gh.raw("a/b", "abc", "x.py"), plain)):
+            self.replies = [error(403, **headers)] * 6
+            with self.subTest(headers=headers), self.assertRaises(gh.Unreachable) as caught:
+                ask()
+            self.assertEqual(caught.exception.what, words)
+
+    def test_an_address_that_cannot_be_asked_for_is_not_told_as_a_fault_of_the_network(self):
+        self.replies = [http.client.InvalidURL("control characters")]
+        with self.assertRaises(http.client.InvalidURL):
+            gh.api("repos/a/b")
 
     def test_retry_after_is_obeyed(self):
         self.replies = [error(429, Retry_After=60), reply({})]

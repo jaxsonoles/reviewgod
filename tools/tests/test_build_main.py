@@ -944,25 +944,33 @@ class MainTests(unittest.TestCase):
                     seen_messages.add(lines[0])
         self.assertEqual(len(seen_messages), 1)
 
-    def test_network_down_prints_one_line_on_stderr_and_writes_nothing(self):
+    def test_without_an_answer_from_github_one_line_on_stderr_says_which_and_nothing_is_written(self):
         self.library()
         self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
         before = self.both()
         path = str(self.annotations / "click-total-none.json")
-        down = RuntimeError(f"gave up on {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
-        for args in ([], ["--only", "click-total-none"], ["--check", path], ["--check"], ["--show", path], ["--blind", path]):
-            with self.subTest(args=args), mock.patch.object(gh, "api", side_effect=down):
-                code, out = self.run_main(*args)
-                self.assertNotEqual(code, 0)
-                self.assertEqual(self.both(), before)
-                self.assertNotIn("Traceback", out + self.stderr)
-                lines = self.stderr.strip().splitlines()
-                self.assertEqual(len(lines), 1, repr(self.stderr))
-                self.assertIn("GitHub could not be reached", lines[0])
-                self.assertIn("Nothing was written", lines[0])
-                if "--blind" in args:
-                    self.assertNotIn(fakes.ORIGINAL, lines[0])
-                    self.assertNotIn("github.com", lines[0])
+        for name, (failure, words) in fakes.NO_ANSWER.items():
+            for args in ([], ["--only", "click-total-none"], ["--check", path], ["--check"], ["--show", path], ["--blind", path]):
+                with self.subTest(name, args=args), fakes.no_answer(failure):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(self.both(), before)
+                    self.assertEqual(out, "")
+                    if "--blind" in args:
+                        self.assertEqual(self.stderr, f"{words}. Nothing was written.\n")
+                    else:
+                        self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. Nothing was written\.\n\Z")
+
+    def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
+        path = self.annotate(fakes.bug())
+        for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep"), NotImplementedError()):
+            for mode in ("--check", "--show", "--blind"):
+                with self.subTest(error=error, mode=mode), mock.patch.object(build_cases, "examine", side_effect=error), \
+                        self.assertRaises(type(error)):
+                    self.run_main(mode, path)
+        (self.annotations / "deep.json").write_text("[" * 200_000, encoding="utf-8")
+        with self.assertRaises(RecursionError):
+            self.run_main("--check", str(self.annotations / "deep.json"))
 
     def test_network_down_during_licence_fetch_prints_one_line_on_stderr_and_writes_nothing(self):
         flask = "pallets/flask"
@@ -976,7 +984,7 @@ class MainTests(unittest.TestCase):
 
         def fail_on_licence(path, /, *args, **kwargs):
             if path.endswith("/license"):
-                raise RuntimeError(f"gave up on {gh.API}{path}")
+                raise gh.Unreachable(gh.API + path, 6, TimeoutError())
             return real_api(path, *args, **kwargs)
 
         for args in ([], ["--only", "flask-case"]):
@@ -988,7 +996,7 @@ class MainTests(unittest.TestCase):
                 self.assertEqual(len(lines), 1, repr(self.stderr))
                 self.assertIn("GitHub could not be reached", lines[0])
                 self.assertIn("Nothing was written", lines[0])
-        with mock.patch.object(gh, "raw", side_effect=RuntimeError("gave up on https://raw.githubusercontent.com/pallets/click/HEAD/LICENSE.txt")):
+        with mock.patch.object(gh, "raw", side_effect=gh.Unreachable("https://raw.githubusercontent.com/a", 6, TimeoutError())):
             code, out = self.run_main()
             self.assertNotEqual(code, 0)
             self.assertEqual(self.both(), before)

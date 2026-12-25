@@ -1,12 +1,19 @@
 """Shared helpers for the tool tests: a pretend GitHub, so no test uses the network."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
+import http.client
+import ssl
 import sys
+import tempfile
 import urllib.error
+from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -14,6 +21,7 @@ import build_cases  # noqa: E402
 import gh  # noqa: E402
 
 _diff_file = build_cases.diff_file
+_api, _raw = gh.api, gh.raw
 
 REPO = "pallets/click"
 PARENT, ORIGINAL, FIX_PARENT, FIX, HEAD = (pair * 20 for pair in ("a1", "b2", "c3", "d4", "e5"))
@@ -121,6 +129,44 @@ def clean(**changes) -> dict:
          if k not in ("fix", "outcome", "answer", "near", "quote", "category", "diagnosis")}
     a.update(id="click-total-simplify", kind="clean", **changes)
     return a
+
+
+# Every way to get no answer, and what the tools say then. A number is the status GitHub answers with. An error is raised where
+# the connection is made, and one in a list only while the answer is read, where Python does not put it in a URLError.
+NO_ANSWER = {
+    "the name is not found": (urllib.error.URLError(OSError("getaddrinfo failed")), "GitHub could not be reached after 6 tries"),
+    "too slow": (TimeoutError(), "GitHub could not be reached after 6 tries"),
+    "no route while reading": ([OSError(101, "Network is unreachable")], "GitHub could not be reached after 6 tries"),
+    "a bad record while reading": ([ssl.SSLError(1, "bad record mac")], "GitHub could not be reached after 6 tries"),
+    "TLS cut off while reading": ([ssl.SSLEOFError(8, "EOF occurred")], "GitHub could not be reached after 6 tries"),
+    "reset while reading": ([ConnectionResetError()], "GitHub could not be reached after 6 tries"),
+    "half an answer": ([http.client.IncompleteRead(b"{", 10)], "GitHub could not be reached after 6 tries"),
+    "a bad status line": (http.client.BadStatusLine("<html>\r\n<body>"), "GitHub could not be reached after 6 tries"),
+    "400": (400, "GitHub answered with status 400 after 1 try"),
+    "403": (403, "GitHub answered with status 403 after 6 tries, so it may not accept the token for this"),
+    "409": (409, "GitHub answered with status 409 after 1 try"),
+    "429": (429, "GitHub answered with status 429 after 6 tries"),
+    "500": (500, "GitHub answered with status 500 after 6 tries"),
+}
+
+
+@contextlib.contextmanager
+def no_answer(failure: object) -> Iterator[None]:
+    """The real client on a network where every request fails in one of the ways above. It does not wait between its tries."""
+    def urlopen(req, timeout=None):
+        if isinstance(failure, int):
+            raise urllib.error.HTTPError(req.full_url, failure, "no", Message(), None)
+        if isinstance(failure, list):
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.read.side_effect = failure[0]
+            return answer
+        raise failure
+
+    with tempfile.TemporaryDirectory() as cache, mock.patch.object(gh, "CACHE", Path(cache)), \
+            mock.patch.object(gh, "api", _api), mock.patch.object(gh, "raw", _raw), mock.patch.object(gh, "_token", "ghp_pretend"), \
+            mock.patch.object(gh, "_requests", 0), \
+            mock.patch("urllib.request.urlopen", urlopen), mock.patch("time.sleep"):
+        yield
 
 
 def frozen(moment: str) -> SimpleNamespace:

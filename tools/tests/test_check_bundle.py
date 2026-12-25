@@ -858,21 +858,23 @@ class MainTests(BundleCase):
                 self.assertIn(f"{error}\nThe bundle could not be checked.", out)
                 self.assertNotIn("not what the annotations build", out)
 
-    def test_network_down_prints_one_line_on_stderr_and_writes_nothing(self):
+    def test_without_an_answer_from_github_one_line_on_stderr_says_which_and_nothing_is_written(self):
         self.run_main()
-        cases_path = self.root / "content" / "cases.json"
-        licences_path = self.root / "content" / "licenses.json"
-        before = cases_path.read_bytes(), licences_path.read_bytes()
-        down = RuntimeError(f"gave up on {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
-        with mock.patch.object(gh, "api", side_effect=down):
-            code, out = self.run_main("--all")
-        self.assertEqual(code, 2)
-        self.assertEqual((cases_path.read_bytes(), licences_path.read_bytes()), before)
-        self.assertNotIn("not what the annotations build", out)
-        lines = self.stderr.strip().splitlines()
-        self.assertEqual(len(lines), 1, repr(self.stderr))
-        self.assertIn("GitHub could not be reached", lines[0])
-        self.assertIn("nothing was written", lines[0].lower())
+        files = [self.root / "content" / name for name in ("cases.json", "licenses.json")]
+        before = [f.read_bytes() for f in files]
+        for name, (failure, words) in fakes.NO_ANSWER.items():
+            with self.subTest(name), fakes.no_answer(failure):
+                code, out = self.run_main("--all")
+                self.assertEqual(code, 2)
+                self.assertEqual([f.read_bytes() for f in files], before)
+                self.assertNotIn("not what the annotations build", out)
+                self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. "
+                                              r"The bundle could not be checked and nothing was written\.\n\Z")
+
+    def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
+        for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep")):
+            with self.subTest(error=error), mock.patch.object(build_cases, "examine", side_effect=error), self.assertRaises(type(error)):
+                self.run_main("--all")
 
     def test_the_files_of_a_commit_are_read_from_git(self):
         def git(*args):
