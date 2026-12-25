@@ -307,14 +307,22 @@ class BugCaseTests(BuildCase):
                 self.assertEqual(self.hub.asked, [])
 
     def test_an_option_holds_at_most_150_characters(self):
-        self.build(self.diagnosis(["x" * 150] * 3))
-        self.rejects(self.diagnosis(["x" * 151, "x" * 150, "x" * 150]), "limited to 150")
+        self.build(self.diagnosis(["a" * 150, "b" * 150, "c" * 150]))
+        self.rejects(self.diagnosis(["a" * 151, "b" * 150, "c" * 150]), "limited to 150")
 
     def test_the_correct_option_may_not_stand_out_by_being_long(self):
-        self.build(self.diagnosis(["x" * 10, "x" * 15, "x" * 10]))
-        self.rejects(self.diagnosis(["x" * 10, "x" * 16, "x" * 10]), "gives it away")
+        self.build(self.diagnosis(["a" * 10, "b" * 15, "c" * 10]))
+        self.rejects(self.diagnosis(["a" * 10, "b" * 16, "c" * 10]), "gives it away")
         # A long wrong option gives nothing away.
-        self.build(self.diagnosis(["x" * 40, "x" * 10, "x" * 10]))
+        self.build(self.diagnosis(["a" * 40, "b" * 10, "c" * 10]))
+
+    def test_the_options_are_three_different_texts_and_nothing_is_asked_for_before_that_is_known(self):
+        for options, why in ((["", "", ""], "empty"), (["   "] * 3, "empty"), (["aaa", "\n", "ccc"], "empty"),
+                             (["aaa"] * 3, "repeated"), (["aaa", "bbb", " aaa\n"], "repeated")):
+            with self.subTest(options=options):
+                self.hub.asked.clear()
+                self.rejects(self.diagnosis(options), f"^diagnosis has an? {why} option")
+                self.assertEqual(self.hub.asked, [])
 
     def test_the_quote_is_found_across_line_breaks_and_stored_on_one_line(self):
         case = self.build(bug(quote="Callers do pass\n  None when the option"))
@@ -383,6 +391,13 @@ class BugCaseTests(BuildCase):
             with self.subTest(link=bad):
                 self.rejects(bug(links=[bad]), "a link has a label and a url")
         self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "diagnosis has a question, options and correct")
+
+    def test_a_link_has_a_label_and_nothing_is_asked_for_before_that_is_known(self):
+        for label in ("", " \n", None, 5, ["Issue"]):
+            with self.subTest(label=label):
+                self.hub.asked.clear()
+                self.rejects(bug(links=[{"label": label, "url": "https://github.com/pallets/click/issues/1"}]), "^the label of a link must be a text that is not empty: ")
+                self.assertEqual(self.hub.asked, [])
 
     def test_links_must_use_https(self):
         good = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}

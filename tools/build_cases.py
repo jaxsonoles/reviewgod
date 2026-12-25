@@ -322,7 +322,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         listed = a.get("links", [])
         if run.check(isinstance(listed, list), "links must be a list"):
             for link in listed:
-                run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
+                if run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}"):
+                    run.check(isinstance(link["label"], str) and bool(link["label"].strip()), f"the label of a link must be a text that is not empty: {link}")
                 run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")
 
     repo_ok = (run.shaped(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
@@ -348,6 +349,10 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
         isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
         f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
+    if options_ok and a["kind"] == "bug" and isinstance(asked, dict):
+        options = [x.strip() for x in asked["options"]]
+        run.check(all(options), "diagnosis has an empty option")
+        run.check(len(set(options)) == len(options), f"diagnosis has a repeated option: {asked['options']}")
     # A text or an object also has a length and can be gone through, so each list is asked to be one.
     show_ok = run.check(isinstance(a.get("show"), list) and bool(a["show"]), "show must name at least one file")
     near = a.get("near", [])
