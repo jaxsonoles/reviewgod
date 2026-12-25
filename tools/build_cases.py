@@ -493,19 +493,24 @@ def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
     return next((t for t in texts if t is not None), None)
 
 
+def licence_file(repo: str) -> dict:
+    """What GitHub names as the licence of the project: its `path` and its `html_url`. Not from the cache: the file can have
+    been moved, or the branch in its address renamed, since the last build."""
+    return gh.api(f"repos/{repo}/license", use_cache=False)
+
+
+def licence(repo: str, file: dict) -> dict:
+    sha = gh.head(repo)
+    return {
+        "spdx": REPOS[repo],
+        "url": file["html_url"],
+        "text": licence_text(repo, sha, file["path"]),
+        "notice": notice_at(repo, sha),
+    }
+
+
 def licences(repos: list[str]) -> dict:
-    out = {}
-    for repo in sorted(set(repos)):
-        # Not from the cache: the file can have been moved, or the branch in its address renamed, since the last build.
-        res = gh.api(f"repos/{repo}/license", use_cache=False)
-        sha = gh.head(repo)
-        out[repo] = {
-            "spdx": REPOS[repo],
-            "url": res["html_url"],
-            "text": licence_text(repo, sha, res["path"]),
-            "notice": notice_at(repo, sha),
-        }
-    return out
+    return {repo: licence(repo, licence_file(repo)) for repo in sorted(set(repos))}
 
 
 def split(cases: list[dict]) -> list[str]:

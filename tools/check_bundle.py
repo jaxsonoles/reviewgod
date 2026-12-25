@@ -370,22 +370,27 @@ def had_no_notice(repo: str, since: dt.datetime) -> bool:
 
 def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset()) -> list[str]:
     """Compare each licence with the files of its project. The projects in `known` have the same one as in the base, where
-    it was compared when it came in, so they may have an older text and cost no request to the API as long as it is the newest."""
+    it was compared when it came in, so they may have an older text and cost no request to the API as long as it is the newest.
+    For the others GitHub is asked which file is the licence. No other file counts, and nothing more is asked if the link is
+    not to that one: the link in a pull request can be made up, and as long as its author likes."""
     since = dt.datetime.combine(today - dt.timedelta(days=MOST_DAYS), dt.time(), dt.timezone.utc)
     out = []
     for repo, have in licences.items():
-        files = paths_of(have["url"])
         old = repo in known
         wrong = []
         try:
             if old:
+                files = paths_of(have["url"])
                 texts = (build_cases.text_at(repo, "HEAD", path, use_cache=False) for path in files)
                 now = {"text": next((t for t in texts if t is not None), None),
                        "notice": build_cases.notice_at(repo, "HEAD", use_cache=False)}
             else:
-                now = build_cases.licences([repo])[repo]
-                if have["url"] != now["url"]:
-                    wrong.append(f"url is {have['url']!r}, but should be {now['url']!r}")
+                file = build_cases.licence_file(repo)
+                if have["url"] != file["html_url"]:
+                    out.append(f"{repo}: url is {have['url']!r}, but should be {file['html_url']!r}")
+                    continue
+                files = (file["path"],)
+                now = build_cases.licence(repo, file)
             for part, paths in (("text", files), ("notice", build_cases.NOTICES)):
                 if have[part] == now[part]:
                     continue
