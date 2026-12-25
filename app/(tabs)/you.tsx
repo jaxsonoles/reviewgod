@@ -1,4 +1,6 @@
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { pct, Stat, StatGroup } from '@/components/common/stat';
+import { platformName } from '@/components/common/platform-name';
 import { firstReviewMap } from '@/components/game/progress';
 import { RankLine } from '@/components/queue/rank-line';
 import { Page, SectionTitle } from '@/components/shell/page';
@@ -13,10 +15,13 @@ import { commendations } from '@/lib/game/commendations';
 import { dayKey } from '@/lib/game/daily';
 import { stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
+import { APP_VERSION, problemIssueUrl } from '@/lib/report';
 import { router } from 'expo-router';
-import { FileText, Info } from 'lucide-react-native';
+import { Bug, FileText, Info } from 'lucide-react-native';
 import * as React from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function YouScreen() {
   const hydrated = useGame((s) => s.hydrated);
@@ -92,7 +97,14 @@ export default function YouScreen() {
           <View className="border-border overflow-hidden rounded-lg border">
             <LinkRow first icon={Info} title="How cases are made" note="Where the changes come from and what is real" onPress={() => router.push('/about')} />
             <LinkRow icon={FileText} title="Licences" note="The open-source licences of every project shown" onPress={() => router.push('/licenses')} />
+            <LinkRow
+              icon={Bug}
+              title="Report a problem"
+              note="Opens a new public issue on GitHub in your browser"
+              onPress={() => Linking.openURL(problemIssueUrl(platformName())).catch(() => {})}
+            />
           </View>
+          <Text className="text-muted-foreground pt-2 text-xs">Version {APP_VERSION}</Text>
         </View>
       </View>
     </Page>

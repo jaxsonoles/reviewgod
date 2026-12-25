@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/common/empty-state';
+import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { pct } from '@/components/common/stat';
 import { formatDay, plural } from '@/components/game/dates';
 import { reviewHref, useShift } from '@/components/game/progress';
@@ -26,6 +27,8 @@ import { ClipboardList } from 'lucide-react-native';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+export { ScreenErrorBoundary as ErrorBoundary };
 
 export default function ReportScreen() {
   const params = useLocalSearchParams<{ day?: string }>();
