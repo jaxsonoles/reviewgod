@@ -18,7 +18,6 @@ import check_bundle
 import gh
 
 TODAY = dt.date(2026, 12, 20)
-COMPARE = f"repos/{fakes.REPO}/compare/{fakes.HEAD}...HEAD"
 LINKS = [{"label": "Issue #5", "url": "https://github.com/pallets/click/issues/5"}]
 
 
@@ -29,12 +28,34 @@ class RealBundleTests(unittest.TestCase):
             self.fail("\n" + check_bundle.report(problems))
 
 
+class Hub(fakes.FakeGitHub):
+    """Also answers the list of commits, newest first, with every commit that HEAD can reach."""
+
+    def __init__(self, hub):
+        self.__dict__ = hub.__dict__
+        self.history = []
+
+    def happened(self, sha, date, *parents):
+        self.history.insert(0, {"sha": sha, "commit": {"committer": {"date": date}}, "parents": [{"sha": p} for p in parents]})
+        self.responses[f"repos/{fakes.REPO}/commits/HEAD"] = {"sha": sha}
+
+    def api(self, path, use_cache=True, **params):
+        if path != f"repos/{fakes.REPO}/commits":
+            return super().api(path, use_cache, **params)
+        self.asked.append(path)
+        assert params["sha"] == self.history[0]["sha"], "the list must not move while it is read"
+        found = sorted((c for c in self.history if c["commit"]["committer"]["date"] >= params["since"]),
+                       key=lambda c: c["commit"]["committer"]["date"], reverse=True)
+        size = params["per_page"]
+        return found[(params["page"] - 1) * size:params["page"] * size]
+
+
 class BundleCase(unittest.TestCase):
     """A bundle of one bug case and one clean case, made by the real builder."""
 
     def setUp(self):
-        self.hub = fakes.github()
-        self.hub.responses[COMPARE] = {"status": "ahead"}
+        self.hub = Hub(fakes.github())
+        self.hub.happened(fakes.HEAD, "2026-12-10T12:00:00Z", fakes.FIX)
         self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE  # the clean case is the commit that put the guard back
         self.hub.responses[f"repos/{fakes.REPO}/pulls/77"] = {
             "number": 77, "html_url": f"https://github.com/{fakes.REPO}/pull/77", "title": "Drop a redundant check",
@@ -223,7 +244,7 @@ class BaseTests(BundleCase):
 class UpstreamTests(BundleCase):
     def test_a_project_that_moved_on_since_the_build_changes_nothing(self):
         later = "f6" * 20
-        self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = {"sha": later}
+        self.hub.happened(later, "2027-07-01T00:00:00Z", fakes.HEAD)
         self.hub.files[(later, fakes.PATH)] = "nothing is left of it\n"
         with mock.patch.object(build_cases, "dt", fakes.frozen("2027-08-01T00:00:00")):
             self.assertEqual(self.online(), [])
@@ -231,17 +252,63 @@ class UpstreamTests(BundleCase):
             with self.assertRaisesRegex(build_cases.Bad, "no longer on the main branch"):
                 build_cases.build(self.annotations["click-total-simplify"])
 
-    def test_the_commit_of_a_clean_case_must_be_on_the_main_branch(self):
-        for status in ("behind", "diverged"):
-            self.hub.responses[COMPARE] = {"status": status}
-            with self.subTest(status=status):
-                self.assertIn("is not on the main branch of pallets/click", self.online(self.clean)[0])
-        del self.hub.responses[COMPARE]
-        self.assertIn("GitHub does not have", self.online(self.clean)[0])
+    def check_head(self, sha):
+        """The clean case as if it had been checked on 2026-12-20 against this commit. All of them have its lines."""
+        self.clean["outcome"]["headSha"] = sha
+        self.hub.files[(sha, fakes.PATH)] = fakes.BEFORE
+        return self.online(self.clean)
 
-    def test_the_newest_commit_is_on_the_main_branch(self):
-        self.hub.responses[COMPARE] = {"status": "identical"}
-        self.assertEqual(self.online(self.clean), [])
+    def test_the_commit_that_made_the_change_does_not_show_that_it_is_still_there(self):
+        # Its lines are in it, whatever happened later.
+        (problem,) = self.check_head(fakes.FIX)
+        self.assertIn("was not the newest commit of the main branch of pallets/click on 2026-12-20 or the day before", problem)
+        self.assertIn("Do not edit it: python tools/build_cases.py looks it up", problem)
+
+    def test_a_commit_that_is_not_on_the_main_branch_is_refused(self):
+        # GitHub shows the commits of forks under the address of the project too.
+        self.assertIn("was not the newest commit", self.check_head("9a" * 20)[0])
+
+    def test_the_newest_commit_of_a_quiet_project_can_be_old(self):
+        self.hub.history.clear()
+        self.hub.happened(fakes.HEAD, "2026-03-01T12:00:00Z", fakes.FIX)
+        self.assertEqual(self.check_head(fakes.HEAD), [])
+        self.hub.happened("11" * 20, "2026-12-21T00:00:00Z", fakes.HEAD)
+        self.assertEqual(self.check_head(fakes.HEAD), [])
+
+    def test_the_commit_may_be_replaced_on_the_day_before_the_check_but_not_earlier(self):
+        for date, ok in (("2026-12-18T23:59:59Z", False), ("2026-12-19T00:00:00Z", True)):
+            self.hub.history.clear()
+            self.hub.happened(fakes.HEAD, "2026-12-01T12:00:00Z", fakes.FIX)
+            self.hub.happened("11" * 20, date, fakes.HEAD)
+            with self.subTest(date=date):
+                self.assertEqual(not self.check_head(fakes.HEAD), ok)
+
+    def test_a_branch_with_older_commits_that_was_merged_later_changes_nothing(self):
+        self.hub.history.clear()
+        self.hub.happened(fakes.HEAD, "2026-12-01T12:00:00Z", fakes.FIX)
+        self.hub.happened("22" * 20, "2026-12-10T12:00:00Z", fakes.HEAD)
+        self.hub.happened("33" * 20, "2026-12-22T12:00:00Z", fakes.HEAD, "22" * 20)
+        self.assertEqual(self.check_head(fakes.HEAD), [])
+        # The commit of the branch was never the newest of the main branch.
+        self.assertIn("was not the newest commit", self.check_head("22" * 20)[0])
+
+    def test_the_main_branch_is_followed_over_more_than_one_page(self):
+        self.hub.happened("1" * 40, "2026-12-19T12:00:00Z", fakes.HEAD)
+        for i in range(250):
+            self.hub.happened(f"{i:040}", f"2027-01-01T{i // 60:02}:{i % 60:02}:00Z", self.hub.history[0]["sha"])
+        self.assertEqual(self.check_head(fakes.HEAD), [])
+        self.assertEqual(self.hub.asked.count(f"repos/{fakes.REPO}/commits"), 3)
+        self.assertIn("was not the newest commit", self.check_head(fakes.FIX)[0])
+
+    def test_the_first_commit_of_a_project_ends_the_search(self):
+        self.hub.history.clear()
+        self.hub.happened(fakes.HEAD, "2026-12-20T00:00:00Z")
+        self.assertEqual(self.check_head(fakes.HEAD), [])
+        self.assertIn("was not the newest commit", self.check_head(fakes.FIX)[0])
+
+    def test_a_case_that_did_not_change_is_not_looked_up_on_the_main_branch_again(self):
+        self.assertEqual(check_bundle.online([self.clean], self.annotations, TODAY, {self.clean["id"]}), [])
+        self.assertNotIn(f"repos/{fakes.REPO}/commits/HEAD", self.hub.asked)
 
     def test_a_branch_name_is_not_a_commit(self):
         self.clean["outcome"]["headSha"] = "main"
@@ -254,7 +321,7 @@ class UpstreamTests(BundleCase):
 
     def test_the_main_branch_is_asked_for_once_for_each_commit(self):
         self.online(self.clean, copy.deepcopy(self.clean))
-        self.assertEqual(self.hub.asked.count(COMPARE), 1)
+        self.assertEqual(self.hub.asked.count(f"repos/{fakes.REPO}/commits/HEAD"), 1)
 
 
 class MainTests(BundleCase):
@@ -292,6 +359,15 @@ class MainTests(BundleCase):
         code, out = self.run_main("--all")
         self.assertEqual(code, 0)
         self.assertIn("2 compared with GitHub", out)
+        self.assertIn(f"repos/{fakes.REPO}/commits/HEAD", self.hub.asked)
+
+    def test_all_with_a_base_looks_up_only_the_clean_cases_that_changed(self):
+        for old, asked in ((self.clean["outcome"]["headSha"], False), (fakes.FIX, True)):
+            self.base["cases"][1]["outcome"]["headSha"] = old
+            self.hub.asked.clear()
+            with self.subTest(old=old):
+                self.assertEqual(self.run_main("--all", "--base", "x")[0], 0)
+                self.assertEqual(f"repos/{fakes.REPO}/commits/HEAD" in self.hub.asked, asked)
 
     def test_a_problem_fails_and_says_what_to_do_without_asking_github(self):
         self.bug["why"] = "Edited by hand."

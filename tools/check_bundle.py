@@ -8,7 +8,8 @@ The game ships that file, but it is committed, so it can be edited by hand or fo
 
 What comes from GitHub (code, titles, dates, pull requests) needs the second or third form. Three values are not
 compared with a new build, because they are different every day: `builtAt`, and `checked` and `headSha` of a clean
-case. A clean case is built against the commit it names, which must be on the project's main branch.
+case. A clean case is built against the commit it names, which must have been the newest commit of the project's main
+branch on the day it was checked. That is not asked again for cases that are the same as in COMMIT's bundle.
 """
 from __future__ import annotations
 
@@ -137,16 +138,39 @@ def against_base(bundle: dict, base: dict, annotations: dict[str, dict]) -> tupl
     return out, [c for c in bundle["cases"] if not same(c, before.get(c["id"]))]
 
 
-def on_main(repo: str, sha: str) -> bool:
-    """Whether the commit is on the main branch. GitHub also shows commits of forks under a project's address."""
-    # The second page has only the summary. The first has every changed file.
-    return gh.api(f"repos/{repo}/compare/{sha}...HEAD", use_cache=False, per_page=1, page=2)["status"] in ("ahead", "identical")
+def was_newest(repo: str, sha: str, day: dt.date) -> bool:
+    """Whether the commit was the newest of the main branch at some moment since the start of the day before `day`.
+
+    Any older commit will not do: the lines of a change are always in the commit that added them, also when they were
+    taken out again later. The commit may still have an old date, when the project had been quiet for weeks.
+
+    The main branch is followed back from its newest commit by first parents, which are the commits that were its
+    newest one. GitHub's answer to "the last commit until that day" cannot be used: it also counts commits of a branch
+    that was merged later, so an honest case would fail as soon as such a branch is merged.
+
+    `checked` is a day in UTC and GitHub compares the dates of commits as moments, so no local time comes into it.
+    The extra day is for commits that were made some hours before they were pushed, and for clocks that are wrong.
+    """
+    since = f"{day - dt.timedelta(days=1)}T00:00:00Z"
+    at = newest = gh.head(repo)
+    first_parent: dict[str, str | None] = {}
+    page = 0
+    while True:
+        page += 1
+        commits = gh.api(f"repos/{repo}/commits", sha=newest, since=since, per_page=100, page=page)
+        first_parent.update((c["sha"], c["parents"][0]["sha"] if c["parents"] else None) for c in commits)
+        while at != sha and first_parent.get(at):
+            at = first_parent[at]
+        # After the last page, `at` is the commit that was the newest when that day began.
+        if at == sha or len(commits) < 100:
+            return at == sha
 
 
-def online(cases: list[dict], annotations: dict[str, dict], today: dt.date) -> list[str]:
-    """Build each case again from the real commits and compare. `today` is the date in UTC."""
+def online(cases: list[dict], annotations: dict[str, dict], today: dt.date, known: set[str] = frozenset()) -> list[str]:
+    """Build each case again from the real commits and compare. `today` is the date in UTC. The ids in `known` are
+    of cases that are the same as in the base, where their `headSha` was looked up when they came in."""
     out = []
-    mains: dict[tuple[str, str], bool] = {}
+    newest: dict[tuple[str, str, dt.date], bool] = {}
     for c in cases:
         try:
             held = None
@@ -154,9 +178,12 @@ def online(cases: list[dict], annotations: dict[str, dict], today: dt.date) -> l
                 sha, day = c["outcome"]["headSha"], dt.date.fromisoformat(c["outcome"]["checked"])
                 build_cases.need(SHA.fullmatch(sha) is not None, f"outcome.headSha is not a commit: {sha!r}")
                 build_cases.need(day <= today, f"outcome.checked is in the future: {day}")
-                if (c["repo"], sha) not in mains:
-                    mains[c["repo"], sha] = on_main(c["repo"], sha)
-                build_cases.need(mains[c["repo"], sha], f"outcome.headSha is not on the main branch of {c['repo']}: {sha}")
+                key = c["repo"], sha, day
+                if c["id"] not in known and key not in newest:
+                    newest[key] = was_newest(*key)
+                build_cases.need(c["id"] in known or newest[key],
+                                 f"outcome.headSha was not the newest commit of the main branch of {c['repo']} on {day} or "
+                                 f"the day before: {sha}. Do not edit it: python tools/build_cases.py looks it up")
                 # `checked` leaves out the time of day.
                 held = sha, dt.datetime.combine(day, dt.time.max, dt.timezone.utc)
             wrong = differences(c, build_cases.build(annotations[c["id"]], held))
@@ -201,9 +228,11 @@ def main() -> int:
     bundle, annotations = read()
     problems, waiting = offline(bundle, annotations)
     again: list[dict] = []
+    known: set[str] = set()
     if args.base:
         more, again = against_base(bundle, bundle_of(args.base), annotations)
         problems += more
+        known = {c["id"] for c in bundle["cases"]} - {c["id"] for c in again}
     if args.all:
         again = bundle["cases"]
     if waiting:
@@ -213,7 +242,7 @@ def main() -> int:
     if not problems and again:
         print(f"Building {len(again)} of {len(bundle['cases'])} cases again from their commits")
         try:
-            problems = online(again, annotations, dt.datetime.now(dt.timezone.utc).date())
+            problems = online(again, annotations, dt.datetime.now(dt.timezone.utc).date(), known)
         except (gh.BadToken, gh.RateLimited, RuntimeError) as err:
             print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")
             return 2
