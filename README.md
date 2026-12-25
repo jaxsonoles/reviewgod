@@ -63,7 +63,7 @@ bunx playwright install chromium   # once
 bun run test:e2e         # plays the built game in a browser, desktop and phone
 ```
 
-To find browser tests that only pass on a fast machine, slow the browser's processor down. Every time limit grows with it, so what fails is a test that does not wait for what it needs:
+To find browser tests that only pass on a fast machine, slow the browser's processor down. The time limits in `playwright.config.ts` grow with it, so what fails is most often a test that does not wait for what it needs. A few tests set a limit of their own, which stays as it is, so they can also fail for being slow:
 
 ```sh
 CPU_SLOWDOWN=4 bun run test:e2e e2e/uptime-strip.e2e.ts --project=desktop --workers=1

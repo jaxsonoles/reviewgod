@@ -4,8 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 // local server players use (`bun run play`). Build first: `bun run build:web`.
 const port = Number(process.env.PORT ?? 4173);
 const ci = !!process.env.CI;
-// How many times slower the browser runs (see README.md, "Tests"). All that is slower gets more time, so that a test
-// fails for what it does not wait for and not for the time it takes.
+// How many times slower the browser runs (see README.md, "Tests"). The limits here grow with it, so that a test
+// fails for what it does not wait for and not for the time it takes. Limits that a test sets itself do not.
 const slowdown = Number(process.env.CPU_SLOWDOWN ?? 1);
 if (!(slowdown >= 1)) throw new Error('CPU_SLOWDOWN must be a number from 1 up');
 
