@@ -1,0 +1,3 @@
+# Uniwind rewrites this file with LF endings on every build. Without this rule a Windows checkout has CRLF,
+# and each build makes git report the file as changed.
+uniwind-types.d.ts text eol=lf
