@@ -194,8 +194,22 @@ def licences(repos: list[str]) -> None:
     out = {}
     for repo in sorted(set(repos)):
         res = gh.api(f"repos/{repo}/license")
-        text = gh.raw(repo, gh.api(f"repos/{repo}/commits/HEAD")["sha"], res["path"])
-        out[repo] = {"spdx": REPOS[repo], "url": res["html_url"], "text": text.replace("\r\n", "\n")}
+        sha = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        text = gh.raw(repo, sha, res["path"])
+        notice = None
+        for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
+            try:
+                notice = gh.raw(repo, sha, name).replace("\r\n", "\n")
+                break
+            except gh.NotFound as err:
+                if getattr(err.__cause__, "code", 404) != 404:
+                    raise
+        out[repo] = {
+            "spdx": REPOS[repo],
+            "url": res["html_url"],
+            "text": text.replace("\r\n", "\n"),
+            "notice": notice,
+        }
     (ROOT / "content" / "licenses.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 

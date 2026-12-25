@@ -10,6 +10,7 @@ interface Licence {
   spdx: string;
   url: string;
   text: string;
+  notice: string | null;
 }
 
 const LICENCES = Object.entries(licenses as Record<string, Licence>).sort(([a], [b]) => a.localeCompare(b));
@@ -18,7 +19,7 @@ export default function LicensesScreen() {
   return (
     <SubPage title="Licences" backLabel="You" backHref="/you">
       <Text className="text-muted-foreground text-[15px] leading-6">
-        The code in each case is quoted from these projects under their open-source licences. Each licence is reproduced in full.
+        The code in each case is quoted from these projects under their open-source licences. Code is shown as excerpts of the original files, and each licence is reproduced in full.
       </Text>
       <View className="border-border overflow-hidden rounded-lg border">
         {LICENCES.map(([repo, lic], i) => {
@@ -44,7 +45,17 @@ export default function LicensesScreen() {
                     <DialogTitle>{repo}</DialogTitle>
                     <Text className="text-muted-foreground text-sm">{lic.spdx}</Text>
                   </DialogHeader>
-                  <ScrollView className="border-border bg-muted max-h-[60vh] rounded-md border" contentContainerClassName="p-3">
+                  <ScrollView className="border-border bg-muted max-h-[60vh] rounded-md border" contentContainerClassName="gap-3 p-3">
+                    {lic.notice && (
+                      <View className="border-border gap-1 border-b pb-3">
+                        <Text className="text-muted-foreground font-mono-medium text-[11px] uppercase tracking-wider">
+                          Notice
+                        </Text>
+                        <Text className="font-mono text-xs leading-[18px]" selectable>
+                          {lic.notice.trimEnd()}
+                        </Text>
+                      </View>
+                    )}
                     <Text className="font-mono text-xs leading-[18px]" selectable>
                       {lic.text}
                     </Text>
