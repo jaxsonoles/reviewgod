@@ -19,11 +19,17 @@ const NEEDED_ANYWAY: Record<string, string> = {
 // In the app's code only an import counts, so a string such as 'color' cannot stand in for a package.
 const code = ['app', 'components', 'lib'].flatMap((dir) =>
   readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })
-    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+    // Not tests or what only tests use: a package they need belongs in devDependencies.
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$|(?:^|[\\/])test-mocks\.ts$|(?:^|[\\/])fixtures[\\/]/.test(file))
     .map((file) => read(join(dir, file))),
 );
-// Settings files name a package as a plain string: a plugin, a preset, an @import.
-const settings = ['app.json', 'babel.config.js', 'global.css', 'metro.config.js'].map(read);
+// Settings files name a package as a plain string: a preset, an @import. In app.json only the plugins are packages:
+// its other values ("metro", "dark", "portrait") are not.
+const plugins: (string | [string, unknown])[] = JSON.parse(read('app.json')).expo.plugins ?? [];
+const settings = [
+  JSON.stringify(plugins.map((plugin) => (typeof plugin === 'string' ? plugin : plugin[0]))),
+  ...['babel.config.js', 'global.css', 'metro.config.js'].map(read),
+];
 
 const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
