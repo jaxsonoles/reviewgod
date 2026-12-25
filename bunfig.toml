@@ -1,0 +1,3 @@
+[test]
+# Coverage counts the code under test, not the test files themselves.
+coverageSkipTestFiles = true
