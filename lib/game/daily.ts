@@ -29,8 +29,18 @@ export function dayKey(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
-/** UTC day number for a 'YYYY-MM-DD' string, avoiding local DST offsets. */
+/** The shape of a day everywhere in the game. The save and the report link accept nothing else either. */
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * UTC day number for a 'YYYY-MM-DD' string, avoiding local DST offsets.
+ *
+ * Throws a RangeError for anything not of that shape, instead of passing NaN on. So do the functions built on
+ * it: `shiftNumber`, `seasonNumber` and `dailyCases`. A date that is not on the calendar, such as 2026-02-31,
+ * does not throw but rolls over (to 3 March): an old or edited save may hold one, and must still load.
+ */
 export function dayIndex(key: string): number {
+  if (!DAY_KEY.test(key)) throw new RangeError(`Not a YYYY-MM-DD day: ${JSON.stringify(key)}`);
   const [y, m, d] = key.split('-').map(Number);
   return Math.floor(Date.UTC(y, m - 1, d) / MS_PER_DAY);
 }
@@ -531,6 +541,7 @@ function avoidBoundaryRepeats(
   }
 }
 
+/** The pack of a day. Throws a RangeError when `key` is not a 'YYYY-MM-DD' day, see `dayIndex`. */
 export function dailyCases(key: string, all: GameCase[] = CASES): GameCase[] {
   const offset = shiftNumber(key) - 1;
   const season = seasonNumber(key);
