@@ -832,6 +832,15 @@ def not_written(problems: list[str]) -> None:
     print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
 
 
+def id_problem(a: dict, name: str, used: set[str]) -> str | None:
+    """What is wrong with the id of the annotation in the file with this name, or None."""
+    if not isinstance(a.get("id"), str) or not a["id"].strip():
+        return "id is missing"
+    if a["id"] != name:
+        return "id must match the file name"
+    return "duplicate id" if a["id"] in used else None
+
+
 def main() -> int:
     args = sys.argv[1:]
     reshuffle = "--reshuffle" in args
@@ -864,9 +873,9 @@ def main() -> int:
                 except OSError as err:
                     raise Bad(f"the file cannot be read: {err.strerror}") from err
                 a = json.loads(text)
+                need(isinstance(a, dict), "annotation must be a JSON object")
+                wrong_id = id_problem(a, p.stem, ids)
                 if mode in ("--show", "--blind"):
-                    need(isinstance(a, dict), "annotation must be a JSON object")
-                    id_ok = isinstance(a.get("id"), str) and a["id"] == p.stem and a["id"] not in ids
                     valid_refs = (
                         isinstance(a.get("repo"), str) and a["repo"] in REPOS
                         and isinstance(a.get("original"), str) and bool(HEX_SHA.fullmatch(a["original"]))
@@ -874,7 +883,7 @@ def main() -> int:
                              or (isinstance(a.get("fix"), str) and bool(HEX_SHA.fullmatch(a["fix"]))))
                     )
                     first_err = None
-                    if id_ok and valid_refs:
+                    if wrong_id is None and valid_refs:
                         try:
                             case = build(a)
                         except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
@@ -884,12 +893,8 @@ def main() -> int:
                             good.append(case)
                             show(case, blind=mode == "--blind")
                             continue
-                    errors: list[str] = []
-                    if not isinstance(a.get("id"), str) or a["id"] != p.stem:
-                        errors.append("id must match the file name")
-                    elif a["id"] in ids:
-                        errors.append("duplicate id")
-                    else:
+                    errors: list[str] = [wrong_id] if wrong_id else []
+                    if not wrong_id:
                         ids.add(a["id"])
                     case = draft(a, p.stem, errors)
                     if not errors and first_err is not None:
@@ -905,8 +910,7 @@ def main() -> int:
                         for why in errors:
                             print(f"  - {why}")
                 else:
-                    need(a["id"] == p.stem, "id must match the file name")
-                    need(a["id"] not in ids, "duplicate id")
+                    need(wrong_id is None, wrong_id)
                     ids.add(a["id"])
                     case = build(a)
                     good.append(case)

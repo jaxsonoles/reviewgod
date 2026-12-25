@@ -179,6 +179,30 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("REJECTED something-else.json: Bad: id must match the file name", out)
 
+    def test_a_file_without_an_id_or_that_is_no_object_is_refused_in_words(self):
+        without = {k: v for k, v in fakes.bug().items() if k != "id"}
+        path = self.annotations / "click-total-none.json"
+        self.keep_old_bundle()
+        for a, why in ((without, "id is missing"), *((fakes.bug(id=i), "id is missing") for i in (None, 5, "", " ", ["click-total-none"])),
+                       *((x, "annotation must be a JSON object") for x in ([], [fakes.bug()], "id", 5, None, True))):
+            path.write_text(json.dumps(a), encoding="utf-8")
+            for args in (["--check", str(path)], ["--check"], [], ["--only", path.stem]):
+                with self.subTest(a=a, args=args):
+                    self.assertEqual(self.run_main(*args), (1, f"REJECTED click-total-none.json: Bad: {why}\n0 ok, 1 rejected\n"))
+                    self.assertEqual(self.hub.asked, [])
+                    self.assert_nothing_written()
+            for mode in ("--show", "--blind"):
+                with self.subTest(a=a, mode=mode):
+                    code, out = self.run_main(mode, str(path))
+                    self.assertEqual(code, 1)
+                    if not isinstance(a, dict):
+                        self.assertIn(f"REJECTED click-total-none.json: Bad: {why}\n", out)
+                    elif mode == "--show":
+                        self.assertTrue(out.endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"), out)
+                    else:
+                        self.assertIn("REJECTED click-total-none.json: 1 check failed", out)
+            self.hub.asked.clear()
+
     def test_an_id_may_be_used_once(self):
         path = self.annotate(fakes.bug())
         code, out = self.run_main("--check", path, path)
