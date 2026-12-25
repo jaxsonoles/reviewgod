@@ -8,10 +8,13 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# A newer push to the same pull request or branch replaces the run in progress.
+# A newer push to the same pull request replaces the run in progress. Every other run (a push to master, a
+# run started by hand) is never cancelled and never waits: it has a group of its own, named by its run id.
+# Each run on master checks its own push (the schedule check compares with the commit before it), and when
+# merges come close together a cancelled run would leave a merge that no run ever finished checking.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
