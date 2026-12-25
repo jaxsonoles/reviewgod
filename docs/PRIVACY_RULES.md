@@ -60,9 +60,9 @@ The game adds no review, points or setting to them. "Copy details" on the error 
 
 | What | Where | Until |
 |---|---|---|
-| The save: reviews (case, day, time, kind of play, on-call run, answer, result, hint used, seconds, points), the shifts dealt, the current on-call run and the best one, commendations, settings, and the times of the last reset or import and of the last changes to the settings and today's shift | local storage, or the app's storage on a phone: `got-through-game` | "Reset progress" replaces it with an empty one. Clearing the site or app data removes it. |
+| The save: reviews (case, day, time, kind of play, on-call run, answer, result, hint used, whether the follow-up question was answered correctly, seconds, points), the shifts dealt, the current on-call run and the best one, commendations, settings, and the times of the last reset or import and of the last changes to the settings and today's shift | local storage, or the app's storage on a phone: `got-through-game` | "Reset progress" replaces it with an empty one. Clearing the site or app data removes it. |
 | A copy of a save that was damaged, made before the game writes over it. It may hold reviews. | the same place: `got-through-game.corrupt-<time>` | "Reset progress" deletes them, and so does clearing the site or app data |
-| A test value, `1`, to find out whether saving works | the same place: `got-through-game.check` | it is removed at once |
+| A test value, `1`, to find out whether saving works | local storage, in the browser version only: `got-through-game.check` | it is removed at once |
 | The time spent and whether the hint was used, for a review that is not finished yet | the browser tab's session storage: `got-through-attempt:` and a name made of the kind of play, the case, the on-call run, the day and whether it is a retry. On a phone, only in memory. | the review is done, or the tab or app is closed |
 | The website's own files, for the offline copy | the browser's cache: `got-through-` and a version | a newer version replaces them, or the site data is cleared |
 
@@ -133,7 +133,7 @@ The site has no privacy page yet ([issue #85](https://github.com/jaxsonoles/revi
 
 > **Children**
 >
-> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab.
+> Got Through is written for high school and college students who know some Python. It does not ask anyone, of any age, for a name, an age, an email address or other contact details. There are no accounts, no ads and no analytics. Your progress is kept on your device. "Reset progress" deletes it there, but not a copy that you exported or shared. The time spent on a review you have not finished, and whether you asked for the hint, stay until you finish it or close the tab or the app.
 >
 > When you open or reload a page of the website, the company that hosts it receives what any site receives from a visit: your network address, the address of the page, and what your browser says about itself, such as its kind and version, the system it runs on and your languages.
 >
