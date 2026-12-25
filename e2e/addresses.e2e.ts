@@ -1,0 +1,105 @@
+import { shiftNumber } from '../lib/game/daily';
+import {
+  button,
+  caseWith,
+  dayWith,
+  expect,
+  expectReviewing,
+  heading,
+  openQueue,
+  readSave,
+  savedGame,
+  seed,
+  test,
+  text,
+} from './helpers';
+
+const { day } = dayWith(['caught', 'got-through', 'false-alarm']);
+const clean = caseWith(['clean-approve']);
+
+for (const id of ['no-such-case', '__proto__', 'constructor']) {
+  test(`/review/${id} says there is no such pull request, and leads back to the queue`, async ({ page, errors }) => {
+    errors.allow(/404/);
+    // Product bug, see the test below: the server's page and the game's page differ.
+    errors.allow(/React error #418/);
+    await seed(page, savedGame());
+    const response = await page.goto(`/review/${id}`);
+    expect(response?.status()).toBe(404);
+    await expect(heading(page, 'No pull request here', 1)).toBeVisible();
+    await expect(button(page, 'Approve')).toBeHidden();
+    await button(page, 'Go to the queue').click();
+    await expect(heading(page, 'Queue', 1)).toBeVisible();
+  });
+}
+
+// Product bug: the server answers with +not-found.html ("Nothing at this address"), the game draws "No pull
+// request here", and React throws the page away with error #418.
+test.fixme('an unknown review address opens without a script error', async ({ page, errors }) => {
+  errors.allow(/404/);
+  await seed(page, savedGame());
+  await page.goto('/review/no-such-case');
+  await expect(heading(page, 'No pull request here', 1)).toBeVisible();
+});
+
+for (const path of ['/no-such-page', '/review', '/tutorial/extra']) {
+  test(`${path} answers 404 and leads back to the queue`, async ({ page, errors }) => {
+    errors.allow(/404/);
+    await seed(page, savedGame());
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+    await expect(heading(page, 'Nothing at this address', 1)).toBeVisible();
+    await button(page, 'Go to the queue').click();
+    await expect(heading(page, 'Queue', 1)).toBeVisible();
+  });
+}
+
+// Product bug: tools/play.mjs looks for "practice/.html" and answers 404, with a script error on top.
+test.fixme('an address with a slash at the end opens the same screen', async ({ page }) => {
+  await seed(page, savedGame());
+  const response = await page.goto('/practice/');
+  expect(response?.status()).toBe(200);
+  await expect(heading(page, 'Practice', 1)).toBeVisible();
+});
+
+for (const [what, query] of [
+  ['a shift it is not in', 'mode=shift&pos=2'],
+  ['an on-call run that does not exist', 'mode=oncall&run=nope'],
+  ['a mode that does not exist', 'mode=nonsense'],
+] as const) {
+  test(`a link to a review in ${what} opens it as practice`, async ({ page }) => {
+    await seed(page, savedGame());
+    await page.goto(`/review/${clean.id}?${query}`);
+    await expectReviewing(page, clean);
+    await expect(text(page, 'From the library')).toBeVisible();
+    await button(page, 'Approve').click();
+    await expect.poll(async () => (await readSave(page)).state.reviews.map((r) => r.mode)).toEqual(['practice']);
+  });
+}
+
+// Product bug: a first attempt opened with ?retry=1 is called "Retry, no points" and then earns them.
+test.fixme('a retry link for a case never reviewed does not promise no points and then give them', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto(`/review/${clean.id}?retry=1`);
+  await expectReviewing(page, clean);
+  await expect(text(page, 'Retry, no points')).toBeHidden();
+  await button(page, 'Approve').click();
+  await expect(text(page, /^\+\d+ points$/)).toBeVisible();
+});
+
+test('a report for a day without a shift says so, and a broken date means today', async ({ page }) => {
+  await seed(page, savedGame());
+  await openQueue(page);
+  await page.goto('/report?day=2027-05-05');
+  await expect(text(page, 'There was no shift that day.')).toBeVisible();
+  await page.goto('/report?day=yesterday');
+  await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
+  await button(page, 'Go to the queue').click();
+  await expect(heading(page, 'Queue', 1)).toBeVisible();
+});
+
+// Product bug: 2026-99-99 passes the check and becomes "Shift 2731 report, Wed, Jun 7, 2034".
+test.fixme('a report for a date that does not exist means today', async ({ page }) => {
+  await seed(page, savedGame());
+  await page.goto('/report?day=2026-99-99');
+  await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
+});
