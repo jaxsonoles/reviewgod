@@ -33,6 +33,9 @@ const DAY_MS = 86_400_000;
 const length = (s: string) => [...s].length;
 const blank = (s: unknown) => typeof s !== 'string' || s.trim() === '';
 
+/** Whether no line is in the list twice. The same number on the other side is another line. */
+const allDifferent = (refs: LineRef[]) => refs.every((ref, i) => refs.findIndex((r) => sameRef(r, ref)) === i);
+
 /** Whether the player can tap this line: the diff view only gives removed lines `side: 'old'`. */
 function canTap(c: GameCase, ref: LineRef): boolean {
   return c.files.some((f) => f.hunks.some((h) => h.lines.some((l) => sameRef(refFor(f.path, l), ref))));
@@ -96,6 +99,8 @@ function problemsWith(c: GameCase): string[] {
   need(c.kind === 'bug', 'bad kind');
   need(c.category !== null && ALL_CATEGORIES.includes(c.category), 'bad category');
   need(c.answer.length >= 1 && c.answer.length <= 4, 'needs one to four answer lines');
+  need(allDifferent(c.answer), 'answer line is listed twice');
+  need(allDifferent(c.near), 'near line is listed twice');
   need(c.answer.every((ref) => canTap(c, ref)), 'answer line cannot be tapped');
   need(c.near.every((ref) => canTap(c, ref)), 'near line cannot be tapped');
   if (c.diagnosis === null) {
@@ -216,6 +221,7 @@ describe('the case rules', () => {
 
   const linesOf = (c: GameCase) => c.files.flatMap((f) => f.hunks.flatMap((h) => h.lines.map((l) => ({ path: f.path, ...l }))));
   const unchanged = (c: GameCase) => linesOf(c).find((l) => l.t === 'ctx')!;
+  const tappable = (c: GameCase) => c.files.flatMap((f) => f.hunks.flatMap((h) => h.lines.map((l) => refFor(f.path, l))));
   const bug = () => structuredClone(CASES.find((c) => c.kind === 'bug' && unchanged(c))!) as Bug;
   const clean = () => structuredClone(CASES.find((c) => c.kind === 'clean')!) as Clean;
 
@@ -265,13 +271,22 @@ describe('the case rules', () => {
     c.answer = [];
   });
   breaksBug('needs one to four answer lines', 'with five answers', (c) => {
-    c.answer = Array.from({ length: 5 }, () => c.answer[0]);
+    c.answer = tappable(c).slice(0, 5);
   });
   it('accept a bug case with four answers and the new side of an unchanged line', () => {
     const c = bug();
     const { path, n } = unchanged(c);
-    c.answer = Array.from({ length: 4 }, () => ({ path, side: 'new', line: n! }));
+    const line: LineRef = { path, side: 'new', line: n! };
+    c.answer = [line, ...tappable(c).filter((ref) => !sameRef(ref, line)).slice(0, 3)];
+    expect(c.answer).toHaveLength(4);
     expect(problemsWith(c)).toEqual([]);
+  });
+  breaksBug('answer line is listed twice', 'with the same answer line twice', (c) => {
+    c.answer = [c.answer[0], { ...c.answer[0] }];
+  });
+  breaksBug('near line is listed twice', 'with the same near line twice', (c) => {
+    const [line] = tappable(c);
+    c.near = [line, { ...line }];
   });
 
   breaksBug('no diagnosis', 'without a diagnosis', (c) => {
