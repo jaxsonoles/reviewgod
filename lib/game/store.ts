@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
 import { resolveShift, type SavedShift } from './daily';
 import { newRun, onCallState, type OnCallRun } from './oncall';
+import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
 import type { Review } from './stats';
 
@@ -48,6 +49,8 @@ export interface GameState extends PersistedGameState {
   startOnCall: () => void;
   finishOnCall: () => void;
   reset: () => void;
+  /** Saves the progress in memory over a save that could not be loaded. */
+  startNewSave: () => void;
 }
 
 const STORE_NAME = 'got-through-game';
@@ -354,39 +357,27 @@ function canUseAsyncStorage(): boolean {
   );
 }
 
-const safeAsyncStorage: StateStorage = {
+const asyncStorage: StateStorage = {
   getItem: async (name) => {
     if (!canUseAsyncStorage()) return null;
-    try {
-      return await AsyncStorage.getItem(name);
-    } catch {
-      return null;
-    }
+    return AsyncStorage.getItem(name);
   },
   setItem: async (name, value) => {
     if (!canUseAsyncStorage()) return;
-    try {
-      await AsyncStorage.setItem(name, value);
-    } catch {
-      // Ignore storage write errors (e.g. quota exceeded or private browsing).
-    }
+    await AsyncStorage.setItem(name, value);
   },
   removeItem: async (name) => {
     if (!canUseAsyncStorage()) return;
-    try {
-      await AsyncStorage.removeItem(name);
-    } catch {
-      // Ignore storage remove errors.
-    }
+    await AsyncStorage.removeItem(name);
   },
 };
 
 function parseSave(text: string): StorageValue<PersistedGameState> | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed) || !('state' in parsed)) return null;
+    if (!isRecord(parsed) || !isRecord(parsed.state)) return null;
     return {
-      state: parsed.state as PersistedGameState,
+      state: parsed.state as unknown as PersistedGameState,
       version: typeof parsed.version === 'number' ? parsed.version : undefined,
     };
   } catch {
@@ -394,44 +385,95 @@ function parseSave(text: string): StorageValue<PersistedGameState> | null {
   }
 }
 
+interface SaveRead {
+  text: string | null;
+  save: StorageValue<PersistedGameState> | null;
+  /** why there is no `save`, or null when it loaded or there is none yet */
+  problem: 'unreadable' | 'corrupt' | null;
+}
+
 /**
- * Storage that never throws and never overwrites another tab's progress: every write first reads what is
- * there and merges it in. `onBehind` runs when a write found progress that this tab does not have yet.
+ * Storage that never throws and never overwrites progress it has not seen. Every write first reads what is
+ * there and merges it in. If that fails, nothing is written until a read works or the player replaces their
+ * progress on purpose. Problems go to `useSaveStatus`. `onBehind` runs when a write found progress that
+ * this tab does not have yet.
  */
 export function createSafePersistStorage(
-  raw: StateStorage = safeAsyncStorage,
+  raw: StateStorage = asyncStorage,
   onBehind?: () => void,
 ): PersistStorage<PersistedGameState> {
   let queued: StorageValue<PersistedGameState> | null = null;
   let writing = false;
+  /** `replacedAt` of the last save this tab could read, or null while it has read none. */
+  let seen: number | null = null;
+  let backedUp: string | null = null;
+
+  const read = async (name: string): Promise<SaveRead> => {
+    let text: string | null = null;
+    // One retry: a failed or half-written read can be fine a moment later.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        text = await raw.getItem(name);
+      } catch {
+        continue;
+      }
+      const save = text === null ? null : parseSave(text);
+      if (text !== null && !save) continue;
+      seen = save ? sanitizePersisted(save.state).replacedAt : (seen ?? 0);
+      const { problem } = useSaveStatus.getState();
+      if (problem === 'unreadable' || problem === 'corrupt') reportSaveProblem(null);
+      return { text, save, problem: null };
+    }
+    return { text, save: null, problem: text === null ? 'unreadable' : 'corrupt' };
+  };
+
+  const backUp = async (name: string, text: string): Promise<void> => {
+    if (backedUp === text) return;
+    await raw.setItem(`${name}.corrupt-${Date.now()}`, text);
+    backedUp = text;
+  };
 
   const writeQueued = async (name: string): Promise<void> => {
-    const text = await raw.getItem(name);
+    const { text, save: stored, problem } = await read(name);
     // Taken after the read, so changes made while it ran are saved in the same write.
     const value = queued!;
     queued = null;
-    const stored = text === null ? null : parseSave(text);
+    // A reset (or a new save) made since the last good read: the player chose to give up what is stored.
+    const replaces = value.state.replacedAt > (seen ?? 0);
     let state = value.state;
+    if (problem) {
+      // A damaged save may be written over once this tab has loaded a good one, which it still has in memory.
+      if (!replaces && (problem === 'unreadable' || seen === null)) return reportSaveProblem(problem);
+      if (text !== null) {
+        try {
+          await backUp(name, text);
+        } catch (error) {
+          if (!replaces) throw error;
+        }
+      }
+    }
     if (stored) {
       // An old tab must not downgrade a save from a newer build. The two would also migrate it back and forth.
       const version = stored.version ?? STORE_VERSION;
-      if (version > STORE_VERSION) return;
+      if (version > STORE_VERSION && !replaces) return reportSaveProblem('outdated');
       state = mergeSaves(migrateSave(stored.state, version), value.state);
     }
     const next = JSON.stringify({ ...value, state });
     // Writing the same text again would wake the other tabs for nothing.
-    if (next !== text) await raw.setItem(name, next);
+    if (next !== text) {
+      await raw.setItem(name, next);
+      reportSaveProblem(null);
+      seen = state.replacedAt;
+    }
     if (stored && JSON.stringify(state) !== JSON.stringify(value.state)) onBehind?.();
   };
 
   return {
     getItem: async (name): Promise<StorageValue<PersistedGameState> | null> => {
-      try {
-        const text = await raw.getItem(name);
-        return text === null ? null : parseSave(text);
-      } catch {
-        return null;
-      }
+      const { save, problem } = await read(name);
+      // Once a save has loaded, a bad read costs nothing yet: progress is in memory and the next write retries.
+      if (problem && seen === null) reportSaveProblem(problem);
+      return save;
     },
     setItem: async (name, value) => {
       queued = value;
@@ -441,8 +483,8 @@ export function createSafePersistStorage(
         try {
           await writeQueued(name);
         } catch {
-          // Ignore storage errors. The next change saves everything again.
-          queued = null;
+          // For example a full disk or private browsing. The next change saves everything again.
+          reportSaveProblem('write');
         }
       }
       writing = false;
@@ -537,6 +579,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             replacedAt: replacementTime(state),
             editedAt: {},
           })),
+        startNewSave: () => set((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
       };
     },
     {

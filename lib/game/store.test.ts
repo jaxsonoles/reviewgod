@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { CASES } from './cases';
 import { dailyCases } from './daily';
+import { useSaveStatus } from './save-status';
 import { stats, type Review } from './stats';
 import { createGameStore, createSafePersistStorage, syncTabs, useGame, type GameStore } from './store';
 
@@ -50,6 +51,7 @@ afterEach(() => {
     replacedAt: 0,
     editedAt: {},
   });
+  useSaveStatus.setState({ problem: null });
 });
 
 const SAVE_KEY = 'got-through-game';
@@ -231,7 +233,7 @@ describe('useGame store', () => {
     );
     useGame.getState().finishOnCall();
     useGame.getState().setSetting('theme', 'light');
-    await Promise.resolve();
+    await settle();
     const snapshot = map.get('got-through-game');
     expect(snapshot).toBeDefined();
 
@@ -558,5 +560,148 @@ describe('two tabs on one save', () => {
     tab.getState().addReview(makeReview({ caseId: 'b' }));
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(caseIds(savedState(map).reviews)).toEqual(['a', 'b']);
+  });
+});
+
+describe('a save that cannot be read or written', () => {
+  const good = JSON.stringify({
+    version: 2,
+    state: { reviews: [makeReview({ caseId: 'saved' })], settings: { onboarded: true } },
+  });
+  const truncated = good.slice(0, -20);
+  const problem = () => useSaveStatus.getState().problem;
+  const backups = (map: Map<string, string>) =>
+    [...map].filter(([key]) => key.startsWith(`${SAVE_KEY}.corrupt-`)).map(([, text]) => text);
+
+  /** Storage whose reads throw while `failures` is above zero. */
+  function makeFlakyStorage(initial: string, failures: number) {
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: initial });
+    const flaky = { raw, map, failures };
+    const { getItem } = raw;
+    raw.getItem = async (name) => {
+      if (flaky.failures > 0) {
+        flaky.failures--;
+        throw new Error('read failed');
+      }
+      return getItem(name);
+    };
+    return flaky;
+  }
+
+  it('retries a read that throws once and keeps the save', async () => {
+    const { raw, map } = makeFlakyStorage(good, 1);
+    const tab = await openTab(raw);
+    expect(caseIds(tab.getState().reviews)).toEqual(['saved']);
+    expect(problem()).toBeNull();
+    tab.getState().openShift('2026-12-16');
+    await settle();
+    expect(caseIds(savedState(map).reviews)).toEqual(['saved']);
+  });
+
+  it('writes nothing while reads keep failing, then merges once one works', async () => {
+    const flaky = makeFlakyStorage(good, Infinity);
+    const tab = await openTab(flaky.raw);
+    expect(tab.getState().hydrated).toBe(true);
+    expect(problem()).toBe('unreadable');
+    tab.getState().addReview(makeReview({ caseId: 'new', at: 2000 }));
+    await settle();
+    expect([...flaky.map]).toEqual([[SAVE_KEY, good]]);
+
+    flaky.failures = 0;
+    tab.getState().openShift('2026-12-16');
+    await settle();
+    expect(problem()).toBeNull();
+    expect(caseIds(savedState(flaky.map).reviews)).toEqual(['saved', 'new']);
+    expect(caseIds(tab.getState().reviews)).toEqual(['saved', 'new']);
+    expect(tab.getState().settings.onboarded).toBe(true);
+  });
+
+  it('leaves a truncated save alone until the player starts a new one, and backs it up first', async () => {
+    for (const text of [truncated, 'null', '{"version":2,"state":null}']) {
+      const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: text });
+      const tab = await openTab(raw);
+      expect(problem()).toBe('corrupt');
+      tab.getState().addReview(makeReview({ caseId: 'new' }));
+      await settle();
+      expect(map.get(SAVE_KEY)).toBe(text);
+
+      const written: string[] = [];
+      const { setItem } = raw;
+      raw.setItem = (name, value) => (written.push(name), setItem(name, value));
+      tab.getState().startNewSave();
+      await settle();
+      expect(written).toHaveLength(2);
+      expect(written[1]).toBe(SAVE_KEY);
+      expect(backups(map)).toEqual([text]);
+      expect(caseIds(savedState(map).reviews)).toEqual(['new']);
+      expect(problem()).toBeNull();
+    }
+  });
+
+  it('lets a reset replace a save that cannot be read', async () => {
+    const flaky = makeFlakyStorage(good, Infinity);
+    const tab = await openTab(flaky.raw);
+    tab.getState().reset();
+    await settle();
+    expect(savedState(flaky.map).reviews).toEqual([]);
+  });
+
+  it('repairs a save that breaks after it was loaded, from memory', async () => {
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: good });
+    const tab = await openTab(raw);
+    map.set(SAVE_KEY, truncated);
+    await tab.persist.rehydrate();
+    expect(problem()).toBeNull();
+    tab.getState().addReview(makeReview({ caseId: 'new', at: 2000 }));
+    await settle();
+    expect(backups(map)).toEqual([truncated]);
+    expect(caseIds(savedState(map).reviews)).toEqual(['saved', 'new']);
+  });
+
+  it('does not write over a damaged save that could not be backed up', async () => {
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: good });
+    const tab = await openTab(raw);
+    map.set(SAVE_KEY, truncated);
+    const { setItem } = raw;
+    raw.setItem = async (name, value) => {
+      if (name !== SAVE_KEY) throw new Error('quota');
+      await setItem(name, value);
+    };
+    tab.getState().addReview(makeReview({ caseId: 'new' }));
+    await settle();
+    expect(map.get(SAVE_KEY)).toBe(truncated);
+    expect(problem()).toBe('write');
+    // giving up the damaged save on purpose works even without room for a copy
+    tab.getState().startNewSave();
+    await settle();
+    expect(caseIds(savedState(map).reviews)).toEqual(['saved', 'new']);
+  });
+
+  it('reports a failed write until one works', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const tab = await openTab(raw);
+    const { setItem } = raw;
+    raw.setItem = async () => {
+      throw new Error('quota');
+    };
+    tab.getState().addReview(makeReview({ caseId: 'a', at: 1000 }));
+    await settle();
+    expect(problem()).toBe('write');
+    raw.setItem = setItem;
+    tab.getState().addReview(makeReview({ caseId: 'b', at: 2000 }));
+    await settle();
+    expect(problem()).toBeNull();
+    expect(caseIds(savedState(map).reviews)).toEqual(['a', 'b']);
+  });
+
+  it('reports a save from a newer build, which a reset may still replace', async () => {
+    const newer = JSON.stringify({ version: 99, state: { reviews: [makeReview()] } });
+    const { raw, map } = makeMemoryStorage({ [SAVE_KEY]: newer });
+    const tab = await openTab(raw);
+    expect(problem()).toBe('outdated');
+    tab.getState().reset();
+    await settle();
+    expect(savedState(map).reviews).toEqual([]);
+    expect(problem()).toBeNull();
   });
 });
