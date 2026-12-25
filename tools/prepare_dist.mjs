@@ -1,27 +1,13 @@
 // Runs after `expo export` and before `make_sw.mjs`: prepares dist/ for Cloudflare Pages.
-// Copies +not-found.html to 404.html, writes _headers, and removes _sitemap.html and
-// duplicate route-group folders such as (tabs)/.
+// Copies +not-found.html to 404.html, removes _sitemap.html and duplicate route-group
+// folders such as (tabs)/, computes inline script hashes from the built pages, and writes _headers.
 import { copyFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectInlineScriptHashes, renderHeaders } from './headers.mjs';
 
-// Cloudflare Pages applies matching rules top to bottom and joins duplicate header names
-// with commas, so narrower cache rules must detach Cache-Control before replacing it.
-// Clean URLs (such as /practice or /review/<id>) are covered by /* alongside /, /index.html,
-// /sw.js and /manifest.json.
-export const HEADERS = `# Every page, the service worker and the manifest revalidate on each load.
-/*
-  Cache-Control: no-cache
-
-# Hashed bundles and assets never change at a given address.
-/_expo/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
-
-/assets/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
-`;
+export { renderHeaders } from './headers.mjs';
+export const HEADERS = renderHeaders();
 
 /**
  * Removes Expo route-group folders like `(tabs)/` anywhere inside `dir`.
@@ -48,7 +34,7 @@ function removeRouteGroups(dir, prefix = '', removed = []) {
 /**
  * Prepares a static Expo web export in `distDir` for Cloudflare Pages.
  * @param {string} distDir
- * @returns {{ removed: string[] }}
+ * @returns {{ removed: string[]; scriptHashes: string[] }}
  */
 export function prepareDist(distDir) {
   const notFound = join(distDir, '+not-found.html');
@@ -56,7 +42,6 @@ export function prepareDist(distDir) {
     throw new Error('Cannot write 404.html: +not-found.html is missing');
   }
   copyFileSync(notFound, join(distDir, '404.html'));
-  writeFileSync(join(distDir, '_headers'), HEADERS, 'utf8');
 
   const removed = [];
   const sitemap = join(distDir, '_sitemap.html');
@@ -66,7 +51,10 @@ export function prepareDist(distDir) {
   }
   removeRouteGroups(distDir, '', removed);
 
-  return { removed };
+  const scriptHashes = collectInlineScriptHashes(distDir);
+  writeFileSync(join(distDir, '_headers'), renderHeaders(scriptHashes), 'utf8');
+
+  return { removed, scriptHashes };
 }
 
 const isMain =
@@ -77,7 +65,7 @@ const isMain =
 
 if (isMain) {
   const dist = process.argv[2] ? resolve(process.argv[2]) : join(import.meta.dirname, '..', 'dist');
-  const { removed } = prepareDist(dist);
+  const { removed, scriptHashes } = prepareDist(dist);
   const cleaned = removed.length > 0 ? `, removed ${removed.join(', ')}` : '';
-  console.log(`Prepared export: wrote 404.html and _headers${cleaned}`);
+  console.log(`Prepared export: wrote 404.html and _headers (${scriptHashes.length} inline script hash${scriptHashes.length === 1 ? '' : 'es'})${cleaned}`);
 }

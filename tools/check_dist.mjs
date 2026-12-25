@@ -6,7 +6,10 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
+import { FOREVER, headersFor, inspectHtmlInline, parseCsp, parseHeaders } from './headers.mjs';
 import { extractHtmlAssets, extractRequiredAssets, toUrl } from './sw_manifest.mjs';
+
+export { headersFor, parseHeaders } from './headers.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -49,7 +52,7 @@ export function expectedPages(appDir, caseIds) {
 /** @param {string} dist @param {string[]} pages */
 export function checkFiles(dist, pages) {
   const files = new Set(listFiles(dist));
-  for (const f of ['index.html', 'sw.js', 'manifest.json', '+not-found.html', '404.html', '_headers', ...pages]) {
+  for (const f of ['index.html', 'sw.js', 'sw-register.js', 'manifest.json', '+not-found.html', '404.html', '_headers', ...pages]) {
     need(files.has(f), `${f} is missing`);
     need(readFileSync(join(dist, f), 'utf8').trim() !== '', `${f} is empty`);
   }
@@ -59,15 +62,9 @@ export function checkFiles(dist, pages) {
   }
 }
 
-/**
- * @typedef {{ kind: 'set'; name: string; value: string } | { kind: 'detach'; name: string }} HeaderEntry
- * @typedef {{ pattern: string; entries: HeaderEntry[] }} HeaderRule
- */
-
-const FOREVER = 'public, max-age=31536000, immutable';
 const NO_CACHE_PATHS = [
   '/', '/index.html', '/practice', '/about', '/licenses', '/review/some-case',
-  '/sw.js', '/manifest.json', '/404.html', '/no-such-page',
+  '/sw.js', '/sw-register.js', '/manifest.json', '/404.html', '/no-such-page',
 ];
 const IMMUTABLE_PATHS = [
   '/_expo/static/js/web/entry-abc123.js',
@@ -75,89 +72,143 @@ const IMMUTABLE_PATHS = [
   '/assets/node_modules/@fonts/Mono.abc.ttf',
 ];
 
-/**
- * Parses a Cloudflare Pages `_headers` file and checks its syntax and limits.
- * @param {string} text
- * @returns {HeaderRule[]}
- */
-export function parseHeaders(text) {
-  /** @type {HeaderRule[]} */
-  const rules = [];
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const num = i + 1;
-    need(line.length <= 2000, `_headers line ${num} is over Cloudflare Pages' 2000-character limit`);
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    if (!/^\s/.test(line)) {
-      need(trimmed.startsWith('/'), `_headers line ${num} path must start with /: ${trimmed}`);
-      need((trimmed.match(/\*/g) ?? []).length <= 1, `_headers line ${num} has more than one *: ${trimmed}`);
-      // Cloudflare Pages keeps only the last block of a repeated path, so the earlier headers are lost.
-      need(!rules.some((r) => r.pattern === trimmed), `_headers line ${num} repeats the path ${trimmed}`);
-      rules.push({ pattern: trimmed, entries: [] });
-    } else {
-      need(rules.length > 0, `_headers line ${num} has a header before any path`);
-      const current = rules[rules.length - 1];
-      if (trimmed.startsWith('!')) {
-        // Exactly one: Cloudflare Pages reads "!  Name" as a header called " Name", which is not a valid name.
-        need(/^! \S/.test(trimmed), `_headers line ${num} must put one space after !: ${trimmed}`);
-        const name = trimmed.slice(1).trim();
-        need(!name.includes(':'), `_headers line ${num} detach must name a header only: ${trimmed}`);
-        current.entries.push({ kind: 'detach', name: name.toLowerCase() });
-      } else {
-        const colon = trimmed.indexOf(':');
-        need(colon > 0, `_headers line ${num} is not a Header: value line: ${trimmed}`);
-        const name = trimmed.slice(0, colon).trim().toLowerCase();
-        const value = trimmed.slice(colon + 1).trim();
-        need(name !== '' && value !== '', `_headers line ${num} has an empty header name or value`);
-        current.entries.push({ kind: 'set', name, value });
-      }
-    }
-  }
-  need(rules.length > 0, '_headers has no rules');
-  need(rules.length <= 100, `_headers has ${rules.length} rules, over Cloudflare Pages' limit of 100`);
-  for (const rule of rules) need(rule.entries.length > 0, `_headers rule ${rule.pattern} has no headers`);
-  return rules;
-}
-
-/** @param {string} pattern */
-function patternToRegex(pattern) {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  const withParams = escaped.replace(/:[A-Za-z0-9_]+/g, '[^/]+');
-  return new RegExp(`^${withParams.replace(/\*/g, '.*')}$`);
-}
+const CSP_HASH = /^'sha(?:256|384|512)-[A-Za-z0-9+/=]+'$/;
+const CSP_NONCE = /^'nonce-[A-Za-z0-9+/=]+'$/;
+const STRICT_REFERRER_POLICIES = new Set([
+  'no-referrer',
+  'same-origin',
+  'strict-origin',
+  'strict-origin-when-cross-origin',
+]);
+const REQUIRED_DISABLED_PERMISSIONS = ['camera', 'geolocation', 'microphone', 'payment', 'usb'];
 
 /**
- * Computes the headers Cloudflare Pages sends for `pathname` by applying matching rules top to bottom.
- * @param {HeaderRule[]} rules
- * @param {string} pathname
- * @returns {Record<string, string>}
+ * Checks that a Content-Security-Policy header has every required directive and has not been weakened.
+ * @param {string | undefined} csp
+ * @param {string} path
+ * @returns {Map<string, string[]>}
  */
-export function headersFor(rules, pathname) {
-  /** @type {Map<string, string[]>} */
-  const values = new Map();
-  for (const rule of rules) {
-    if (!patternToRegex(rule.pattern).test(pathname)) continue;
-    for (const entry of rule.entries) {
-      if (entry.kind === 'detach') {
-        values.delete(entry.name);
-      } else {
-        const list = values.get(entry.name) ?? [];
-        list.push(entry.value);
-        values.set(entry.name, list);
-      }
+function checkCsp(csp, path) {
+  need(csp, `_headers must give ${path} Content-Security-Policy`);
+  const directives = parseCsp(csp);
+
+  /** @param {string} name @param {string[]} exact */
+  const needExact = (name, exact) => {
+    const tokens = directives.get(name);
+    need(tokens, `_headers ${path} Content-Security-Policy is missing ${name}`);
+    need(
+      tokens.length === exact.length && exact.every((t, i) => tokens[i] === t),
+      `_headers ${path} Content-Security-Policy must set ${name} ${exact.join(' ')} (got ${tokens.join(' ') || 'empty'})`,
+    );
+  };
+
+  needExact('default-src', ["'self'"]);
+  needExact('font-src', ["'self'"]);
+  needExact('connect-src', ["'self'"]);
+  needExact('manifest-src', ["'self'"]);
+  needExact('worker-src', ["'self'"]);
+  needExact('frame-ancestors', ["'none'"]);
+  needExact('base-uri', ["'self'"]);
+  needExact('form-action', ["'none'"]);
+  needExact('object-src', ["'none'"]);
+
+  const scriptSrc = directives.get('script-src');
+  need(scriptSrc && scriptSrc.length > 0, `_headers ${path} Content-Security-Policy is missing script-src`);
+  need(scriptSrc.includes("'self'"), `_headers ${path} Content-Security-Policy script-src must include 'self'`);
+  for (const token of scriptSrc) {
+    need(
+      token === "'self'" || CSP_HASH.test(token),
+      `_headers ${path} Content-Security-Policy script-src must not allow ${token}`,
+    );
+  }
+  for (const sub of ['script-src-elem', 'script-src-attr']) {
+    const tokens = directives.get(sub);
+    if (!tokens) continue;
+    for (const token of tokens) {
+      need(
+        token === "'self'" || token === "'none'" || CSP_HASH.test(token),
+        `_headers ${path} Content-Security-Policy ${sub} must not allow ${token}`,
+      );
     }
   }
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [name, list] of values) out[name] = list.join(', ');
-  return out;
+
+  const styleSrc = directives.get('style-src');
+  need(styleSrc && styleSrc.length > 0, `_headers ${path} Content-Security-Policy is missing style-src`);
+  need(styleSrc.includes("'self'"), `_headers ${path} Content-Security-Policy style-src must include 'self'`);
+  for (const token of styleSrc) {
+    need(
+      token === "'self'" || token === "'unsafe-inline'" || CSP_HASH.test(token),
+      `_headers ${path} Content-Security-Policy style-src must not allow ${token}`,
+    );
+  }
+
+  const imgSrc = directives.get('img-src');
+  need(imgSrc && imgSrc.length > 0, `_headers ${path} Content-Security-Policy is missing img-src`);
+  need(imgSrc.includes("'self'"), `_headers ${path} Content-Security-Policy img-src must include 'self'`);
+  for (const token of imgSrc) {
+    need(
+      token === "'self'" || token === 'data:',
+      `_headers ${path} Content-Security-Policy img-src must not allow ${token}`,
+    );
+  }
+
+  return directives;
+}
+
+/**
+ * Checks that all required non-CSP security headers are present and not weakened on `path`.
+ * @param {Record<string, string>} headers
+ * @param {string} path
+ */
+function checkSecurityHeaders(headers, path) {
+  const hsts = headers['strict-transport-security'];
+  need(hsts, `_headers must give ${path} Strict-Transport-Security`);
+  const maxAge = hsts.match(/(?:^|;)\s*max-age=(\d+)(?:\s*;|$)/i);
+  need(
+    maxAge && Number(maxAge[1]) >= 31536000 && /(?:^|;)\s*includeSubDomains(?:\s*;|$)/i.test(hsts),
+    `_headers must give ${path} Strict-Transport-Security with max-age>=31536000 and includeSubDomains (got ${hsts})`,
+  );
+
+  const xcto = headers['x-content-type-options'];
+  need(xcto?.toLowerCase() === 'nosniff', `_headers must give ${path} X-Content-Type-Options: nosniff (got ${xcto ?? 'none'})`);
+
+  const xfo = headers['x-frame-options'];
+  need(xfo?.toUpperCase() === 'DENY', `_headers must give ${path} X-Frame-Options: DENY (got ${xfo ?? 'none'})`);
+
+  const referrer = headers['referrer-policy'];
+  need(
+    referrer && STRICT_REFERRER_POLICIES.has(referrer.toLowerCase()),
+    `_headers must give ${path} a strict Referrer-Policy (got ${referrer ?? 'none'})`,
+  );
+
+  const permissions = headers['permissions-policy'];
+  need(permissions, `_headers must give ${path} Permissions-Policy`);
+  const features = new Set(
+    permissions
+      .split(',')
+      .map((p) => p.trim().toLowerCase().replace(/\s+/g, ''))
+      .filter(Boolean),
+  );
+  for (const feature of REQUIRED_DISABLED_PERMISSIONS) {
+    need(
+      features.has(`${feature}=()`),
+      `_headers ${path} Permissions-Policy must disable ${feature}=() (got ${permissions})`,
+    );
+  }
+
+  const coop = headers['cross-origin-opener-policy'];
+  need(
+    coop?.toLowerCase() === 'same-origin',
+    `_headers must give ${path} Cross-Origin-Opener-Policy: same-origin (got ${coop ?? 'none'})`,
+  );
 }
 
 /** @param {string} dist */
 export function checkHeaders(dist) {
   const rules = parseHeaders(readFileSync(join(dist, '_headers'), 'utf8'));
+  /** @type {Set<string>} */
+  const policyScriptHashes = new Set();
+
   for (const path of NO_CACHE_PATHS) {
     const cc = headersFor(rules, path)['cache-control'];
     need(cc === 'no-cache', `_headers must give ${path} Cache-Control: no-cache (got ${cc ?? 'none'})`);
@@ -166,6 +217,78 @@ export function checkHeaders(dist) {
     const cc = headersFor(rules, path)['cache-control'];
     need(cc === FOREVER, `_headers must give ${path} Cache-Control: ${FOREVER} (got ${cc ?? 'none'})`);
   }
+  for (const path of [...NO_CACHE_PATHS, ...IMMUTABLE_PATHS]) {
+    const headers = headersFor(rules, path);
+    const directives = checkCsp(headers['content-security-policy'], path);
+    for (const t of directives.get('script-src') ?? []) {
+      if (CSP_HASH.test(t)) policyScriptHashes.add(t);
+    }
+    checkSecurityHeaders(headers, path);
+  }
+
+  // Every exported HTML page must run cleanly under its own effective CSP (both at its .html
+  // address and at its clean URL), and every script hash in _headers must match an inline script
+  // that is actually present in the export.
+  /** @type {Set<string>} */
+  const usedScriptHashes = new Set();
+  for (const page of listFiles(dist).filter((f) => f.endsWith('.html'))) {
+    const htmlUrl = toUrl(page);
+    const urls = [htmlUrl];
+    if (page === 'index.html') urls.push('/');
+    else if (page !== '+not-found.html' && page !== '404.html') urls.push(htmlUrl.replace(/\.html$/, ''));
+
+    const inline = inspectHtmlInline(readFileSync(join(dist, page), 'utf8'));
+    need(
+      inline.eventHandlers.length === 0,
+      `${page} has inline event handler ${inline.eventHandlers[0]}, which Content-Security-Policy would block`,
+    );
+    need(
+      inline.javascriptUrls.length === 0,
+      `${page} has a javascript: URL in ${inline.javascriptUrls[0]}, which Content-Security-Policy would block`,
+    );
+    for (const script of inline.inlineScripts) usedScriptHashes.add(script.hash);
+
+    for (const url of urls) {
+      const headers = headersFor(rules, url);
+      const directives = checkCsp(headers['content-security-policy'], url);
+      const scriptSrc = directives.get('script-src') ?? [];
+      const allowedScriptHashes = new Set(scriptSrc.filter((t) => CSP_HASH.test(t)));
+      for (const h of allowedScriptHashes) policyScriptHashes.add(h);
+
+      const styleSrc = directives.get('style-src') ?? [];
+      const allowedStyleHashes = new Set(styleSrc.filter((t) => CSP_HASH.test(t)));
+      // In CSP Level 2+, any hash or nonce in style-src causes browsers to ignore 'unsafe-inline'.
+      const styleAllowsUnsafeInline =
+        styleSrc.includes("'unsafe-inline'") && !styleSrc.some((t) => CSP_HASH.test(t) || CSP_NONCE.test(t));
+
+      for (const script of inline.inlineScripts) {
+        need(
+          allowedScriptHashes.has(script.hash),
+          `${page} has an inline script (${script.hash}) that Content-Security-Policy would block at ${url}`,
+        );
+      }
+      if (!styleAllowsUnsafeInline) {
+        for (const style of inline.inlineStyles) {
+          need(
+            allowedStyleHashes.has(style.hash),
+            `${page} has an inline style (${style.hash}) that Content-Security-Policy would block at ${url}`,
+          );
+        }
+        need(
+          !inline.hasStyleAttr,
+          `${page} has an inline style attribute that Content-Security-Policy would block at ${url}`,
+        );
+      }
+    }
+  }
+
+  for (const hash of policyScriptHashes) {
+    need(
+      usedScriptHashes.has(hash),
+      `_headers script-src lists ${hash}, which does not match any inline script in the export`,
+    );
+  }
+
   return rules;
 }
 
@@ -180,6 +303,15 @@ export function checkServiceWorker(dist) {
     new Script(source, { filename: 'sw.js' });
   } catch (err) {
     throw new Error(`sw.js is not valid JavaScript: ${err instanceof Error ? err.message : err}`);
+  }
+  const registerPath = join(dist, 'sw-register.js');
+  if (existsSync(registerPath)) {
+    const regSource = readFileSync(registerPath, 'utf8');
+    try {
+      new Script(regSource, { filename: 'sw-register.js' });
+    } catch (err) {
+      throw new Error(`sw-register.js is not valid JavaScript: ${err instanceof Error ? err.message : err}`);
+    }
   }
   const list = (/** @type {string} */ name) => {
     const m = source.match(new RegExp(`^const ${name} = new Set\\((\\[.*\\])\\);$`, 'm'));

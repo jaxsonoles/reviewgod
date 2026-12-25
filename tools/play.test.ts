@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import { hashInlineContent, renderHeaders } from './headers.mjs';
 import { createHandler, resolveFile } from './play.mjs';
 
 const FOREVER = 'public, max-age=31536000, immutable';
@@ -26,9 +27,10 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'got-through-play-'));
   dist = join(root, 'dist');
   for (const f of ['secret.txt', 'secret.html', 'index.html', 'dist.html', 'dist-old/secret.txt']) write(f, 'SECRET');
-  for (const f of ['index.html', 'practice.html', '404.html', '+not-found.html', '_headers', 'review/some-case.html', 'guide/index.html', 'sw.js',
+  for (const f of ['index.html', 'practice.html', '404.html', '+not-found.html', 'review/some-case.html', 'guide/index.html', 'sw.js',
     'manifest.json', 'favicon.ico', 'icon-192.png', 'logo.svg', 'data.bin', 'with space.txt', 'both.html', 'both/index.html',
     ENTRY, '_expo/static/css/global-abc.css', 'assets/font.ttf', 'assets/font.woff2']) write(`dist/${f}`);
+  write('dist/_headers', renderHeaders());
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -167,6 +169,43 @@ describe('answering a request', () => {
       const { status, text } = await raw(port, path);
       expect({ path, status }).toEqual({ path, status: 404 });
       expect(text).not.toContain('SECRET');
+    }
+  });
+
+  it('sends the CSP and security headers from _headers on pages, assets, and 404 responses', async () => {
+    const port = await start();
+    for (const [path, status] of [['/', 200], [`/${ENTRY}`, 200], ['/nope', 404]] as const) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect(res.status).toBe(status);
+      expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('strict-transport-security')).toContain('max-age=31536000');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('x-frame-options')).toBe('DENY');
+      expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+      expect(res.headers.get('permissions-policy')).toContain('camera=()');
+      expect(res.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+      await res.text();
+    }
+  });
+
+  it('picks up updated _headers when the export is rebuilt', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'got-through-play-headers-'));
+    try {
+      writeFileSync(join(dir, 'index.html'), '<html>ok</html>');
+      writeFileSync(join(dir, '404.html'), '<html>404</html>');
+      writeFileSync(join(dir, '_headers'), renderHeaders());
+      const port = await start(undefined, dir);
+      const first = await fetch(`http://127.0.0.1:${port}/`);
+      const hash = hashInlineContent('globalThis.__EXPO_ROUTER_HYDRATE__=true;');
+      expect(first.headers.get('content-security-policy')).not.toContain(hash);
+      await first.text();
+
+      writeFileSync(join(dir, '_headers'), renderHeaders([hash]));
+      const second = await fetch(`http://127.0.0.1:${port}/`);
+      expect(second.headers.get('content-security-policy')).toContain(hash);
+      await second.text();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

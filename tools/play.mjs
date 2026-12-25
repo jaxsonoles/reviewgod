@@ -1,11 +1,12 @@
 // Serves the built game from dist/ on your computer and your phone (same Wi-Fi).
 //   node tools/play.mjs [dist folder]
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { FOREVER, headersFor, parseHeaders } from './headers.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -46,6 +47,36 @@ export function resolveFile(dist, pathname) {
  */
 export function createHandler(distDir, { open = createReadStream } = {}) {
   const dist = resolve(distDir);
+  const headersPath = join(dist, '_headers');
+  /** @type {{ raw: string; rules: import('./headers.mjs').HeaderRule[] } | null} */
+  let cachedHeaders = null;
+
+  function loadRules() {
+    try {
+      const raw = readFileSync(headersPath, 'utf8');
+      if (cachedHeaders && cachedHeaders.raw === raw) {
+        return cachedHeaders.rules;
+      }
+      const rules = parseHeaders(raw);
+      cachedHeaders = { raw, rules };
+      return rules;
+    } catch {
+      cachedHeaders = null;
+      return null;
+    }
+  }
+
+  /** @param {string} pathname @param {boolean} isHit */
+  function responseHeaders(pathname, isHit) {
+    const rules = loadRules();
+    if (rules) {
+      // Missing pages serve 404.html; evaluate headers for /404.html so missing hashed assets are never cached forever.
+      return headersFor(rules, isHit ? pathname : '/404.html');
+    }
+    const hashed = pathname.startsWith('/_expo/') || pathname.startsWith('/assets/');
+    return { 'cache-control': isHit && hashed ? FOREVER : 'no-cache' };
+  }
+
   return (req, res) => {
     let pathname;
     try {
@@ -56,18 +87,22 @@ export function createHandler(distDir, { open = createReadStream } = {}) {
     }
     const hit = resolveFile(dist, pathname);
     const file = hit ?? join(dist, '404.html');
-    const hashed = pathname.startsWith('/_expo/') || pathname.startsWith('/assets/');
     const stream = open(file);
     // Answer only once the file is open: it can vanish at any moment while dist/ is being rebuilt.
     stream.once('open', () => {
       res.writeHead(hit ? 200 : 404, {
-        'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-        'Cache-Control': hit && hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+        ...responseHeaders(pathname, Boolean(hit)),
+        'content-type': types[extname(file)] ?? 'application/octet-stream',
       });
       pipeline(stream, res, () => {});
     });
     stream.on('error', () => {
-      if (!res.headersSent) res.writeHead(hit ? 503 : 404, { 'Cache-Control': 'no-cache' }).end();
+      if (!res.headersSent) {
+        res.writeHead(hit ? 503 : 404, {
+          ...responseHeaders('/404.html', false),
+          'cache-control': 'no-cache',
+        }).end();
+      }
     });
   };
 }
