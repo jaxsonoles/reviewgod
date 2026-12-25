@@ -129,6 +129,18 @@ describe('stats', () => {
     ]);
   });
 
+  it('has no catch rate for a player who has only seen clean cases', () => {
+    const clean = ['a-4', 'x-clean'].map((caseId) =>
+      makeReview({ caseId, day: '2026-12-16', verdict: 'clean-approve', diagnosisCorrect: null, points: 100 }),
+    );
+    const alarm = makeReview({ caseId: 'y-clean', day: '2026-12-16', verdict: 'false-alarm', points: 0 });
+    expect(stats(clean, '2026-12-16', FIXTURE_POOL)).toMatchObject({ reviewed: 2, caught: 0, catchRate: null, uptime: 1, byCategory: [] });
+    expect(stats([...clean, alarm], '2026-12-16', FIXTURE_POOL)).toMatchObject({ catchRate: null, uptime: 2 / 3, falseAlarms: 1 });
+    // One bug is enough for a rate, and a missed one makes it zero, not nothing.
+    const missed = makeReview({ caseId: 'a-0', day: '2026-12-16', verdict: 'got-through', points: 0 });
+    expect(stats([...clean, missed], '2026-12-16', FIXTURE_POOL).catchRate).toBe(0);
+  });
+
   it('decides first attempts by the order reviews were recorded, so setting the clock back farms nothing', () => {
     // A shift miss, then the device clock is set back and the case retried in practice.
     const miss = makeReview({ caseId: 'a-0', day: '2026-12-16', at: 5000, verdict: 'got-through', points: 0 });
@@ -310,6 +322,26 @@ describe('uptimeStrip', () => {
       { day: '2026-12-18', state: 'down', good: 3, total: 5 },
       { day: '2026-12-19', state: 'none', good: 0, total: 0 },
       { day: '2026-12-20', state: 'partial', good: 2, total: 3 },
+    ]);
+  });
+
+  it.each([
+    ['ok', ['caught', 'close', 'clean-approve', 'caught', 'close'], 5],
+    ['degraded', ['wrong-line', 'wrong-line', 'wrong-line', 'wrong-line', 'wrong-line'], 0],
+    ['degraded', ['caught', 'caught', 'caught', 'caught', 'wrong-line'], 4],
+    ['degraded', ['caught', 'caught', 'caught', 'caught', 'got-through'], 4],
+    ['degraded', ['caught', 'caught', 'caught', 'caught', 'false-alarm'], 4],
+    ['degraded', ['wrong-line', 'wrong-line', 'wrong-line', 'wrong-line', 'got-through'], 0],
+    ['down', ['caught', 'caught', 'caught', 'got-through', 'false-alarm'], 3],
+    ['down', ['caught', 'caught', 'caught', 'got-through', 'got-through'], 3],
+    ['down', ['false-alarm', 'false-alarm', 'false-alarm', 'false-alarm', 'false-alarm'], 0],
+    // however bad, a day is only judged once it is finished
+    ['partial', ['got-through', 'got-through', 'got-through', 'got-through'], 0],
+    ['partial', ['caught', 'caught', 'caught', 'caught'], 4],
+  ] as [string, Verdict[], number][])('is %s for a shift of %j', (state, verdicts, good) => {
+    const day = '2026-12-16';
+    expect(uptimeStrip(makeShiftReviews(day, 's', verdicts), day, 1, FIXTURE_POOL)).toEqual([
+      { day, state: state as 'ok', good, total: verdicts.length },
     ]);
   });
 
