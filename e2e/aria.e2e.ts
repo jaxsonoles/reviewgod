@@ -203,7 +203,8 @@ test('the hidden words, the number and the sign of a line are kept out of a copy
   const parts = {
     words: page.getByText(/^Line \d+, added/).first(),
     number: page.locator('.text-diff-gutter').first(),
-    sign: page.locator('.text-diff-add-sign').first(),
+    // The file's header has the colour of the sign too, for its count of lines.
+    sign: page.locator('.text-diff-add-sign.w-5').first(),
   };
   for (const [name, part] of Object.entries(parts)) {
     await expect(part, name).toBeAttached();

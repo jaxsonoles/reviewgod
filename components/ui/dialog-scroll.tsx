@@ -8,10 +8,11 @@ import { Platform, View, type ViewProps } from 'react-native';
  * it gives way: the box of `DialogScroll`, or a ScrollView, down to about two lines. If that is still too high, as with
  * large text on a small screen, the whole dialog scrolls. A low screen is used in full, whatever limit of its own a
  * dialog has, and on a very low one, such as a window at 400% zoom, less room is left empty. The space around things is
- * in pixels, so that it does not grow with the text and take the room for it.
+ * in pixels, so that it does not grow with the text and take the room for it. Only above and below on a very low screen
+ * it still grows: with 16 pixels there, the cross lies over the box of the title at 200% text.
  */
 export const FIT_SCREEN = Platform.select({
-  web: 'max-h-full web:max-w-[calc(100%-32px)] shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-[16px]',
+  web: 'max-h-full web:max-w-[calc(100%-32px)] shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-4',
 });
 
 const SetLeast = React.createContext<(height: number) => void>(() => {});
