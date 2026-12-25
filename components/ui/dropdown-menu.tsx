@@ -105,6 +105,28 @@ function useByMouse() {
   return [byMouse, setByMouse] as const;
 }
 
+/**
+ * The box of an open menu. It is drawn only while the menu is open, so each opening starts without the mouse:
+ * a menu that was closed with the mouse and is opened again by a screen reader or by voice shows its ring.
+ */
+function MenuBox({ className, onPointerMove, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const [byMouse, setByMouse] = useByMouse();
+  return (
+    <DropdownMenuPrimitive.Content
+      {...props}
+      className={cn(className, Platform.select({ web: byMouse && '[&_[role^=menuitem]]:outline-none!' }))}
+      onPointerMove={Platform.select({
+        web: (event: Parameters<NonNullable<typeof onPointerMove>>[0]) => {
+          // A finger that scrolls the list is not a mouse, and moves no focus.
+          if (event.nativeEvent.pointerType === 'mouse') setByMouse(true);
+          onPointerMove?.(event);
+        },
+        default: onPointerMove,
+      })}
+    />
+  );
+}
+
 function DropdownMenuContent({
   className,
   overlayClassName,
@@ -116,7 +138,6 @@ function DropdownMenuContent({
     overlayClassName?: string;
     portalHost?: string;
   }) {
-  const [byMouse, setByMouse] = useByMouse();
   return (
     <DropdownMenuPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>
@@ -134,20 +155,18 @@ function DropdownMenuContent({
           asChild={Platform.OS !== 'web'}>
           <NativeOnlyAnimatedView entering={FadeIn.reduceMotion(ReduceMotion.System)} as="Pressable">
             <TextClassContext.Provider value="text-popover-foreground">
-              <DropdownMenuPrimitive.Content
+              <MenuBox
                 className={cn(
                   'bg-popover border-border min-w-[8rem] flex-col overflow-hidden rounded-md border p-1 shadow-lg shadow-black/5',
                   Platform.select({
                     web: cn(
                       'animate-in fade-in-0 zoom-in-95 max-h-(--radix-dropdown-menu-content-available-height) origin-(--radix-dropdown-menu-content-transform-origin) z-50 cursor-default',
                       props.side === 'bottom' && 'slide-in-from-top-2',
-                      props.side === 'top' && 'slide-in-from-bottom-2',
-                      byMouse && '[&_[role^=menuitem]]:outline-none!'
+                      props.side === 'top' && 'slide-in-from-bottom-2'
                     ),
                   }),
                   className
                 )}
-                onPointerMove={Platform.select({ web: () => setByMouse(true) })}
                 {...props}
               />
             </TextClassContext.Provider>

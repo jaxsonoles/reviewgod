@@ -81,8 +81,14 @@ for (const theme of THEMES) {
       });
 
     describe('shows the focus', () => {
-      for (const front of new Set([FOCUS_RING, FOCUS_RING_INSET].flatMap((ring) => used(ring!, 'outline').filter((c) => c.startsWith('ring')))))
-        for (const place of RING_ON) stands(front, place);
+      const colours = themeColours(theme);
+      // Each ring by itself, and any colour of the theme: a ring must not pass on the colour of the other, or by
+      // having a colour this test does not know.
+      for (const [name, ring] of [['the ring outside', FOCUS_RING], ['the ring inside', FOCUS_RING_INSET]] as const) {
+        const fronts = used(ring!, 'outline').filter((c) => colours.has(c.split('/')[0]));
+        it(`${name} has one colour of the theme`, () => expect(fronts).toHaveLength(1));
+        for (const front of fronts) for (const [where, ...back] of RING_ON) stands(front, [`${where}, ${name}`, ...back]);
+      }
     });
 
     describe('shows where the keyboard is in the diff', () => {

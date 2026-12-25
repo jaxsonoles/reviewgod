@@ -361,4 +361,20 @@ test('a menu shows the ring for the keyboard, not for the mouse', async ({ page 
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
   await expect(items.first()).toHaveCSS('outline-style', 'solid');
+  // A finger that scrolls the list is not a mouse: it moves no focus, so the ring stays.
+  await items.nth(2).dispatchEvent('pointermove', { pointerType: 'touch', bubbles: true });
+  await expect(items.first()).toBeFocused();
+  await expect(items.first()).toHaveCSS('outline-style', 'solid');
+  // What the menu's box has while the mouse is in use.
+  const ringsOff = page.locator('[class*="menuitem]]:outline-none"]');
+  // A menu that was closed with the mouse starts again without it. A screen reader or a voice command opens a menu
+  // with no key press, and its items must show the ring then.
+  await items.nth(1).hover();
+  await expect(items.nth(1)).toHaveCSS('outline-style', 'none');
+  await expect(ringsOff).toHaveCount(1);
+  await items.nth(1).click();
+  await expect(page.getByRole('menu')).toBeHidden();
+  await page.getByRole('button', { name: /^Repository: / }).click();
+  await expect(items.first()).toBeVisible();
+  await expect(ringsOff).toHaveCount(0);
 });
