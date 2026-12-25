@@ -211,7 +211,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }
     test.describe(`with text of ${size}%, set ${how}, on a screen of ${viewport.width}×${viewport.height}`, () => {
       test.use({ viewport });
 
-      for (const way of WAYS.slice(0, 1)) {
+      for (const way of WAYS) {
         test(`${way.what}: all of it is readable, inside its box and in reach`, async ({ page }) => {
           await set(page, size);
           await toVerdict(page, way);

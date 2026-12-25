@@ -16,7 +16,7 @@ import type { Rank } from '@/lib/game/stats';
 import { BadgeCheck } from 'lucide-react-native';
 import { Platform, View } from 'react-native';
 import Animated, { ReduceMotion, ZoomIn } from 'react-native-reanimated';
-import { NOTICE_IN } from './notice';
+import { NOTICE_IN, NOTICE_WORDS } from './notice';
 
 interface RankUpProps {
   rank: Rank;
@@ -33,18 +33,19 @@ export function RankUp({ rank, open, onOpenChange }: RankUpProps) {
         role="status"
         aria-live="polite"
         className="bg-popover border-border flex-row flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5">
-        <View className="min-w-40 flex-1 flex-row items-center gap-3">
+        {/* In pixels: with large text, 10rem would be wider than the card. */}
+        <View className="min-w-[160px] flex-1 flex-row flex-wrap items-center gap-3">
           <View className="bg-accent size-9 items-center justify-center rounded-lg">
             <Icon as={BadgeCheck} className="text-accent-foreground size-5" />
           </View>
-          <View className="min-w-0 flex-1">
+          <View className={NOTICE_WORDS}>
             <Text className="text-muted-foreground text-xs">Promotion</Text>
             <Text className="font-sans-semibold text-sm">{rank.title}</Text>
           </View>
         </View>
         <DialogTrigger asChild>
-          <Button variant="outline">
-            <Text>See your new rank</Text>
+          <Button variant="outline" className="h-auto min-h-11 max-w-full">
+            <Text className="shrink text-center">See your new rank</Text>
           </Button>
         </DialogTrigger>
       </Animated.View>
