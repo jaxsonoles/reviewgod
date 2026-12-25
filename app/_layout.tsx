@@ -46,8 +46,9 @@ export default function RootLayout() {
           ) : null}
           <ThemeSync />
           <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-          <SaveNotice />
-          <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
+          <SaveNotice>
+            <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
+          </SaveNotice>
           <PortalHost />
         </ThemeProvider>
       </SafeAreaProvider>
