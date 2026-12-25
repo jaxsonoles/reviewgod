@@ -11,7 +11,7 @@ import { Platform, View, type ViewProps } from 'react-native';
  * in pixels, so that it does not grow with the text and take the room for it.
  */
 export const FIT_SCREEN = Platform.select({
-  web: 'max-h-full web:max-w-[calc(100%-32px)] shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-4',
+  web: 'max-h-full web:max-w-[calc(100%-32px)] shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-[16px]',
 });
 
 const SetLeast = React.createContext<(height: number) => void>(() => {});

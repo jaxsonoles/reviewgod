@@ -196,19 +196,25 @@ test.describe('the diff after the verdict', () => {
 });
 
 // Chromium takes both spellings for one, so this reads the style sheets as they are sent.
-test('the hidden words of a line are kept out of a copy in Safari too', async ({ page }) => {
+test('the hidden words, the number and the sign of a line are kept out of a copy in Safari too', async ({ page }) => {
   await seed(page, savedGame());
   await page.goto(`/review/${item.id}`);
   await decide(page, item, decisionFor(item, 'wrong-line')!);
-  const words = page.getByText(/^Line \d+, added/).first();
-  await expect(words).toBeAttached();
-  const rules = await words.evaluate(async (el) => {
-    const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => fetch(link.href).then((r) => r.text()));
-    const own = (await Promise.all(sheets)).join('\n').matchAll(/([^{}]+)\{([^{}]*)\}/g);
-    return [...own].filter(([, selector]) => /^\.[^\s,>:]*(?:\\:[^\s,>:]*)*$/.test(selector) && el.matches(selector)).map(([, , body]) => body);
-  });
-  expect(rules.join(';').split(';')).toContain('user-select:none');
-  expect(rules.join(';').split(';')).toContain('-webkit-user-select:none');
+  const parts = {
+    words: page.getByText(/^Line \d+, added/).first(),
+    number: page.locator('.text-diff-gutter').first(),
+    sign: page.locator('.text-diff-add-sign').first(),
+  };
+  for (const [name, part] of Object.entries(parts)) {
+    await expect(part, name).toBeAttached();
+    const rules = await part.evaluate(async (el) => {
+      const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => fetch(link.href).then((r) => r.text()));
+      const own = (await Promise.all(sheets)).join('\n').matchAll(/([^{}]+)\{([^{}]*)\}/g);
+      return [...own].filter(([, selector]) => /^\.[^\s,>:]*(?:\\:[^\s,>:]*)*$/.test(selector) && el.matches(selector)).map(([, , body]) => body);
+    });
+    expect(rules.join(';').split(';'), name).toContain('user-select:none');
+    expect(rules.join(';').split(';'), name).toContain('-webkit-user-select:none');
+  }
 });
 
 // A name on an element and the same words in it are both handed over, and a screen reader may read both.
@@ -241,6 +247,9 @@ test('nothing but a control says its name and then the same words again', async 
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    // These two have their heading before the save is read, and the grey boxes in its place are not marked as busy.
+    if (path === '/you') await expect(page.getByRole('listitem').first()).toBeVisible();
+    if (path.startsWith('/report')) await expect(button(page, 'Share')).toBeVisible();
     expect(await twice(), path).toEqual([]);
   }
   await decide(page, item, decisionFor(item, 'wrong-line')!);

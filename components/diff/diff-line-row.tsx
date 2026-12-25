@@ -10,6 +10,8 @@ import type { ModelLine } from './diff-model';
 const ROW_BG = { ctx: '', add: 'bg-diff-add', del: 'bg-diff-del' } as const;
 const GUTTER_BG = { ctx: '', add: 'bg-diff-add-gutter', del: 'bg-diff-del-gutter' } as const;
 const SIGN = { ctx: ' ', add: '+', del: '-' } as const;
+/** Line numbers and signs are not copied with the code. Safari needs a prefix for that, which the build drops from `select-none`. */
+const NOT_COPIED = Platform.select({ web: 'select-none [-webkit-user-select:none]', default: 'select-none' });
 const HINT = {
   add: 'Leaves a blocking comment on this line',
   remove: 'Removes your comment from this line',
@@ -74,7 +76,8 @@ export const DiffLineRow = React.memo(function DiffLineRow({
       </View>
       <Text
         className={cn(
-          'w-5 select-none py-[3px] text-center font-mono text-[13px] leading-5',
+          'w-5 py-[3px] text-center font-mono text-[13px] leading-5',
+          NOT_COPIED,
           line.t === 'add' && 'text-diff-add-sign',
           line.t === 'del' && 'text-diff-del-sign'
         )}
@@ -140,7 +143,7 @@ function Gutter({ value, width }: { value: number | null; width: number }) {
     <Text
       aria-hidden
       style={{ width }}
-      className="text-diff-gutter select-none pr-2 text-right font-mono text-[12px] leading-5">
+      className={cn('text-diff-gutter pr-2 text-right font-mono text-[12px] leading-5', NOT_COPIED)}>
       {value ?? ''}
     </Text>
   );
