@@ -151,13 +151,21 @@ describe('the title and the landmarks of a page', () => {
     );
   });
 
+  it('must be the same on 404.html as on the page it is a copy of', () => {
+    const dir = fakeExport({ '404.html': page('index.html') });
+    expect(() => checkTitlesAndLandmarks(dir)).toThrow('404.html has the title "index.html - Got Through" and +not-found.html has "+not-found.html - Got Through"');
+  });
+
   it('must include one main part, a link to it and a name for the navigation', () => {
     const broken: [string, (html: string) => string][] = [
       ['has 0 main landmarks', (h) => h.replace(/<(\/?)main/g, '<$1div')],
       ['has 2 main landmarks', (h) => h.replace('</main>', '</main><main></main>')],
+      ['has 2 main landmarks', (h) => h.replace('</main>', '</main><div class="x" role="main"></div>')],
       ['does not lead to', (h) => h.replace('<main id="content">', '<main>')],
       ['does not have one "Skip to content" link', (h) => h.replace('href="#content"', 'href="/"')],
       ['has a navigation without a name', (h) => h.replace(' aria-label="Main"', '')],
+      ['has a navigation without a name', (h) => h.replace('aria-label="Main"', 'aria-label=" \u00a0" class="x"')],
+      ['has a navigation without a name', (h) => h.replace('</main>', '<div role="navigation"></div></main>')],
     ];
     for (const [problem, breakIt] of broken) expect(() => checkTitlesAndLandmarks(withPage(breakIt(good)))).toThrow(problem);
   });

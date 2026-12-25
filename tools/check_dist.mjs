@@ -210,22 +210,30 @@ export function checkWebManifest(dist) {
 export function checkTitlesAndLandmarks(dist) {
   /** @type {Map<string, string>} */
   const seen = new Map();
+  /** @type {string | undefined} */
+  let copied;
   for (const page of listFiles(dist).filter((f) => f.endsWith('.html'))) {
     const html = readFileSync(join(dist, page), 'utf8').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
     const titles = [...html.matchAll(/<title\b[^>]*>([^<]*)<\/title>/g)].map((m) => m[1].trim());
     need(titles.length === 1, `${page} has ${titles.length} titles instead of one`);
     need(/^\S.* - Got Through$/.test(titles[0]), `${page} has the title "${titles[0]}", which does not say what the page is`);
-    // 404.html is a copy.
-    if (page !== '404.html') {
+    if (page === '404.html') copied = titles[0];
+    else {
       need(!seen.has(titles[0]), `${page} and ${seen.get(titles[0])} have the same title: ${titles[0]}`);
       seen.set(titles[0], page);
     }
-    const mains = html.match(/<main\b[^>]*>/g) ?? [];
+    const tags = html.match(/<[a-z][^>]*>/gi) ?? [];
+    /** @param {string} name @param {string} role */
+    const landmarks = (name, role) => tags.filter((t) => new RegExp(`^<${name}\\b|\\srole="${role}"`, 'i').test(t));
+    const mains = landmarks('main', 'main');
     need(mains.length === 1, `${page} has ${mains.length} main landmarks instead of one`);
     need(/\sid="content"/.test(mains[0]), `${page} has a main landmark that "Skip to content" does not lead to`);
     need((html.match(/<a\b[^>]*\shref="#content"/g) ?? []).length === 1, `${page} does not have one "Skip to content" link`);
-    for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) need(/\saria-label="[^"]+"/.test(nav), `${page} has a navigation without a name`);
+    for (const nav of landmarks('nav', 'navigation')) need(/\saria-label="\s*[^"\s]/.test(nav), `${page} has a navigation without a name`);
   }
+  // It is a copy of that page.
+  const original = [...seen].find(([, page]) => page === '+not-found.html')?.[0];
+  need(copied === original, `404.html has the title "${copied}" and +not-found.html has "${original}"`);
 }
 
 /** @param {string} dist */
