@@ -272,7 +272,7 @@ describe('a saved shift', () => {
         const pack = ids(resolveShift(key, { day: key, ids: saveIds }, all));
         expect(new Set(pack).size).toBe(pack.length);
         expect(pack).toHaveLength(Math.min(DAILY_PACK_SIZE, all.length));
-        const known = [...new Set(saveIds)].slice(0, DAILY_PACK_SIZE).filter((id) => ids(all).includes(id));
+        const known = [...new Set(saveIds)].slice(0, pack.length).filter((id) => ids(all).includes(id));
         expect(pack.filter((id) => known.includes(id))).toEqual(known);
       }),
       runs(200),

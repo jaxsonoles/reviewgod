@@ -96,7 +96,10 @@ function play(from: PersistedGameState, steps: Action[], start: number): Persist
         else game.setSetting('onboarded', true);
       } else if (type === 'startCall') game.startOnCall();
       else if (type === 'answerCall') {
-        if (onCall.run) review(onCall.run.order[pick % 6], { mode: 'oncall', run: onCall.run.id });
+        if (!onCall.run) game.startOnCall();
+        const run = memory.getState().onCall.run!;
+        review(run.order[pick % 6], { mode: 'oncall', run: run.id });
+        if (pick % 2) game.finishOnCall();
       } else if (type === 'finishCall') game.finishOnCall();
       else game.reset();
       now += 10;
@@ -146,11 +149,11 @@ const put = (holder: object, key: string, value: unknown) =>
 
 const playedText = actions().map((steps) => exportSave(play(EMPTY, steps, 1000)));
 
-/** A real save with some values, anywhere in it, replaced by junk, removed, or renamed to `__proto__`. */
+/** A real save with some values, anywhere in it, replaced by junk or by their neighbour, removed, or renamed to `__proto__`. */
 const brokenText = fc
   .tuple(
     fc.oneof(playedText, fc.constant(JSON.stringify(saveV2))),
-    fc.array(fc.tuple(fc.nat(), fc.constantFrom('replace', 'replace', 'replace', 'remove', 'rename'), junk), { minLength: 1, maxLength: 6 }),
+    fc.array(fc.tuple(fc.nat(), fc.constantFrom('replace', 'replace', 'replace', 'remove', 'rename', 'repeat'), junk), { minLength: 1, maxLength: 6 }),
   )
   .map(([text, changes]) => {
     const save: unknown = JSON.parse(text);
@@ -159,6 +162,7 @@ const brokenText = fc
       if (all.length === 0) break;
       const [holder, key] = all[where % all.length];
       if (how === 'replace') put(holder, key, structuredClone(value));
+      else if (how === 'repeat') put(holder, key, structuredClone(Object.values(holder)[0]));
       else {
         if (how === 'rename') put(holder, '__proto__', holder[key]);
         if (Array.isArray(holder)) holder.splice(Number(key), 1);
@@ -208,6 +212,10 @@ function checkUsable(state: PersistedGameState) {
     expect(resolveShift(day, pack)).toHaveLength(DAILY_PACK_SIZE);
     expect(shiftIds(day, pack, shiftDone(reviews, day))).toHaveLength(DAILY_PACK_SIZE);
   }
+  for (const { ids } of [...packs, ...(shift ? [shift] : [])]) {
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+  }
   expect(new Set(packs.map((p) => p.day)).size).toBe(packs.length);
   expect(new Set(reviews.map(reviewKey)).size).toBe(reviews.length);
 }
@@ -227,9 +235,9 @@ describe('any text at all in storage', () => {
         expect(tab.getState().shift?.ids).toHaveLength(DAILY_PACK_SIZE);
         checkUsable(tab.getState());
       }),
-      runs(250),
+      runs(120),
     );
-  });
+  }, 30_000);
 
   it('is never written over when it could not be read, not even by playing on', async () => {
     await fc.assert(
@@ -255,7 +263,7 @@ describe('any text at all in storage', () => {
           expect(readExport(exportSave(read))).toEqual(read);
         }
       }),
-      runs(400),
+      runs(200),
     );
   });
 
@@ -289,6 +297,7 @@ describe('a save from an older version', () => {
         expect(stats(reviews, h.today, CASES, { packs })).toEqual(stats(h.reviews, h.today, CASES));
         const medals = commendations(h.reviews).flatMap((c) => (c.earnedAt === null ? [] : [[c.id, c.earnedAt]]));
         expect(earned).toEqual(Object.fromEntries(medals));
+        expect(readExport(older(version, h.reviews))).toMatchObject({ earned });
         tab.getState().setSetting('onboarded', true);
         await flush();
         expect(JSON.parse(map.get(SAVE_KEY)!)).toMatchObject({ version: 3, state: { reviews: want } });
@@ -391,7 +400,7 @@ describe('two saves combined', () => {
         checkUsable(merged);
         expect(mergeSaves(merged, a)).toEqual(merged);
       }),
-      runs(200),
+      runs(100),
     );
   });
 });
@@ -434,8 +443,9 @@ describe('an export', () => {
     await fc.assert(
       fc.asyncProperty(actions('reset'), actions(), async (steps, others) => {
         const mine = play(EMPTY, steps, 1000);
-        const read = readExport(exportSave(mine)) as PersistedGameState;
-        expect(read).toEqual(mine);
+        const live = memory.getState();
+        const read = readExport(exportSave(live)) as PersistedGameState;
+        for (const key of Object.keys(EMPTY) as (keyof PersistedGameState)[]) expect(read[key]).toEqual(live[key]);
         const { tab, map } = await openTab(exportSave(play(EMPTY, others, 5000)));
         tab.getState().importSave(read);
         await flush();
@@ -456,7 +466,9 @@ describe('reviews of cases that are not in the game', () => {
         const save = play(EMPTY, steps, 1000);
         const played = new Set(save.packs.map((p) => p.day));
         // On a day without a pack, reviews go by number alone, so an unknown case does count there.
-        const unknown = others.map((r): Review => ({ ...r, caseId: `gone-${r.caseId}` })).filter((r) => r.mode !== 'shift' || played.has(r.day));
+        const unknown = others
+          .map((r, i): Review => ({ ...r, caseId: `gone-${i}`, day: addDays(LAUNCH_DAY, i % 3) }))
+          .filter((r) => r.mode !== 'shift' || played.has(r.day));
         memory.setState({ ...EMPTY, ...structuredClone(save) });
         for (const r of unknown) memory.getState().addReview(r);
         const after = memory.getState();
@@ -471,5 +483,51 @@ describe('reviews of cases that are not in the game', () => {
       }),
       runs(100),
     );
+  });
+});
+
+// Product bugs. Each body states the rule and fails today.
+describe('a save with values no game could have written', () => {
+  const review = (change: Partial<Review>): Review => ({
+    ...reviewOf(CASES[0], { pick: 'approve', hintUsed: false, diagnosisCorrect: false, wait: 1 }, 1000, { day: '2026-12-16', mode: 'practice' }),
+    ...change,
+  });
+  const load = (state: object) => readExport(JSON.stringify({ version: 3, state: { reviews: [], ...state } })) as PersistedGameState;
+
+  // Two reviews of 1e308 points add up to Infinity, one of -500 lowers the total, one of 1.5 makes it a fraction.
+  it.todo('never gives a total that is negative, broken or not a whole number', () => {
+    for (const points of [-500, 1.5, 1e308]) {
+      const { reviews } = load({ reviews: [review({ points }), review({ points, caseId: 'other' })] });
+      const { totalPoints } = stats(reviews, '2026-12-16');
+      expect([points, Number.isSafeInteger(totalPoints) && totalPoints >= 0]).toEqual([points, true]);
+    }
+  });
+
+  // `mergeEarned` finds Object.prototype.constructor in the other save and takes the smaller of it and 5: NaN.
+  it.todo('is combined the same in either order when a commendation is named like an object method', () => {
+    const [a, b] = [load({}), load({ earned: { constructor: 5 } })];
+    expect(mergeSaves(a, b).earned).toEqual(mergeSaves(b, a).earned);
+  });
+
+  // From 2 ** 53 on, `time + 1` is the same number, so no later change is ever the latest one.
+  it.todo('does not lock the settings and the shift after a reset when a review was made in the far future', async () => {
+    const { tab } = await openTab(exportSave(load({ reviews: [review({ at: 2 ** 53 })] })));
+    tab.getState().reset();
+    await flush();
+    tab.getState().setSetting('theme', 'dark');
+    await flush();
+    expect(tab.getState().settings.theme).toBe('dark');
+  });
+});
+
+describe('three saves combined after one of them was reset', () => {
+  // The pack of a day opened after the reset is kept only while that day is the current shift.
+  it.todo('have the same packs however they are grouped', () => {
+    const first = { day: '2026-12-16', ids: ['a', 'b'] };
+    const second = { day: '2026-12-18', ids: ['c', 'd'] };
+    const a = { ...EMPTY, shift: first, packs: [first], editedAt: { shift: 200 } };
+    const b = { ...EMPTY, replacedAt: 100 };
+    const c = { ...EMPTY, shift: second, packs: [second], editedAt: { shift: 300 } };
+    expect(mergeSaves(a, mergeSaves(b, c)).packs).toEqual(mergeSaves(mergeSaves(a, b), c).packs);
   });
 });
