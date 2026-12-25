@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { savedGame, seed } from './helpers';
 
 /** Collects anything the page throws or logs as an error, so a test can assert there was none. */
 function watchErrors(page: Page): string[] {
@@ -22,14 +23,24 @@ test('a new player lands on the introduction and can skip to the queue', async (
   expect(errors).toEqual([]);
 });
 
-for (const path of ['/practice', '/postmortems', '/you', '/about', '/licenses']) {
+/** Each screen's own heading: the title alone is the same on every page. */
+const SCREENS = {
+  '/practice': 'Practice',
+  '/postmortems': 'Post-mortems',
+  '/you': 'Performance review',
+  '/about': 'How cases are made',
+  '/licenses': 'Licences',
+};
+
+for (const [path, title] of Object.entries(SCREENS)) {
   test(`${path} loads directly without errors`, async ({ page }) => {
+    // A player who has seen the introduction, or some screens would send them there first.
+    await seed(page, savedGame());
     const errors = watchErrors(page);
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle('Got Through');
-    await page.waitForLoadState('networkidle');
-    await expect(page.locator('body')).not.toBeEmpty();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
@@ -56,8 +67,9 @@ test('the game still opens with the network off after one visit', async ({ page,
   const errors = watchErrors(page);
   await page.reload();
   await expect(page.getByText('First day on the team')).toBeVisible();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByText('Today’s shift').first()).toBeVisible();
   await page.goto('/practice');
-  await expect(page).toHaveTitle('Got Through');
-  await expect(page.locator('body')).not.toBeEmpty();
+  await expect(page.getByRole('heading', { name: 'Practice', exact: true, level: 1 })).toBeVisible();
   expect(errors).toEqual([]);
 });
