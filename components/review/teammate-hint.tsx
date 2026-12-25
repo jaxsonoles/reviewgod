@@ -28,16 +28,15 @@ export function TeammateHint({ caseId, hint, used, selected, onAsk }: TeammateHi
   const reduced = useReducedMotion();
   const who = hintGiver(caseId);
   const [typing, setTyping] = React.useState(false);
-  // A hint from an earlier visit is already there, and nothing was pressed for it.
-  const [asked, setAsked] = React.useState(false);
-  // Picking or dropping a line after asking means the player has gone on. The focus does not show it, on web either.
-  const goneOn = React.useRef(false);
+  // Whether the player has asked and is still waiting. Not for a hint from an earlier visit, which is already there.
+  // Picking or dropping a line means they have gone on. The focus does not show that, on web either.
+  const waiting = React.useRef(false);
   React.useEffect(() => {
-    goneOn.current = true;
+    waiting.current = false;
   }, [selected]);
   const hintRef = useMoveFocus({
-    when: asked && used && !typing,
-    polite: () => goneOn.current,
+    when: used && !typing,
+    polite: () => !waiting.current,
     entrance: reduced ? 0 : ENTRANCE_MS,
   });
 
@@ -55,8 +54,7 @@ export function TeammateHint({ caseId, hint, used, selected, onAsk }: TeammateHi
           size="sm"
           onPress={() => {
             if (!reduced) setTyping(true);
-            setAsked(true);
-            goneOn.current = false;
+            waiting.current = true;
             onAsk();
           }}>
           <Icon as={MessagesSquare} className="size-4" />
