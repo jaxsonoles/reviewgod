@@ -43,6 +43,8 @@ LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220
 # A season counts as dealt this many days before it starts: MARGIN_DAYS in tools/check_schedule.ts, which checks it in CI.
 SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
+# A clean case tells what was true on the day it was checked. lib/game/cases.test.ts has the same words.
+ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b", re.I | re.A)
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
 
@@ -333,6 +335,11 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     for field, limit in LIMITS.items():
         if run.check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
             run.check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
+            run.check("\u2014" not in a[field], f"{field} has an em dash")
+            run.check(a["kind"] != "clean" or not ABOUT_NOW.search(a[field]),
+                      f"{field} of a clean case says what is true now, and can only say what was when it was checked")
+    days_told = re.findall(r"([0-9]+) days", a["happened"]) if isinstance(a.get("happened"), str) else []
+    run.check(a["kind"] != "clean" or not days_told, f"happened of a clean case gives a number of days, and the game shows none: {days_told}")
     # In Python True == 1, so a plain "in" would take true for a number.
     run.check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
@@ -477,7 +484,10 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         fixed = ref(repo, fix, fix_pr)
         end = moment(fixed["date"])
         run.check(end >= start, "fix is older than the original")
-        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
+        days = (end - start).days
+        run.check(all(int(told) == days for told in days_told),
+                  f"happened gives another number of days than the {days} between the change and its fix: {days_told}")
+        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": days,
                            "quote": a["quote"], "files": []}
         for p in fix_shown if fix_parent else []:
             with run.part():

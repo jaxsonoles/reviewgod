@@ -451,6 +451,24 @@ class BugCaseTests(BuildCase):
                          rf"^{re.escape(PATH)}:2 \(old\) is both an answer and a near line$")
             self.assertEqual(self.hub.asked, [])
 
+    def test_no_text_has_an_em_dash_and_nothing_is_asked_for_before_that_is_known(self):
+        for field in build_cases.LIMITS:
+            self.build(bug(**{field: "one - two \u2013 three"}))
+            with self.subTest(field=field):
+                self.hub.asked.clear()
+                self.rejects(bug(**{field: "one \u2014 two"}), f"^{field} has an em dash$")
+                self.assertEqual(self.hub.asked, [])
+
+    def test_a_bug_may_say_what_is_true_now(self):
+        self.build(bug(prompt="It is used today.", why="Both lines are still on the main branch."))
+
+    def test_the_story_gives_the_number_of_days_of_the_timeline(self):
+        for told in ("12 days later it was fixed.", "It took 12 days. After 12 days it was fixed.", "It took twelve days.", "It took 1 day."):
+            self.assertEqual(self.build(bug(happened=told))["happened"], told)
+        for told in ("11 days later it was fixed.", "It took 12 days, or 13 days.", "It took 1,112 days."):
+            with self.subTest(told=told):
+                self.rejects(bug(happened=told), "^happened gives another number of days than the 12 between the change and its fix: ")
+
     def test_true_is_not_a_difficulty(self):
         self.rejects(bug(difficulty=True), "difficulty")
 
@@ -641,6 +659,23 @@ class CleanCaseTests(BuildCase):
                     self.hub.asked.clear()
                     self.rejects(clean(**{field: value}), f"^clean cases have {why}$")
                     self.assertEqual(self.hub.asked, [])
+
+    def test_a_clean_case_says_nothing_about_now_and_nothing_is_asked_for_before_that_is_known(self):
+        for field in build_cases.LIMITS:
+            for text in ("Today it is there.", "It is CURRENTLY used.", "It works to this day.", "Both lines are still on the main branch."):
+                with self.subTest(field=field, text=text):
+                    self.hub.asked.clear()
+                    self.rejects(clean(**{field: text}), f"^{field} of a clean case says what is true now")
+                    self.assertEqual(self.hub.asked, [])
+            self.build(clean(**{field: "It was still on the main branch when we checked, not on a concurrently used one."}))
+
+    def test_the_words_about_now_are_those_of_the_test_of_the_bundle(self):
+        source = (build_cases.ROOT / "lib" / "game" / "cases.test.ts").read_text(encoding="utf-8")
+        self.assertIn(f".not.toMatch(/{build_cases.ABOUT_NOW.pattern}/i)", source)
+
+    def test_a_clean_case_gives_no_number_of_days(self):
+        self.build(clean(happened="It was there for years."))
+        self.rejects(clean(happened="It was there for 900 days."), "^happened of a clean case gives a number of days")
 
     def test_a_clean_case_with_a_bug_category_is_rejected(self):
         for category in ("made-up", "edge-case", ""):
