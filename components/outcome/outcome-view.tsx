@@ -114,7 +114,7 @@ export function OutcomeView({ item, review, mode, fresh, moments, counted, elsew
         />
         {elsewhere ? (
           <Text className="text-muted-foreground text-sm leading-5">
-            You had already answered this page. Only the first answer is saved, and this is it.
+            You had already answered this case elsewhere. Only the first answer is saved, and this is it.
           </Text>
         ) : null}
         {days !== null && review.seconds !== null ? (

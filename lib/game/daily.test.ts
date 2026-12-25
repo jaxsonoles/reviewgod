@@ -350,6 +350,7 @@ describe('the dealt days of the shipped library', () => {
   // That fix changes 2079-11-08 and 14 later days, so the last year stops the day before.
   // New cases join a later season, so they are left out here and change nothing. If the schedule has to change on
   // purpose, for example with LAUNCH_DAY, copy the received hashes into the file.
+  // It deals 19,320 days, which takes a few seconds on a busy machine: more than the default limit of 5.
   it('are the same cases in the same order as ever, from launch day to 2079-11-07', () => {
     const library = CASES.filter((c) => (c.since ?? 1) === 1);
     const years = new Map<string, Bun.CryptoHasher>();
@@ -360,7 +361,7 @@ describe('the dealt days of the shipped library', () => {
     }
     const hashes = Object.fromEntries([...years].map(([year, hash]) => [year, hash.digest('hex').slice(0, 16)]));
     expect(hashes).toEqual(dealtDays);
-  });
+  }, 30_000);
 });
 
 describe('seasonal schedule stability', () => {

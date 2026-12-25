@@ -118,7 +118,7 @@ test.describe('two tabs', () => {
       practice: `/review/${item.id}?mode=practice`,
       'on call': `/review/${item.id}?mode=oncall&run=${run.id}`,
     };
-    const alreadyAnswered = (page: Page) => text(page, 'You had already answered this page. Only the first answer is saved, and this is it.', true);
+    const alreadyAnswered = (page: Page) => text(page, 'You had already answered this case elsewhere. Only the first answer is saved, and this is it.', true);
 
     for (const [name, url] of Object.entries(PAGES)) {
       test(`the one still open shows the answer given in the other (${name})`, async ({ page, context }) => {
