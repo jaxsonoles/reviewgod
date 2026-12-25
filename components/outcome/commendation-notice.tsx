@@ -1,13 +1,13 @@
+import { ScreenLink } from '@/components/common/screen-link';
 import { useLayout } from '@/components/hooks/use-layout';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { Commendation } from '@/lib/game/commendations';
 import { cn } from '@/lib/utils';
-import { router } from 'expo-router';
 import { Medal, X } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { FadeOutUp, ReduceMotion, SlideInUp } from 'react-native-reanimated';
 
 const SHOW_MS = 6500;
@@ -39,9 +39,9 @@ export function CommendationNotice({ items, delay }: { items: Commendation[]; de
       aria-live="polite"
       className={cn('absolute z-20', wide ? 'right-6 top-4 w-[380px]' : 'left-3 right-3 top-3')}>
       <View className="bg-popover border-border flex-row items-center gap-3 rounded-xl border py-2.5 pl-3 pr-1.5 shadow-lg shadow-black/15">
-        <Pressable
-          onPress={() => router.push('/you')}
-          accessibilityRole="link"
+        <ScreenLink
+          href="/you"
+          push
           accessibilityLabel={`Commendation earned: ${first.title}. ${first.description} Open your performance review.`}
           className="min-h-11 flex-1 flex-row items-center gap-3">
           <View className="bg-accent size-9 items-center justify-center rounded-lg">
@@ -53,7 +53,7 @@ export function CommendationNotice({ items, delay }: { items: Commendation[]; de
               {first.title}
             </Text>
           </View>
-        </Pressable>
+        </ScreenLink>
         <Button variant="ghost" size="icon" onPress={() => setState('gone')} accessibilityLabel="Dismiss">
           <Icon as={X} className="text-muted-foreground size-4" />
         </Button>

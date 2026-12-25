@@ -1,3 +1,4 @@
+import { ScreenLink } from '@/components/common/screen-link';
 import { useShift } from '@/components/game/progress';
 import { Icon } from '@/components/ui/icon';
 import { Progress } from '@/components/ui/progress';
@@ -5,8 +6,8 @@ import { Text } from '@/components/ui/text';
 import { shiftNumber } from '@/lib/game/daily';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
-import { router, usePathname } from 'expo-router';
-import { Platform, Pressable, View } from 'react-native';
+import { usePathname } from 'expo-router';
+import { Platform, View } from 'react-native';
 import { LogoMark } from './logo-mark';
 import { isActive, NAV_ITEMS } from './nav-items';
 
@@ -25,11 +26,10 @@ export function Sidebar() {
         {NAV_ITEMS.map((item) => {
           const active = isActive(pathname, item.href);
           return (
-            <Pressable
+            <ScreenLink
               key={item.href}
-              role="link"
+              href={item.href}
               aria-current={active ? 'page' : undefined}
-              onPress={() => router.navigate(item.href)}
               className={cn(
                 'min-h-10 flex-row items-center gap-3 rounded-md px-2.5',
                 active ? 'bg-sidebar-accent' : '',
@@ -48,7 +48,7 @@ export function Sidebar() {
                 )}>
                 {item.label}
               </Text>
-            </Pressable>
+            </ScreenLink>
           );
         })}
       </View>

@@ -92,7 +92,7 @@ export default function OnCallScreen() {
             {runReviews.map((r) => {
               const c = getCase(r.caseId);
               return c ? (
-                <PrRow key={r.caseId} item={c} review={r} onPress={() => router.push(reviewHref(c.id, 'oncall', { run: r.run }))} />
+                <PrRow key={r.caseId} item={c} review={r} href={reviewHref(c.id, 'oncall', { run: r.run })} />
               ) : null;
             })}
           </View>

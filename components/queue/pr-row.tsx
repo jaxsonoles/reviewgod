@@ -1,6 +1,7 @@
 import { changeNumber } from '@/components/game/change-number';
 import { plural } from '@/components/game/dates';
 import { DIFFICULTY_LABEL, TONE_TEXT, VERDICT } from '@/components/game/verdict-meta';
+import { ScreenLink } from '@/components/common/screen-link';
 import { plainTitle, TitleText } from '@/components/common/title-text';
 import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
@@ -8,14 +9,16 @@ import { Text } from '@/components/ui/text';
 import type { Review } from '@/lib/game/stats';
 import type { GameCase } from '@/lib/game/types';
 import { cn } from '@/lib/utils';
+import type { Href } from 'expo-router';
 import { ChevronRight, GitPullRequest } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 interface PrRowProps {
   item: GameCase;
   review: Review | null;
-  onPress: () => void;
+  /** its review screen */
+  href: Href;
   /** a quiet tag on the right for unreviewed rows, e.g. "Up next" */
   tag?: string;
   /** shown under the meta line, e.g. the category once reviewed */
@@ -24,7 +27,7 @@ interface PrRowProps {
 }
 
 /** One pull request in a list. Before review it shows only what a reviewer would see. */
-export function PrRow({ item, review, onPress, tag, extra, index }: PrRowProps) {
+export function PrRow({ item, review, href, tag, extra, index }: PrRowProps) {
   const verdict = review ? VERDICT[review.verdict] : null;
   const number = changeNumber(item, review);
   const files = item.files.length;
@@ -41,9 +44,9 @@ export function PrRow({ item, review, onPress, tag, extra, index }: PrRowProps) 
     .join(' ');
 
   return (
-    <Pressable
-      onPress={onPress}
-      role="link"
+    <ScreenLink
+      href={href}
+      push
       accessibilityLabel={a11y}
       className={cn(
         'border-border flex-row gap-3 border-b px-4 py-3.5',
@@ -91,6 +94,6 @@ export function PrRow({ item, review, onPress, tag, extra, index }: PrRowProps) 
           <Icon as={ChevronRight} className="text-muted-foreground size-4" />
         )}
       </View>
-    </Pressable>
+    </ScreenLink>
   );
 }

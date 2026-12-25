@@ -240,14 +240,6 @@ test('the outcome tells the real history and links to the real commits', async (
   const item = caseWith(['got-through'], (c) => c.outcome.type !== 'held' && c.outcome.daysLive > 1);
   const out = item.outcome;
   if (out.type === 'held') throw new Error('Expected a bug');
-  await page.addInitScript(() => {
-    const opened: string[] = [];
-    Object.assign(window, { opened });
-    window.open = (url) => {
-      opened.push(String(url));
-      return null;
-    };
-  });
   await seed(page, savedGame());
   await page.goto(`/review/${item.id}`);
   await play(page, { item, verdict: 'got-through', decision: { type: 'approve' } });
@@ -255,9 +247,8 @@ test('the outcome tells the real history and links to the real commits', async (
   await expect(text(page, item.happened, true)).toBeVisible();
   await expect(text(page, item.why, true)).toBeVisible();
   await expect(text(page, item.lesson, true)).toBeVisible();
-  await page.getByRole('link', { name: 'Original commit' }).click();
-  await page.getByRole('link', { name: /^(Revert|Fix) commit/ }).click();
-  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([item.original.url, out.fix.url]);
+  await expect(page.getByRole('link', { name: 'Original commit' })).toHaveAttribute('href', item.original.url);
+  await expect(page.getByRole('link', { name: /^(Revert|Fix) commit/ })).toHaveAttribute('href', out.fix.url);
 });
 
 test('finishing shifts on consecutive days builds a streak, and the share text says so', async ({ page }) => {
