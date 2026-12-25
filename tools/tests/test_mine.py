@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -452,23 +453,36 @@ class CliTests(unittest.TestCase):
         self.assertIn("python tools/mine.py bugs", out.getvalue() + err.getvalue())
 
     def test_without_token_and_github_cli_stops_with_one_line_saying_how_to_set_a_token(self):
+        refused = "ghp_refused999"
+        scenarios = (
+            ("no gh", {"GITHUB_TOKEN": ""}, FileNotFoundError("gh"), AssertionError("must not touch network")),
+            ("gh not logged in", {"GITHUB_TOKEN": ""}, subprocess.CalledProcessError(1, ["gh", "auth", "token"]),
+             AssertionError("must not touch network")),
+            ("401 refused token", {"GITHUB_TOKEN": refused}, AssertionError("must not run gh"),
+             urllib.error.HTTPError(gh.API, 401, "Unauthorized", None, None)),
+        )
+        seen_messages = set()
         for command in ("bugs", "clean"):
-            out, err = io.StringIO(), io.StringIO()
-            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
-                    mock.patch.object(gh, "_token", None), \
-                    mock.patch.object(mine, "OUT", Path(tmp, "out")), \
-                    mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
-                    mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}), \
-                    mock.patch("subprocess.run", side_effect=FileNotFoundError("gh")), \
-                    mock.patch("time.sleep"), \
-                    mock.patch("urllib.request.urlopen", side_effect=AssertionError("must not touch network")), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = mine.main([command])
-                self.assertNotEqual(code, 0)
-                lines = (out.getvalue() + err.getvalue()).strip().splitlines()
-                self.assertEqual(len(lines), 1)
-                self.assertIn("GITHUB_TOKEN", lines[0])
+            for name, env, cli_err, net_err in scenarios:
+                out, err = io.StringIO(), io.StringIO()
+                with self.subTest(command=command, scenario=name), tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
+                        mock.patch.object(gh, "_token", None), \
+                        mock.patch.object(mine, "OUT", Path(tmp, "out")), \
+                        mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), \
+                        mock.patch.dict("os.environ", env), \
+                        mock.patch("subprocess.run", side_effect=cli_err), \
+                        mock.patch("time.sleep"), \
+                        mock.patch("urllib.request.urlopen", side_effect=net_err), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = mine.main([command])
+                    self.assertNotEqual(code, 0)
+                    lines = (out.getvalue() + err.getvalue()).strip().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertIn("GITHUB_TOKEN", lines[0])
+                    self.assertNotIn(refused, lines[0])
+                    seen_messages.add(lines[0])
+        self.assertEqual(len(seen_messages), 1)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,11 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -376,19 +378,32 @@ class MainTests(unittest.TestCase):
 
     def test_without_token_and_github_cli_stops_with_one_line_saying_how_to_set_a_token(self):
         path = self.annotate(fakes.bug())
+        refused = "ghp_refused999"
+        scenarios = (
+            ("no gh", {"GITHUB_TOKEN": ""}, FileNotFoundError("gh"), AssertionError("must not touch network")),
+            ("gh not logged in", {"GITHUB_TOKEN": ""}, subprocess.CalledProcessError(1, ["gh", "auth", "token"]),
+             AssertionError("must not touch network")),
+            ("401 refused token", {"GITHUB_TOKEN": refused}, AssertionError("must not run gh"),
+             urllib.error.HTTPError(gh.API, 401, "Unauthorized", None, None)),
+        )
+        seen_messages = set()
         for mode in ("--check", "--show", "--blind"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as cache_dir, \
-                    mock.patch.object(gh, "CACHE", Path(cache_dir)), \
-                    mock.patch.object(gh, "_token", None), \
-                    mock.patch.object(gh, "api", _REAL_API), \
-                    mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}), \
-                    mock.patch("subprocess.run", side_effect=FileNotFoundError("gh")), \
-                    mock.patch("urllib.request.urlopen", side_effect=AssertionError("must not touch network")):
-                code, out = self.run_main(mode, path)
-                self.assertNotEqual(code, 0)
-                lines = (out + self.stderr).strip().splitlines()
-                self.assertEqual(len(lines), 1)
-                self.assertIn("GITHUB_TOKEN", lines[0])
+            for name, env, cli_err, net_err in scenarios:
+                with self.subTest(mode=mode, scenario=name), tempfile.TemporaryDirectory() as cache_dir, \
+                        mock.patch.object(gh, "CACHE", Path(cache_dir)), \
+                        mock.patch.object(gh, "_token", None), \
+                        mock.patch.object(gh, "api", _REAL_API), \
+                        mock.patch.dict("os.environ", env), \
+                        mock.patch("subprocess.run", side_effect=cli_err), \
+                        mock.patch("urllib.request.urlopen", side_effect=net_err):
+                    code, out = self.run_main(mode, path)
+                    self.assertNotEqual(code, 0)
+                    lines = (out + self.stderr).strip().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertIn("GITHUB_TOKEN", lines[0])
+                    self.assertNotIn(refused, lines[0])
+                    seen_messages.add(lines[0])
+        self.assertEqual(len(seen_messages), 1)
 
 
 if __name__ == "__main__":
