@@ -466,6 +466,9 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
     earned: withEarned(mergeEarned(a.earned, b.earned), reviews, packs),
     onCall: {
       run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
+      // Two tabs can end a run together, each without the other's last reviews. The best of that run is not worked
+      // out here: a third tab may hold a newer run, and the result would depend on which two were merged first.
+      // `finishOnCall` records it when the outcome or the On call screen shows the run, or a new run starts.
       best: betterBest(a.onCall.best, b.onCall.best),
     },
     replacedAt,

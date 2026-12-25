@@ -5,6 +5,7 @@ import { recordReview } from '@/components/game/moments';
 import { CASES } from './cases';
 import { addDays, dailyCases, SCHEDULE_VERSION } from './daily';
 import saveV2 from './fixtures/save-v2.json';
+import { onCallState } from './oncall';
 import { mulberry32 } from './rng';
 import { dismissSaveProblem, useSaveStatus } from './save-status';
 import { shareText, stats, uptimeStrip, type Review } from './stats';
@@ -997,6 +998,36 @@ describe('two tabs on one save', () => {
     tab.getState().finishOnCall();
     await settle();
     expect(calls).toBe(0);
+  });
+
+  it('leaves the best unset when two tabs end a run together, until finishOnCall records it', async () => {
+    const { raw, map } = makeMemoryStorage();
+    const one = await openTab(raw);
+    one.getState().startOnCall();
+    const run = one.getState().onCall.run!;
+    await settle();
+    const two = await openTab(raw);
+    const page = (i: number, more: Partial<Review>) => makeReview({ caseId: run.order[i], mode: 'oncall', run: run.id, at: 1000 + i, ...more });
+
+    // The second tab does not know the reviews of the first when it adds the third miss.
+    one.getState().addReview(page(0, { verdict: 'caught', points: 150 }));
+    one.getState().addReview(page(1, { verdict: 'got-through', points: 0 }));
+    one.getState().addReview(page(2, { verdict: 'got-through', points: 0 }));
+    await settle();
+    two.getState().addReview(page(3, { verdict: 'got-through', points: 0 }));
+    await settle();
+
+    // Together the run is over, and merging does not record its best.
+    const merged = savedState(map);
+    expect(onCallState(run, merged.reviews)).toMatchObject({ over: true, good: 1, misses: 3 });
+    expect(merged.onCall).toEqual({ run, best: null });
+    expect(two.getState().onCall.best).toBeNull();
+
+    // What the outcome and On call screens do as soon as they show a run that is over.
+    two.getState().finishOnCall();
+    expect(two.getState().onCall.best).toEqual({ good: 1, points: 150 });
+    await settle();
+    expect(savedState(map).onCall.best).toEqual({ good: 1, points: 150 });
   });
 
   it('merges reviews in the order they were made, once each', async () => {
