@@ -92,9 +92,11 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   const sink = attemptSink(mode);
   const { page, scroller, onPageLayout, onBarLayout, onViewLayout, onDiffLayout, showDiff, showActions } = useShowDiff(low);
 
-  // Whether this attempt counts: shifts always do; practice and on call only on a first attempt.
+  // Whether this attempt counts: shifts always do, also one read again from an old report; practice and on call only
+  // on a first attempt.
+  const ofShift = mode === 'shift' || existing?.mode === 'shift';
   const [counted, setCounted] = React.useState(() => {
-    if (mode === 'shift') return true;
+    if (ofShift) return true;
     if (mode === 'tutorial') return false;
     const first = firstReview(reviews, item.id);
     return existing ? first === existing : !first;
@@ -150,15 +152,15 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     if (saved && (!shown || JSON.stringify(saved) !== JSON.stringify(shown))) {
       recorded.current = { review: saved, moments: NO_MOMENTS, added: false };
       sink.forget(attemptKey);
-      setCounted(mode === 'shift' || (first !== null && sameReview(first, saved)));
+      setCounted(ofShift || (first !== null && sameReview(first, saved)));
       setPhase({ name: 'outcome', review: saved, fresh: false, moments: null, elsewhere: true });
-    } else if (mode !== 'shift' && first && !(shown && sameReview(first, shown))) {
+    } else if (!ofShift && first && !(shown && sameReview(first, shown))) {
       // Answered first somewhere else in the game, so this attempt earns nothing. If it counted until now, its
       // promotion and commendations were worked out before the other answer was known, and are not shown.
       if (counted && phase.name === 'outcome' && phase.moments) setPhase({ ...phase, moments: null });
       setCounted(false);
     }
-  }, [reviews, phase, counted, item.id, mode, shiftDay, run, retry, sink, attemptKey]);
+  }, [reviews, phase, counted, item.id, mode, ofShift, shiftDay, run, retry, sink, attemptKey]);
 
   // The tutorial says which button to press once a line is picked. On a low screen both would be out of sight.
   const decideStep = low && mode === 'tutorial' && coachStep(phase.name, coachRead, selected !== null) === 'decide';

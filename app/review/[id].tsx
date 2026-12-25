@@ -31,7 +31,7 @@ interface Resolved {
 }
 
 export default function ReviewScreen() {
-  const params = useLocalSearchParams<{ id: string; mode?: string; pos?: string; retry?: string; run?: string }>();
+  const params = useLocalSearchParams<{ id: string; mode?: string; pos?: string; retry?: string; run?: string; day?: string }>();
   const navigation = useNavigation();
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
@@ -44,12 +44,13 @@ export default function ReviewScreen() {
   if (onTop && freshStarts !== latest) setFreshStarts(latest);
   const item = getCase(String(params.id ?? ''));
   const asked = params.retry === '1';
+  const asOf = params.day === undefined ? null : String(params.day);
 
   // Decide the mode once per link. A shift link only stays a shift if the case is in today's shift;
   // an on-call link only if it is a page of the current run. Anything else is practice. A first attempt earns
   // points whatever the link says, so a retry link is a retry only for a case that was reviewed before.
   // A reset, which can come from another tab, takes away what that was decided on, so the page starts over.
-  const key = `${params.id}|${params.mode}|${asked}|${freshStarts}`;
+  const key = `${params.id}|${params.mode}|${asked}|${asOf}|${freshStarts}`;
   const [resolved, setResolved] = React.useState<Resolved | null>(null);
 
   // Older versions put the number of the run in the address, and it is still in histories and bookmarks. The entry in
@@ -86,8 +87,10 @@ export default function ReviewScreen() {
       return;
     }
 
-    setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, retry, existing: retry ? null : first });
-  }, [hydrated, item, reviews, resolved, params.mode, oldRun, asked, key, shift, run]);
+    // A row of an older shift report opens the review made in that shift, which need not be the first one.
+    const made = asOf === null ? first : (shiftReview(reviews, item.id, asOf) ?? first);
+    setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, retry, existing: retry ? null : made });
+  }, [hydrated, item, reviews, resolved, params.mode, oldRun, asked, asOf, key, shift, run]);
 
   if (!item) {
     return (
