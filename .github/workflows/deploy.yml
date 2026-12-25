@@ -1,0 +1,121 @@
+name: Deploy
+
+# Publishes the web build that CI already made and checked, so nothing is built
+# twice and nothing is published that did not pass.
+#
+#   master         -> the live site
+#   pull requests  -> a preview address, posted as a comment on the pull request
+#
+# This workflow does nothing until the repository is connected to Cloudflare Pages.
+# To switch it on, add in Settings, Secrets and variables, Actions:
+#   variable  CLOUDFLARE_PAGES_PROJECT   the Pages project name
+#   secret    CLOUDFLARE_ACCOUNT_ID
+#   secret    CLOUDFLARE_API_TOKEN       needs the "Cloudflare Pages: Edit" permission
+#
+# It runs from the copy of this file on master, never from a pull request's copy,
+# so a pull request cannot change what is done with the secrets. Pull requests
+# from forks get no preview.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  production:
+    name: Live site
+    if: >-
+      vars.CLOUDFLARE_PAGES_PROJECT != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy dist
+            --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+            --branch=master
+            --commit-hash=${{ github.event.workflow_run.head_sha }}
+
+  preview:
+    name: Preview
+    if: >-
+      vars.CLOUDFLARE_PAGES_PROJECT != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      # A branch name comes from whoever opened the pull request, so it is passed
+      # through the environment, never pasted into the command.
+      - name: Work out the preview name
+        id: name
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          safe=$(printf '%s' "$HEAD_BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -e 's/--*/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-28)
+          echo "branch=pr-${safe:-preview}" >> "$GITHUB_OUTPUT"
+      - uses: cloudflare/wrangler-action@v3
+        id: deploy
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy dist
+            --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+            --branch=${{ steps.name.outputs.branch }}
+            --commit-hash=${{ github.event.workflow_run.head_sha }}
+      - name: Post the preview address on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url || steps.deploy.outputs.deployment-url }}
+        run: |
+          set -euo pipefail
+          number=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          if [ -z "$number" ]; then
+            echo "No open pull request for $HEAD_SHA, so there is nowhere to post $PREVIEW_URL"
+            exit 0
+          fi
+          body="Preview of \`${HEAD_SHA:0:7}\`: $PREVIEW_URL"
+          existing=$(gh api "repos/$REPO/issues/$number/comments" --paginate --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of ")))][0].id // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$number/comments" -f body="$body" > /dev/null
+          fi
