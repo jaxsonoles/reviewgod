@@ -1261,7 +1261,7 @@ class MainTests(unittest.TestCase):
         compare = f"              {fakes.PATH} could not be compared, so look whether this is about the same lines\n"
         self.assertEqual((code, out), (0, f"""
 == click-total-simplify  {fakes.REPO}  Drop a redundant check
-Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in the title: 7. Of those, that changed something the case shows: 4. Read them:
+Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in the title: 7. Of those, that changed something the case shows, or may have: 4. Read them:
   2021-01-02  Fix the lowest of no items
               {address}{shas[1]}
   2021-01-04  Regression in bottom
@@ -1273,6 +1273,69 @@ Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in
 {compare}1 ok, 0 rejected
 """))
 
+    def listed(self, path, *commits):
+        """What --later-fixes lists after these commits: the title of each, with a ? if the file could not be compared."""
+        self.history(*commits)
+        code, out = self.run_main("--later-fixes", path)
+        self.assertEqual(code, 0, out)
+        return [title + " ?" * ("could not be compared" in more) for title, more in re.findall(r"^  20\S+  (.*)\n((?: {14}.*\n)*)", out, re.M)]
+
+    def test_later_fixes_follows_lines_that_were_moved_or_indented(self):
+        top, bottom, path = self.long_file()
+        added, guard = "added = min(items)", "guard = 1"
+        block = [*top[38:], added, *bottom[:2]]
+        for name, before, after in (("moved down", top[:38] + bottom[2:], []), ("moved up", [], top[:38] + bottom[2:]),
+                                    ("in a class", ["class A:"], ["", "", "class B:"])):
+            code = [f"    {x}" for x in top + [added] + bottom] if name == "in a class" else block
+            at = next(i for i, x in enumerate(code) if x.strip() == added)
+            moved = ("Move it", before + code + after)
+            for where, i in (("above", at), ("below", at + 1)):
+                with self.subTest(name, where=where):
+                    self.assertEqual(self.listed(path, moved, ("Fix crash for no items", before + code[:i] + [guard] + code[i:] + after)),
+                                     ["Fix crash for no items"])
+            with self.subTest(name, where="elsewhere"):
+                far = [*moved[1], *numbered("far", 9)]
+                self.assertEqual(self.listed(path, ("Move it", far), ("Fix another place", far + [guard])), [])
+
+    def test_later_fixes_says_so_when_a_line_cannot_be_followed(self):
+        top, bottom, path = self.long_file()
+        added, rest = "added = min(items)", top[1:] + bottom
+        for name, first in (("there twice, away from its neighbours", [added, *rest, added]),
+                            ("not there at all", [*rest, "other = min(items, default=0)"])):
+            with self.subTest(name):
+                self.assertEqual(self.listed(path, ("Move it", first), ("Fix the top", ["top_0 = 1"] + first), ("Tidy", first)), ["Fix the top ?"])
+
+    def test_later_fixes_watches_the_place_of_a_line_around_the_change_that_was_written_anew(self):
+        """The context of a change is often written anew. That is no reason to list every later fix to the file."""
+        top, bottom, path = self.long_file()
+
+        def with_line(text, first="top_0 = 0"):
+            return [first, *top[1:], "added = min(items)", *bottom[:3], text, *bottom[4:]]
+
+        self.assertEqual(self.listed(path, ("Write it anew", with_line("bottom_3 = other()")), ("Fix the other", with_line("bottom_3 = other(1)")),
+                                     ("Fix the top", with_line("bottom_3 = other(1)", "top_0 = 1"))), ["Fix the other"])
+
+    def test_a_copy_of_a_line_is_not_taken_for_the_line(self):
+        a, b, c, d, x, y = (f"some text {i}" for i in "abcdxy")
+        for name, was, now, line, here, lost in (
+            ("one of two went away, and the other is in reach", [a, x, y, x, b], [a, "new text", x, b, y], 2, {2}, []),
+            ("the neighbours do not agree", [a, x, b, x, c], [a, x, d, x, b, x, c], 2, {1, 2, 3, 4, 5}, []),
+            ("its place is taken by the next one", [a, x, x, b, c], [a, x, b, c, d, x], 2, {1, 2, 3}, [x]),
+            ("moved, with a copy where it was not", [a, x, b, c], [x, a, b, x, c], 2, {2, 3}, [x]),
+        ):
+            with self.subTest(name):
+                found, unknown = build_cases.follow([{"n": line, "t": "add"}], was, now)
+                self.assertLessEqual(here, found)
+                self.assertEqual(unknown, lost)
+
+    def test_a_case_that_the_builder_refuses_is_told_and_its_later_commits_are_not_asked_for(self):
+        path = self.long_file()[2]
+        self.history(("Fix it", ["gone = 1"]))
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = "gone = 1\n"
+        self.assertEqual(self.run_main("--later-fixes", path), (1, "REJECTED click-total-simplify.json: Bad: no longer on the main branch: "
+                                                                   "'added = min(items)'\n0 ok, 1 rejected\n"))
+        self.assertEqual(self.lists, [])
+
     def test_later_fixes_reads_every_page_of_the_list_and_says_when_there_is_nothing(self):
         top, bottom, path = self.long_file()
         same = top + ["added = min(items)"] + bottom
@@ -1281,7 +1344,7 @@ Later commits to the files shown: 8. With fix, revert, regression, bug or CVE in
                 self.history(*[("Fix another file", same)] * n)
                 self.assertEqual(self.run_main("--later-fixes", path), (0, (
                     f"\n== click-total-simplify  {fakes.REPO}  Drop a redundant check\nLater commits to the files shown: {n}. With fix, "
-                    f"revert, regression, bug or CVE in the title: {n}. Of those, that changed something the case shows: 0\n1 ok, 0 rejected\n")))
+                    f"revert, regression, bug or CVE in the title: {n}. Of those, that changed something the case shows, or may have: 0\n1 ok, 0 rejected\n")))
                 self.assertEqual([p["page"] for p in self.lists], pages)
 
     def test_later_fixes_looks_at_clean_cases_only_and_writes_nothing(self):

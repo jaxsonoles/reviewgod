@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -726,27 +727,72 @@ def changed_between(repo: str, old_sha: str, new_sha: str, path: str) -> list[di
     return [] if old == new else [l for h in diff_file(repo, old_sha, new_sha, path)["hunks"] for l in h["lines"]]
 
 
+def follow(shown: list[dict], was: list[str], now: list[str]) -> tuple[set[int], list[str]]:
+    """Where the shown lines of a file are in a later version of it, and the texts of those that cannot be followed with
+    certainty. Code can have been moved or indented since, so a line is known by its text and its neighbours, and not by a
+    diff, which calls a moved line removed. Both versions are without the spaces around their lines.
+
+    A line whose text is there once in both is that line, and so is a line next to it with the text it had next to it before.
+    But where the lines above and below do not agree on that, or two lines would be at one place, it is a copy of the text.
+    Any other line is looked for between the nearest two that were found. All that is there now counts as shown, because it can
+    have taken the place of the line."""
+    before, after, number = Counter(was), Counter(now), {text: n for n, text in enumerate(now, 1)}
+    once = {o: number[text] for o, text in enumerate(was, 1) if text and before[text] == 1 == after[text]}
+    down, up = dict(once), dict(once)
+    for way, step in ((down, 1), (up, -1)):
+        for o in range(1, len(was) + 1)[::step]:
+            n = way.get(o - step, -len(now)) + step
+            if o not in way and 0 < n <= len(now) and now[n - 1] == was[o - 1]:
+                way[o] = n
+    at = {o: n for o, n in (down | up).items() if down.get(o, n) == n}
+    taken = Counter(at.values())
+    at = {o: n for o, n in at.items() if taken[n] == 1}
+    at[0], at[len(was) + 1] = 0, len(now) + 1
+    here, lost = set(), []
+
+    def found(o: int, step: int) -> int:
+        while o not in at:
+            o += step
+        return o
+
+    for l in shown:
+        o = l["n"]
+        if o in at:
+            here.add(at[o])
+            continue
+        text, a, b = was[o - 1], found(o, -1), found(o, 1)
+        # A line around the change that is there less often than before was changed or removed, and not moved. Only its place
+        # counts then, which is hard to tell next to a block that was moved: look on both sides of it, and further out.
+        gone = l["t"] == "ctx" and after[text] < before[text]
+        if gone:
+            here |= {at[a] + o - a, at[b] + o - b}
+            while at[a] >= at[b]:
+                a, b = found(a - 1, -1), found(b + 1, 1)
+        here |= set(range(at[a], at[b] + 1))
+        between = at[a] < at[b] and (len(text) <= SHORT_LINE or now[at[a]:at[b] - 1].count(text) >= was[a:b - 1].count(text))
+        if text and not gone and not between:
+            lost.append(text)
+    return here, lost
+
+
 def changed_what_is_shown(repo: str, sha: str, f: dict, c: dict) -> bool:
-    """Whether a later commit changed a line that the case shows of this file, or put one next to it. The numbers of the lines
-    have moved since the commit of the case, so they are first looked up in the file as it was right before the later one."""
+    """Whether a later commit changed a line that the case shows of this file, or put one next to it. The lines are first
+    looked up in the file as it was right before that commit. Raises Bad when it cannot be told."""
     parent, path = c["parents"][0]["sha"], f["path"]
-    moved = {l["o"]: l["n"] for l in changed_between(repo, sha, parent, path) if l["o"]}  # to None if it was removed
-    kept = [(o, n) for o, n in moved.items() if n]
-    here = set()
-    for x in (l["n"] for h in f["hunks"] for l in h["lines"] if l["n"]):
-        # A line that is in no hunk moved as far as the last unchanged line before it.
-        here.add(moved[x] if x in moved else x + next((n - o for o, n in reversed(kept) if o < x), 0))
+    was, now = ([x.expandtabs(4).strip() for x in gh.raw(repo, at, path).split("\n")] for at in (sha, parent))
+    here, lost = follow([l for h in f["hunks"] for l in h["lines"] if l["n"]], was, now)
     last = 0  # the line of the old file that was read last
     for l in changed_between(repo, parent, c["sha"], path):
         last = l["o"] or last
         if l["t"] != "ctx" and (last in here or (l["t"] == "add" and last + 1 in here)):
             return True
+    need(not lost, f"{path} has lines that cannot be followed: {lost}")
     return False
 
 
 def later_fixes(a: dict, case: dict) -> tuple[list[str], int, int]:
     """The commits since the one of a clean case whose title says that they repair something and that changed what the case
-    shows, for a curator to read. Then how many commits with such a title changed its files, and how many commits did at all.
+    shows, or may have, for a curator to read. Then how many commits with such a title changed its files, and how many commits did at all.
     This is no rule: such a commit can be about something else, and a repair can have a title that does not say so. The API is
     asked for the lists of commits and nothing more: files come from another address, and do not count for its limit."""
     repo, sha = case["repo"], case["original"]["sha"]
@@ -772,7 +818,8 @@ def later_fixes(a: dict, case: dict) -> tuple[list[str], int, int]:
                 try:
                     if not changed_what_is_shown(repo, sha, f, c):
                         continue
-                except (Bad, gh.NotFound, UnicodeDecodeError, IndexError):  # it added or took away the whole file, for example
+                # The lines of the case cannot be followed until then, or the commit added or took away the whole file, for example.
+                except (Bad, gh.NotFound, UnicodeDecodeError, IndexError):
                     note = f"\n              {f['path']} could not be compared, so look whether this is about the same lines"
                 found[c["sha"]] = date, f"{date[:10]}  {title}\n              https://github.com/{repo}/commit/{c['sha']}{note}"
             if len(commits) < 100:
@@ -783,7 +830,7 @@ def later_fixes(a: dict, case: dict) -> tuple[list[str], int, int]:
 def tell_later_fixes(a: dict, case: dict) -> None:
     found, repairs, total = later_fixes(a, case)
     print(f"\n== {case['id']}  {case['repo']}  {case['title']}\nLater commits to the files shown: {total}. With fix, revert, regression, "
-          f"bug or CVE in the title: {repairs}. Of those, that changed something the case shows: {len(found)}{'. Read them:' if found else ''}")
+          f"bug or CVE in the title: {repairs}. Of those, that changed something the case shows, or may have: {len(found)}{'. Read them:' if found else ''}")
     for text in found:
         print(f"  {text}")
 

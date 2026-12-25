@@ -16,7 +16,7 @@ Keep a bug only if all of these hold:
 - One to four lines are clearly at fault.
 - The diff shown is under about 70 changed lines, ideally under 30.
 
-Keep a clean case only if the change is real logic that a nervous reviewer might wrongly flag, and you have looked for a real bug in it and found none. Check the repo history for later fixes to those lines: once the annotation passes `--check`, `python tools/build_cases.py --later-fixes content/annotations/ID.json` lists the later commits that changed something the case shows and have fix, revert, regression, bug or CVE in their title. Read each one. It is a list to read and not a verdict: a commit on it can be about something else, and a fix can have a title that does not say so, so look at the history of the file too (`gh api "repos/R/commits?path=P&since=..."`). Docs, typing or trivial renames make boring clean cases.
+Keep a clean case only if the change is real logic that a nervous reviewer might wrongly flag, and you have looked for a real bug in it and found none. Check the repo history for later fixes to those lines: once the annotation passes `--check`, `python tools/build_cases.py --later-fixes content/annotations/ID.json` lists the later commits that changed something the case shows and have fix, revert, regression, bug or CVE in their title. Read each one. It is a list to read and not a verdict. A commit on it can be about something else. The list follows lines that were moved or indented within their file, and where it is not sure where a line went, it lists the later fixes to that file with a note that they could not be compared. An empty list is no proof that the change held: a fix can have a title that does not say so, or be in another file. So look at the history of the file too (`gh api "repos/R/commits?path=P&since=..."`). Docs, typing or trivial renames make boring clean cases.
 
 Aim for variety in repository, category and difficulty.
 
@@ -65,4 +65,4 @@ The last one needs no network. It refuses a repeated key, an unknown key, a brok
 
 `--check` stops at the first thing that is wrong. `--show` and `--blind` still print the diff with line numbers for a draft whose commit can be fetched: `--show` lists any failed checks after it, and `--blind` reports only how many checks failed so it never spoils the answer. The left column is `"side": "old"`, the right column is `"side": "new"`.
 
-`--later-fixes` never refuses a case, and no other command runs it. With no files named it looks at every clean case. It tells that a case is clean, so do not run it before you have played the case blind.
+`--later-fixes` adds no rule of its own, and no other command runs it. It looks only at a case that passes `--check`: for one that the builder refuses it prints `REJECTED` with the reason, lists no commits and ends with an error. With no files named it looks at every clean case. It tells that a case is clean, so do not run it before you have played the case blind.

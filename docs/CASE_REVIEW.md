@@ -9,7 +9,7 @@ For each case, in this order:
 2. **Fairness.** Could a student who knows basic Python get there from the diff and the prompt? Did you hit an `answer` or `near` line? If a smart reader would tap another line for a sound reason, that line belongs in `answer` or `near`. Is the difficulty honest?
 3. **Spoilers.** Does the prompt, hint or id lean towards bug or clean? Prompts for bug cases and clean cases must be indistinguishable.
 4. **Facts.** Check `happened`, `why`, `quote` and the diagnosis against the two commits, and the issue or pull request. Anything not supported by a source you read gets cut or corrected. Where you can, run the faulty logic as a small standalone Python snippet to prove the mechanism.
-5. **Second bug.** Is there another real problem in the diff that a player could rightly block on? For a clean case, is it truly fine, and do later commits never fix those lines? Run `python tools/build_cases.py --later-fixes content/annotations/ID.json` and read each commit it lists. An empty list proves nothing: a fix can have a title that does not say so.
+5. **Second bug.** Is there another real problem in the diff that a player could rightly block on? For a clean case, is it truly fine, and do later commits never fix those lines? Run `python tools/build_cases.py --later-fixes content/annotations/ID.json` and read each commit it lists. Where it could not follow the lines of the case it says so: look for yourself then. An empty list proves nothing: a fix can have a title that does not say so, or be in another file.
 6. **Diagnosis options.** Exactly one is right, and the two wrong ones are really wrong.
 7. **Writing.** Plain, short, kind, correct. No em dashes. Follows [CURATION.md](CURATION.md).
 
