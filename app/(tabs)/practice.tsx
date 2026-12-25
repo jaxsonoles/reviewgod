@@ -32,9 +32,15 @@ export default function PracticeScreen() {
   const [repo, setRepo] = React.useState(ANY);
   const [category, setCategory] = React.useState(ANY);
 
-  const seen = React.useMemo(() => firstReviewMap(reviews), [reviews]);
   const shift = useShift();
   const pending = React.useMemo(() => pendingShiftIds(shift), [shift]);
+  // A case that waits in today's shift counts as not reviewed here, in the rows and in the filters: what an older
+  // review says would give the case away.
+  const seen = React.useMemo(() => {
+    const first = firstReviewMap(reviews);
+    for (const id of pending) first.delete(id);
+    return first;
+  }, [reviews, pending]);
   const next = React.useMemo(() => nextUnreviewed(reviews, shift), [reviews, shift]);
 
   const repoOptions: FilterOption[] = React.useMemo(

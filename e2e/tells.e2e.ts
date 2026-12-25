@@ -1,6 +1,7 @@
 import type { GameCase } from '@/lib/game/types';
 import { CASES, CATEGORY_LABELS, TUTORIAL_CASE_ID } from '../lib/game/cases';
-import { button, dayWith, expect, expectReviewing, goTo, openQueue, plainTitle, row, savedGame, seed, test } from './helpers';
+import { addDays } from '../lib/game/daily';
+import { button, dayWith, expect, expectReviewing, goTo, madeReview, openQueue, plainTitle, row, savedGame, seed, test, text } from './helpers';
 
 // Honesty rule: nothing before the verdict may tell a bug from a clean change.
 
@@ -67,6 +68,38 @@ test('every unreviewed row of the library is announced in the same words, bug or
     const tag = pack.includes(item) ? ' In today’s shift' : '';
     expect(squash(said[i].shown)).toBe(squash(`${item.repo} ${title} +${add} -${del} ${count(item.files.length, 'file')} ${LEVEL[item.difficulty]}${tag}`));
   }
+});
+
+test('a case that waits in today’s shift keeps what an older review of it says to itself', async ({ page }) => {
+  const { day, plan } = dayWith(['caught', 'got-through', 'false-alarm']);
+  const { item } = plan.find((p) => p.verdict === 'got-through')!;
+  const practised = madeReview(item, 'got-through', { day: addDays(day, -1), mode: 'practice' });
+  await seed(page, savedGame({ reviews: [practised] }));
+  await openQueue(page);
+  await goTo(page, 'Practice');
+  const { add, del } = size(item);
+  const shown = `${item.repo} ${plainTitle(item.title)} +${add} -${del} ${count(item.files.length, 'file')} ${LEVEL[item.difficulty]}`;
+  await expect(row(page, item)).toHaveAccessibleName(/\. Not reviewed yet\.$/);
+  expect(squash(await row(page, item).innerText())).toBe(squash(`${shown} In today’s shift`));
+
+  // The filters do not tell on it either.
+  await page.getByRole('button', { name: /^Category: / }).click();
+  await expect(page.getByRole('menuitemradio')).toHaveText(['All categories']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Status: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Reviewed', exact: true }).click();
+  await expect(text(page, 'No cases match')).toBeVisible();
+  await button(page, 'Clear filters').click();
+
+  // It opens as a page of the shift, and once that is answered the row tells again.
+  await row(page, item).click();
+  await expectReviewing(page, item);
+  await expect(text(page, /^Pull request \d of 5$/)).toBeVisible();
+  await button(page, 'Approve').click();
+  await button(page, 'Queue').click();
+  await goTo(page, 'Practice');
+  await expect(row(page, item)).toHaveAccessibleName(/Reviewed: Got through\.$/);
+  await expect(row(page, item)).toContainText(CATEGORY_LABELS[item.category!]);
 });
 
 test('the pages the server sends for a review are the same for every case but for the title of the change', async ({ request }) => {
