@@ -1,13 +1,16 @@
 import '@/global.css';
 
 import { AppErrorBoundary } from '@/components/common/error-view';
+import { useNoteMoves } from '@/components/hooks/use-title-focus';
 import { FONTS } from '@/components/shell/fonts';
+import { SkipLink } from '@/components/shell/main';
+import { pageTitle } from '@/components/shell/page-title';
 import { SaveNotice } from '@/components/shell/save-notice';
 import { ThemeSync } from '@/components/shell/theme-sync';
 import { NAV_THEME } from '@/lib/theme';
 import { PortalHost } from '@rn-primitives/portal';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useGlobalSearchParams, useSegments } from 'expo-router';
 import Head from 'expo-router/head';
 import { ThemeProvider } from 'expo-router/react-navigation';
 import * as SplashScreen from 'expo-splash-screen';
@@ -26,6 +29,7 @@ export default function RootLayout() {
   const { theme } = useUniwind();
   const [fontsLoaded, fontError] = useFonts(FONTS);
   const ready = fontsLoaded || !!fontError;
+  useNoteMoves();
 
   React.useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
@@ -37,13 +41,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider value={NAV_THEME[theme === 'dark' ? 'dark' : 'light']}>
-          {/* Web only: the router's head manager writes its own <title>, which is empty without this and wins.
-              On iOS, Head needs a focused screen and would throw here in the root layout. */}
-          {Platform.OS === 'web' ? (
-            <Head>
-              <title>Got Through</title>
-            </Head>
-          ) : null}
+          {/* On iOS, Head needs a focused screen and would throw here in the root layout. */}
+          {Platform.OS === 'web' ? <PageTitle /> : null}
+          <SkipLink />
           <ThemeSync />
           <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
           <SaveNotice>
@@ -53,5 +53,16 @@ export default function RootLayout() {
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/** One place for all titles, so that a screen that broke or is still loading has its own too. */
+function PageTitle() {
+  const segments = useSegments();
+  const { id } = useGlobalSearchParams<{ id?: string }>();
+  return (
+    <Head>
+      <title>{pageTitle(segments, id)}</title>
+    </Head>
   );
 }

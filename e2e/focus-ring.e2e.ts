@@ -171,7 +171,7 @@ for (const theme of THEMES) {
       await seed(page, save({ settings: { onboarded: false } }));
       await page.goto('/welcome');
       await expectTheme(page);
-      expect(await checkRings(page)).toEqual(['Skip', 'Next']);
+      expect(await checkRings(page)).toEqual(['Skip to content', 'Skip', 'Next']);
       await button(page, 'Next').click();
       expect(await checkRings(page)).toContain('Back');
       for (const _ of [3, 4]) {
@@ -211,10 +211,10 @@ for (const theme of THEMES) {
         await expect(page.getByRole('button').or(page.getByRole('link', { name: item.repo })).filter({ visible: true }).first()).toBeVisible();
         expect((await checkRings(page)).join('\n'), path).toContain(stop);
       }
-      // A window as narrow as a phone has tabs instead of the sidebar.
+      // A window as narrow as a phone has the navigation at the bottom instead of in the sidebar.
       await page.setViewportSize({ width: 420, height: 800 });
       await openQueue(page);
-      await expect(page.getByRole('tab', { name: 'Queue' })).toBeVisible();
+      await expect(page.getByRole('navigation').getByRole('link', { name: 'Queue', exact: true })).toBeVisible();
       expect(await checkRings(page)).toEqual(expect.arrayContaining(['Queue', 'Practice', 'Post-mortems', 'You']));
     });
 
@@ -234,7 +234,7 @@ for (const theme of THEMES) {
       expect(stops).toEqual(expect.arrayContaining(['Approve', 'Request changes', 'Wrap long lines', 'Comment for the author, optional', 'Pick another line']));
 
       await button(page, 'Request changes').click();
-      await expectQuietFocus(page, QUIET.question, 2);
+      await expectQuietFocus(page, QUIET.question, 1);
       expect((await checkRings(page)).length).toBeGreaterThanOrEqual(item.diagnosis!.options.length);
       await page.getByRole('radio', { name: item.diagnosis!.options[item.diagnosis!.correct] }).click();
       expect(await checkRings(page)).toContain('See what happened');
@@ -308,6 +308,29 @@ for (const theme of THEMES) {
       // a step of 50 ms was already in the past on a slow run.
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
       expect(await checkRings(page)).toContainEqual(expect.stringMatching(/^Commendation earned: /));
+    });
+
+    test('the focus shows on the main part after a skip, and on the title of a screen the keyboard opened', async ({ page }) => {
+      await seed(page, save());
+      await openQueue(page);
+      await expectTheme(page);
+      const shown = async () => {
+        const stop = await look(page);
+        return stop === null || stop === 'again' ? 'nothing new has the focus' : problem(stop);
+      };
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      expect(await shown()).toBeNull();
+      await page.getByRole('navigation').getByRole('link', { name: 'You', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await expect(heading(page, 'Performance review', 1)).toBeFocused();
+      expect(await shown()).toBeNull();
+      await page.getByRole('link', { name: /^How cases are made/ }).focus();
+      await page.keyboard.press('Enter');
+      await expect(heading(page, 'How cases are made', 1)).toBeFocused();
+      expect(await shown()).toBeNull();
     });
 
     test('j and k show the line they are on', async ({ page }) => {

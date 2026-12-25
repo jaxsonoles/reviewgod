@@ -1,29 +1,33 @@
+import { ScreenLink } from '@/components/common/screen-link';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import { router, usePathname } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isActive, NAV_ITEMS } from './nav-items';
+import { isActive, NAV_ITEMS, type NavItem } from './nav-items';
+
+const WEB = Platform.OS === 'web';
+
+/** Navigation on web, where tabs would promise arrow keys and panels. Phones have a tab bar of their own to match. */
 
 export function TabBar() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   return (
     <View
-      role="tablist"
+      role={WEB ? 'navigation' : 'tablist'}
+      aria-label={WEB ? 'Main' : undefined}
       className="border-border bg-background flex-row border-t"
       style={{ paddingBottom: insets.bottom }}>
       {NAV_ITEMS.map((item) => {
         const active = isActive(pathname, item.href);
         return (
-          <Pressable
+          <Tab
             key={item.href}
-            role="tab"
-            aria-selected={active}
-            accessibilityLabel={item.label}
-            onPress={() => router.navigate(item.href)}
+            item={item}
+            active={active}
             className={cn('min-h-14 flex-1 items-center justify-center gap-1 pb-1 pt-2', FOCUS_RING_INSET)}>
             <Icon
               as={item.icon}
@@ -38,9 +42,29 @@ export function TabBar() {
               )}>
               {item.label}
             </Text>
-          </Pressable>
+          </Tab>
         );
       })}
     </View>
+  );
+}
+
+interface TabProps {
+  item: NavItem;
+  active: boolean;
+  className: string;
+  children: React.ReactNode;
+}
+
+function Tab({ item, active, ...props }: TabProps) {
+  if (WEB) return <ScreenLink href={item.href} aria-current={active ? 'page' : undefined} {...props} />;
+  return (
+    <Pressable
+      role="tab"
+      aria-selected={active}
+      accessibilityLabel={item.label}
+      onPress={() => router.navigate(item.href)}
+      {...props}
+    />
   );
 }

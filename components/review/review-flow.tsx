@@ -7,6 +7,7 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { useMoveFocus } from '@/components/hooks/use-move-focus';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { OutcomeView } from '@/components/outcome/outcome-view';
+import { Main } from '@/components/shell/main';
 import { TutorialActions, TutorialBar } from '@/components/tutorial/tutorial-bar';
 import { useShowDiff } from '@/components/tutorial/use-show-diff';
 import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
@@ -326,7 +327,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
     return (
       <View className="bg-background flex-1">
         {topBar}
-        <View className="flex-1 flex-row">
+        <Main className="flex-1 flex-row">
           <View className="border-border w-[400px] border-r px-6 pb-5">
             {/* A scroll view cuts off what sticks out. This leaves room for the focus ring at the sides. */}
             <ScrollView className={cn('-mx-1 flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-1 pb-6 pt-6">
@@ -337,7 +338,7 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
           <ScrollView className={cn('flex-1', FOCUS_RING_INSET)} contentContainerClassName="px-6 pb-10 pt-6">
             {diff}
           </ScrollView>
-        </View>
+        </Main>
       </View>
     );
   }
@@ -345,19 +346,21 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
   return (
     <View className="bg-background flex-1">
       {topBar}
-      {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
-      <ScrollView
-        key="review"
-        ref={scroller}
-        onLayout={onViewLayout}
-        className={cn('flex-1', FOCUS_RING_INSET)}
-        contentContainerClassName="gap-8 pb-8 pt-5"
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets>
-        <View className="px-4">{info}</View>
-        {diff}
-      </ScrollView>
-      {actions('bar')}
+      <Main>
+        {/* iOS: lets the inline comment box scroll clear of the keyboard instead of hiding under it. */}
+        <ScrollView
+          key="review"
+          ref={scroller}
+          onLayout={onViewLayout}
+          className={cn('flex-1', FOCUS_RING_INSET)}
+          contentContainerClassName="gap-8 pb-8 pt-5"
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets>
+          <View className="px-4">{info}</View>
+          {diff}
+        </ScrollView>
+        {actions('bar')}
+      </Main>
     </View>
   );
 }

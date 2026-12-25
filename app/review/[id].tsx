@@ -2,6 +2,7 @@ import { ReviewErrorBoundary } from '@/components/common/error-view';
 import { NotFoundView } from '@/components/common/not-found-view';
 import { firstReview, shiftReview, useShift, type ReviewMode } from '@/components/game/progress';
 import { ReviewFlow } from '@/components/review/review-flow';
+import { Main } from '@/components/shell/main';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CASES, getCase } from '@/lib/game/cases';
 import { onCallState } from '@/lib/game/oncall';
@@ -9,7 +10,6 @@ import type { Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
-import { View } from 'react-native';
 
 export { ReviewErrorBoundary as ErrorBoundary };
 
@@ -79,12 +79,12 @@ export default function ReviewScreen() {
 
   if (!resolved || resolved.key !== key) {
     return (
-      <View className="bg-background flex-1 gap-4 p-6" accessibilityLabel="Loading" aria-busy>
+      <Main className="bg-background flex-1 gap-4 p-6" accessibilityLabel="Loading" aria-busy>
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-6 w-3/4" />
         <Skeleton className="h-4 w-1/2" />
         <Skeleton className="mt-6 h-64 w-full" />
-      </View>
+      </Main>
     );
   }
 

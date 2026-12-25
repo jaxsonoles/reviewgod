@@ -1,5 +1,7 @@
 import { useLayout } from '@/components/hooks/use-layout';
-import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
+import { FOCUS_TARGET } from '@/components/hooks/use-move-focus';
+import { useTitleFocus } from '@/components/hooks/use-title-focus';
+import { FOCUS_RING, FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -22,6 +24,7 @@ interface PageProps {
 export function Page({ title, subtitle, aside, children, width = 'normal', footer }: PageProps) {
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
+  const titleRef = useTitleFocus();
   return (
     <View className="flex-1">
       <ScrollView
@@ -37,7 +40,12 @@ export function Page({ title, subtitle, aside, children, width = 'normal', foote
           style={wide ? undefined : { paddingTop: insets.top + 20 }}>
           <View className="mb-6 gap-1">
             <View className="min-h-11 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <Text role="heading" aria-level={1} className="font-sans-semibold text-2xl tracking-tight">
+              <Text
+                ref={titleRef}
+                {...FOCUS_TARGET}
+                role="heading"
+                aria-level={1}
+                className={cn('font-sans-semibold text-2xl tracking-tight', FOCUS_RING)}>
                 {title}
               </Text>
               {aside}

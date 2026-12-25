@@ -1,4 +1,5 @@
 import { FOCUS_TARGET, useMoveFocus } from '@/components/hooks/use-move-focus';
+import { Main } from '@/components/shell/main';
 import { Button } from '@/components/ui/button';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
@@ -41,7 +42,7 @@ export function DiagnosisStep({
   const correct = picked === diagnosis.correct;
 
   return (
-    <View className="gap-5">
+    <Main className="gap-5">
       {line ? (
         <View className="bg-muted gap-1 rounded-lg px-3.5 py-3">
           <Text className="text-muted-foreground text-xs">You blocked line {line.number}</Text>
@@ -56,7 +57,7 @@ export function DiagnosisStep({
           ref={questionRef}
           {...FOCUS_TARGET}
           role="heading"
-          aria-level={2}
+          aria-level={1}
           className="web:outline-none font-sans-semibold text-lg leading-7">
           {diagnosis.question}
         </Text>
@@ -109,6 +110,6 @@ export function DiagnosisStep({
           </Button>
         </View>
       ) : null}
-    </View>
+    </Main>
   );
 }

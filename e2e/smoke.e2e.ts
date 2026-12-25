@@ -14,7 +14,7 @@ function watchErrors(page: Page): string[] {
 test('a new player lands on the introduction and can skip to the queue', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
-  await expect(page).toHaveTitle('Got Through');
+  await expect(page).toHaveTitle('Welcome - Got Through');
   await expect(page.getByText('First day on the team')).toBeVisible();
 
   await page.getByRole('button', { name: 'Skip' }).click();
@@ -23,7 +23,7 @@ test('a new player lands on the introduction and can skip to the queue', async (
   expect(errors).toEqual([]);
 });
 
-/** Each screen's own heading: the title alone is the same on every page. */
+/** Each screen's own heading, which is also its title. */
 const SCREENS = {
   '/practice': 'Practice',
   '/postmortems': 'Post-mortems',
@@ -39,7 +39,7 @@ for (const [path, title] of Object.entries(SCREENS)) {
     const errors = watchErrors(page);
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
-    await expect(page).toHaveTitle('Got Through');
+    await expect(page).toHaveTitle(`${title} - Got Through`);
     await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
     expect(errors).toEqual([]);
   });

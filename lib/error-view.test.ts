@@ -17,6 +17,7 @@ mock.module('react-native', () => ({
     get OS() {
       return fake.platform;
     },
+    select: (of: { web?: unknown }) => (fake.platform === 'web' ? of.web : undefined),
     Version: 1,
   },
   Linking: {

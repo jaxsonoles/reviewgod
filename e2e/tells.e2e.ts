@@ -44,7 +44,7 @@ for (const { of, item } of SAMPLE) {
     );
     const secrets = [item.id, item.original.sha.slice(0, 7), item.category && CATEGORY_LABELS[item.category], item.pr && `#${item.pr.number}`];
     for (const secret of secrets) if (secret) expect(`${screen}\n${spoken}`).not.toContain(secret);
-    await expect(page).toHaveTitle('Got Through');
+    await expect(page).toHaveTitle(`Review: ${plainTitle(item.title)} - Got Through`);
     await expect(button(page, 'Approve')).toBeEnabled();
   });
 }
@@ -69,9 +69,17 @@ test('every unreviewed row of the library is announced in the same words, bug or
   }
 });
 
-test('the pages the server sends for a review are the same for every case', async ({ request }) => {
+test('the pages the server sends for a review are the same for every case but for the title of the change', async ({ request }) => {
+  const TITLE = /<title[^>]*>([^<]*)<\/title>/;
+  const signs: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'" };
   const pages = await Promise.all(
-    cases.map(async ({ id }) => (await (await request.get(`/review/${id}`)).text()).replaceAll(id, 'the-case'))
+    cases.map(async ({ id, title }) => {
+      const html = await (await request.get(`/review/${id}`)).text();
+      const sent = html.match(TITLE)?.[1].replace(/&[^;]+;/g, (sign) => signs[sign] ?? sign);
+      expect(sent).toBe(`Review: ${plainTitle(title)} - Got Through`);
+      // Only the words: anything else about the tag must be the same too.
+      return html.replace(/(<title[^>]*>)[^<]*/, '$1').replaceAll(id, 'the-case');
+    })
   );
   expect(new Set(pages).size).toBe(1);
 });

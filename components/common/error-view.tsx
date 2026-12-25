@@ -1,4 +1,5 @@
 import { copyText } from '@/components/report/copy-text';
+import { Main } from '@/components/shell/main';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -129,7 +130,11 @@ export function ScreenErrorBoundary({ onLeave, ...props }: ErrorBoundaryProps & 
     };
     leave(routerReady, move, props.retry);
   };
-  return <ErrorView {...BROKE} onHome={home} {...props} />;
+  return (
+    <Main>
+      <ErrorView {...BROKE} onHome={home} {...props} />
+    </Main>
+  );
 }
 
 /**
@@ -167,7 +172,9 @@ export function AppErrorBoundary(props: ErrorBoundaryProps) {
   };
   return (
     <PlainFallback retry={props.retry}>
-      <ErrorView {...BROKE} onHome={home} {...props} />
+      <Main>
+        <ErrorView {...BROKE} onHome={home} {...props} />
+      </Main>
     </PlainFallback>
   );
 }
@@ -178,12 +185,14 @@ export function ReviewErrorBoundary({ onLeave, ...props }: ErrorBoundaryProps & 
     leave(routerReady, () => router.dismissTo('/'), props.retry);
   };
   return (
-    <ErrorView
-      title="Could not open this pull request"
-      body="Something broke while showing it. The rest of the game still works."
-      homeLabel="Back to the queue"
-      onHome={home}
-      {...props}
-    />
+    <Main>
+      <ErrorView
+        title="Could not open this pull request"
+        body="Something broke while showing it. The rest of the game still works."
+        homeLabel="Back to the queue"
+        onHome={home}
+        {...props}
+      />
+    </Main>
   );
 }

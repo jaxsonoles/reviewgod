@@ -349,7 +349,7 @@ export async function openQueue(page: Page): Promise<void> {
 
 /** Opens one of the four main screens the way a player does, from the tabs or the sidebar. */
 export async function goTo(page: Page, name: 'Queue' | 'Practice' | 'Post-mortems' | 'You'): Promise<void> {
-  await page.getByRole('tab', { name, exact: true }).or(page.getByRole('navigation').getByRole('link', { name, exact: true })).click();
+  await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
   await expect(heading(page, name === 'You' ? 'Performance review' : name, 1)).toBeVisible();
 }
 
