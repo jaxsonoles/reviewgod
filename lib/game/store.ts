@@ -34,6 +34,8 @@ export interface PersistedGameState {
   reviews: Review[];
   settings: GameSettings;
   shift: SavedShift | null;
+  /** The packs of the last days a shift was opened, today's included, oldest first. They decide which reviews count. */
+  packs: SavedShift[];
   onCall: OnCallStore;
   /** When all progress was last replaced on purpose (a reset or an import), 0 if never. */
   replacedAt: number;
@@ -56,7 +58,9 @@ export interface GameState extends PersistedGameState {
 }
 
 const STORE_NAME = 'got-through-game';
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
+/** As many days as the uptime strip can show. */
+const MAX_PACKS = 90;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -189,6 +193,17 @@ function sanitizeShift(raw: unknown): SavedShift | null {
   return shift;
 }
 
+function addPack(packs: readonly SavedShift[], pack: SavedShift): SavedShift[] {
+  return [...packs.filter((p) => p.day !== pack.day), pack]
+    .sort((a, b) => (a.day < b.day ? -1 : 1))
+    .slice(-MAX_PACKS);
+}
+
+function sanitizePacks(raw: unknown): SavedShift[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((p) => sanitizeShift(p) ?? []).reduce(addPack, []);
+}
+
 function sanitizeOnCallRun(raw: unknown): OnCallRun | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
@@ -236,6 +251,7 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
       reviews: [],
       settings: { ...DEFAULT_SETTINGS },
       shift: null,
+      packs: [],
       onCall: { ...EMPTY_ON_CALL },
       replacedAt: 0,
       editedAt: {},
@@ -245,6 +261,8 @@ function sanitizePersisted(raw: unknown): PersistedGameState {
     reviews: sanitizeReviews(raw.reviews),
     settings: sanitizeSettings(raw.settings),
     shift: sanitizeShift(raw.shift),
+    // A save from before version 3 has none, and its `shift` is not one: its past days keep the old rule.
+    packs: sanitizePacks(raw.packs),
     onCall: sanitizeOnCall(raw.onCall),
     replacedAt:
       typeof raw.replacedAt === 'number' && Number.isFinite(raw.replacedAt) ? raw.replacedAt : 0,
@@ -263,6 +281,7 @@ function toSave(state: PersistedGameState): PersistedGameState {
     reviews: state.reviews,
     settings: state.settings,
     shift: state.shift,
+    packs: state.packs,
     onCall: state.onCall,
     replacedAt: state.replacedAt,
     editedAt: state.editedAt,
@@ -309,11 +328,13 @@ function mergeReviews(stored: Review[], mine: Review[]): Review[] {
 }
 
 /** What a reset or import at `cutoff` leaves of an older save: only what was made after it. */
-function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'onCall'> {
+function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGameState, 'reviews' | 'packs' | 'onCall'> {
   if (save.replacedAt >= cutoff) return save;
   const { run } = save.onCall;
   return {
     reviews: save.reviews.filter((r) => r.at > cutoff),
+    // Packs carry no time. Today's is saved again when the shift is next opened.
+    packs: [],
     onCall: { run: run && run.startedAt > cutoff ? run : null, best: null },
   };
 }
@@ -342,6 +363,8 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
       onboarded: latest('onboarded').settings.onboarded,
     },
     shift: latest('shift').shift,
+    // For a day both have, the pack from the side with the newer shift.
+    packs: latest('shift') === mine ? b.packs.reduce(addPack, a.packs) : a.packs.reduce(addPack, b.packs),
     onCall: {
       run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
       best: betterBest(a.onCall.best, b.onCall.best),
@@ -542,6 +565,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         reviews: [],
         settings: { ...DEFAULT_SETTINGS },
         shift: null,
+        packs: [],
         onCall: { ...EMPTY_ON_CALL },
         replacedAt: 0,
         editedAt: {},
@@ -561,12 +585,18 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
         openShift: (day) =>
           set((state) => {
             if (!DAY_RE.test(day)) return state;
-            const ids = shiftIds(day, state.shift, shiftDone(state.reviews, day));
+            const kept = state.packs.find((p) => p.day === day);
+            // After a clock or time zone change, a day that was opened before gets its own pack back.
+            const saved = state.shift?.day === day ? state.shift : (kept ?? null);
+            const ids = shiftIds(day, saved, shiftDone(state.reviews, day));
             if (ids.length === 0) return state;
-            if (state.shift && state.shift.day === day && sameIds(state.shift.ids, ids)) {
+            if (state.shift?.day === day && sameIds(state.shift.ids, ids) && kept && sameIds(kept.ids, ids)) {
               return state;
             }
-            return { shift: { day, ids, scheduleVersion: SCHEDULE_VERSION }, ...edited(state, 'shift') };
+            // A pack that is only opened again keeps the version that dealt it.
+            const scheduleVersion = saved && sameIds(saved.ids, ids) ? saved.scheduleVersion : SCHEDULE_VERSION;
+            const shift: SavedShift = { day, ids, scheduleVersion };
+            return { shift, packs: addPack(state.packs, shift), ...edited(state, 'shift') };
           }),
         startOnCall: () =>
           set((state) => {
@@ -589,6 +619,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             reviews: [],
             settings: { ...DEFAULT_SETTINGS },
             shift: null,
+            packs: [],
             onCall: { ...EMPTY_ON_CALL },
             replacedAt: replacementTime(state),
             editedAt: {},

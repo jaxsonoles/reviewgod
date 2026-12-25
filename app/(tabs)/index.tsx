@@ -15,6 +15,7 @@ import { TeamPanel } from '@/components/team/team-panel';
 import { Progress } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
 import { shiftNumber } from '@/lib/game/daily';
+import { CASES } from '@/lib/game/cases';
 import { stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 import { router } from 'expo-router';
@@ -24,16 +25,17 @@ import { View } from 'react-native';
 export default function QueueScreen() {
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
+  const packs = useGame((s) => s.packs);
   const { roomy } = useLayout();
   const shift = useShift();
   const today = shift.day;
-  const st = React.useMemo(() => stats(reviews, today), [reviews, today]);
+  const st = React.useMemo(() => stats(reviews, today, CASES, { packs }), [reviews, today, packs]);
   const finishedAt = shift.complete ? Math.max(...shift.entries.map((e) => e.review?.at ?? 0)) : null;
   const celebrate = useShiftCelebration(today, hydrated && shift.complete, finishedAt);
 
   const strip = (
     <View className="border-border rounded-lg border px-4 pb-4 pt-3.5">
-      {hydrated ? <UptimeStrip reviews={reviews} today={today} uptime={st.uptime} celebrate={celebrate} /> : <View className="h-40" />}
+      {hydrated ? <UptimeStrip reviews={reviews} packs={packs} today={today} uptime={st.uptime} celebrate={celebrate} /> : <View className="h-40" />}
     </View>
   );
 

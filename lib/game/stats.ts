@@ -1,5 +1,5 @@
 import { caseFacts, CASES, RETIRED } from './cases';
-import { addDays, DAILY_PACK_SIZE, dayIndex, shiftNumber } from './daily';
+import { addDays, DAILY_PACK_SIZE, dayIndex, shiftNumber, type SavedShift } from './daily';
 import { isGood, type Decision, type Verdict } from './scoring';
 import type { Category, GameCase, RetiredCase } from './types';
 
@@ -163,37 +163,45 @@ function shiftPackTarget(poolSize: number): number {
   return poolSize > 0 ? Math.min(DAILY_PACK_SIZE, poolSize) : DAILY_PACK_SIZE;
 }
 
-export function shiftReviewsByDay(reviews: readonly Review[]): Map<string, Review[]> {
-  const byDay = new Map<string, Review[]>();
-  for (const r of shiftAttempts(reviews)) {
-    let list = byDay.get(r.day);
-    if (!list) {
-      list = [];
-      byDay.set(r.day, list);
-    }
-    list.push(r);
-  }
-  return byDay;
+export interface ShiftDay {
+  /** the reviews that count, in recorded order, never more than the pack has cases */
+  reviews: Review[];
+  finished: boolean;
 }
 
-/** Single source of truth for whether a day's shift reviews finish the shift. */
-export function isShiftFinished(
-  dayShiftReviews: readonly Review[],
+/**
+ * Every day's shift, and the single source of truth for whether it is finished. Only reviews of the day's
+ * own pack count. A day without a saved pack (played before packs were kept, or older than the kept ones)
+ * goes by number alone, as it did when it was played, so an upgrade never takes back a finished day.
+ */
+export function shiftDays(
+  reviews: readonly Review[],
+  packs: readonly SavedShift[] = [],
   poolSize: number = CASES.length,
-): boolean {
-  return dayShiftReviews.length >= shiftPackTarget(poolSize);
+): Map<string, ShiftDay> {
+  const packOf = new Map(packs.map((p) => [p.day, new Set(p.ids)]));
+  const days = new Map<string, ShiftDay>();
+  for (const r of shiftAttempts(reviews)) {
+    const pack = packOf.get(r.day);
+    if (pack && !pack.has(r.caseId)) continue;
+    const shift = days.get(r.day) ?? { reviews: [], finished: false };
+    if (shift.finished) continue;
+    shift.reviews.push(r);
+    shift.finished = shift.reviews.length >= (pack?.size ?? shiftPackTarget(poolSize));
+    days.set(r.day, shift);
+  }
+  return days;
 }
 
 function computeStreaks(
-  byDay: Map<string, Review[]>,
+  byDay: Map<string, ShiftDay>,
   today: string,
-  poolSize: number,
 ): { streak: number; bestStreak: number } {
   const finishedIndices: number[] = [];
   const finishedSet = new Set<number>();
 
-  for (const [day, list] of byDay) {
-    if (!isShiftFinished(list, poolSize)) continue;
+  for (const [day, shift] of byDay) {
+    if (!shift.finished) continue;
     const idx = dayIndex(day);
     if (!finishedSet.has(idx)) {
       finishedSet.add(idx);
@@ -237,7 +245,7 @@ export function stats(
   reviews: Review[],
   today: string,
   all: GameCase[] = CASES,
-  { retired = RETIRED }: { retired?: RetiredCase[] } = {},
+  { packs = [], retired = RETIRED }: { packs?: readonly SavedShift[]; retired?: RetiredCase[] } = {},
 ): Stats {
   const first = firstAttempts(reviews);
   const caseById = caseFacts(all, retired);
@@ -274,8 +282,8 @@ export function stats(
   const uptime = uptimeOf(counted);
   const catchRate = bugsSeen > 0 ? caught / bugsSeen : null;
 
-  const byDay = shiftReviewsByDay(reviews);
-  const { streak, bestStreak } = computeStreaks(byDay, today, all.length);
+  const byDay = shiftDays(reviews, packs, all.length);
+  const { streak, bestStreak } = computeStreaks(byDay, today);
 
   const byCategory = Array.from(catCounts.entries())
     .map(([category, counts]) => ({ category, ...counts }))
@@ -308,21 +316,23 @@ export function uptimeStrip(
   today: string,
   days: number,
   all: GameCase[] = CASES,
+  packs: readonly SavedShift[] = [],
 ): DayStatus[] {
   if (days <= 0) return [];
-  const byDay = shiftReviewsByDay(reviews);
+  const byDay = shiftDays(reviews, packs, all.length);
   const out: DayStatus[] = [];
 
   for (let i = days - 1; i >= 0; i--) {
     const day = addDays(today, -i);
-    const list = byDay.get(day) ?? [];
+    const shift = byDay.get(day);
+    const list = shift?.reviews ?? [];
     const total = list.length;
     const good = list.filter((r) => isGood(r.verdict)).length;
 
     let state: DayStatus['state'];
     if (total === 0) {
       state = 'none';
-    } else if (!isShiftFinished(list, all.length)) {
+    } else if (!shift?.finished) {
       state = 'partial';
     } else {
       const incidents = list.filter((r) => isIncident(r.verdict)).length;
@@ -361,8 +371,8 @@ function square(v: Verdict): string {
   return isIncident(v) ? '🟥' : '🟨';
 }
 
-export function shareText(day: string, reviews: Review[]): string {
-  const shift = shiftReviewsByDay(reviews).get(day) ?? [];
+export function shareText(day: string, reviews: Review[], packs: readonly SavedShift[] = []): string {
+  const shift = shiftDays(reviews, packs).get(day)?.reviews ?? [];
   const uptime = uptimeOf(countedReviews(reviews));
   const score = `${shift.filter((r) => isGood(r.verdict)).length}/${shift.length}`;
   return [

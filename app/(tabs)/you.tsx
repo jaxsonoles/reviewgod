@@ -8,6 +8,7 @@ import { CategoryAccuracy } from '@/components/you/category-accuracy';
 import { CommendationList } from '@/components/you/commendation-list';
 import { LinkRow } from '@/components/you/link-row';
 import { SettingsPanel } from '@/components/you/settings-panel';
+import { CASES } from '@/lib/game/cases';
 import { commendations } from '@/lib/game/commendations';
 import { dayKey } from '@/lib/game/daily';
 import { stats } from '@/lib/game/stats';
@@ -20,8 +21,9 @@ import { View } from 'react-native';
 export default function YouScreen() {
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
-  const st = React.useMemo(() => stats(reviews, dayKey()), [reviews]);
-  const medals = React.useMemo(() => commendations(reviews), [reviews]);
+  const packs = useGame((s) => s.packs);
+  const st = React.useMemo(() => stats(reviews, dayKey(), CASES, { packs }), [reviews, packs]);
+  const medals = React.useMemo(() => commendations(reviews, CASES, { packs }), [reviews, packs]);
   const earned = medals.filter((m) => m.earnedAt !== null).length;
 
   // False alarm rate: of the clean changes you have seen, how many you blocked.

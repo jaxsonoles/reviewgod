@@ -1,5 +1,6 @@
+import { CASES } from '@/lib/game/cases';
 import { newlyEarned, type Commendation } from '@/lib/game/commendations';
-import { dayKey } from '@/lib/game/daily';
+import { dayKey, type SavedShift } from '@/lib/game/daily';
 import { rankFor, stats, type Rank, type Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
 
@@ -11,13 +12,13 @@ export interface Moments {
 
 export const NO_MOMENTS: Moments = { rankUp: null, earned: [] };
 
-function momentsOf(before: Review[], after: Review[]): Moments {
+function momentsOf(before: Review[], after: Review[], packs: SavedShift[]): Moments {
   const today = dayKey();
   const was = rankFor(stats(before, today).totalPoints).rank;
   const now = rankFor(stats(after, today).totalPoints).rank;
   return {
     rankUp: now.id !== was.id && now.min > was.min ? now : null,
-    earned: newlyEarned(before, after),
+    earned: newlyEarned(before, after, CASES, { packs }),
   };
 }
 
@@ -31,7 +32,7 @@ export interface Recorded {
 export function recordReview(review: Review): Recorded {
   const before = useGame.getState().reviews;
   useGame.getState().addReview(review);
-  const after = useGame.getState().reviews;
+  const { reviews: after, packs } = useGame.getState();
   if (after === before) return { review, moments: NO_MOMENTS };
-  return { review: after[after.length - 1], moments: momentsOf(before, after) };
+  return { review: after[after.length - 1], moments: momentsOf(before, after, packs) };
 }

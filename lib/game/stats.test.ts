@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { Verdict } from './scoring';
 import {
-  isShiftFinished,
   RANKS,
   rankFor,
   reviewedInLibrary,
   shareText,
+  shiftDays,
   stats,
   uptimeStrip,
   type Review,
@@ -173,10 +173,35 @@ describe('stats', () => {
     const two = makeShiftReviews('2026-12-16', 's', ['caught', 'caught']);
     const three = makeShiftReviews('2026-12-16', 's', ['caught', 'caught', 'clean-approve']);
 
-    expect(isShiftFinished(two, smallPool.length)).toBe(false);
-    expect(isShiftFinished(three, smallPool.length)).toBe(true);
     expect(stats(two, '2026-12-16', smallPool).streak).toBe(0);
     expect(stats(three, '2026-12-16', smallPool).streak).toBe(1);
+  });
+});
+
+describe('a stray shift review, for a case outside the pack of its day', () => {
+  const day = '2026-12-16';
+  const own = makeShiftReviews(day, 'a', ['caught', 'caught', 'caught', 'caught', 'caught']);
+  const stray = makeReview({ caseId: 'b-0', day, at: 1, verdict: 'got-through', points: 0 });
+  const packs = [{ day, ids: own.map((r) => r.caseId) }];
+  const state = (reviews: Review[], p = packs) => uptimeStrip(reviews, day, 1, FIXTURE_POOL, p)[0];
+
+  it('does not help to finish that day', () => {
+    const four = [stray, ...own.slice(0, 4)];
+    expect(state(four)).toEqual({ day, state: 'partial', good: 4, total: 4 });
+    expect(stats(four, day, FIXTURE_POOL, { packs }).streak).toBe(0);
+    expect(stats([...four, own[4]], day, FIXTURE_POOL, { packs }).streak).toBe(1);
+  });
+
+  it('is not shown in the report of that day', () => {
+    const all = [stray, ...own];
+    expect(state(all)).toEqual({ day, state: 'ok', good: 5, total: 5 });
+    expect(shareText(day, all, packs).split('\n').slice(1)).toEqual(['🟩🟩🟩🟩🟩', '5/5 · 83% uptime']);
+  });
+
+  it('still counts on a day without a saved pack, but never as a sixth page', () => {
+    // How the day was judged when it was played: five shift reviews finish it.
+    expect(state([stray, ...own.slice(0, 4)], [])).toMatchObject({ state: 'degraded', total: 5 });
+    expect(shiftDays([...own, stray]).get(day)).toEqual({ reviews: own, finished: true });
   });
 });
 

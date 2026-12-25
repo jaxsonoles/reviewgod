@@ -1,12 +1,12 @@
 import { caseFacts, CASES, RETIRED } from './cases';
-import { dayIndex } from './daily';
+import { dayIndex, type SavedShift } from './daily';
 import { isGood } from './scoring';
 import {
   countedReviews,
   isBugCaught,
-  isShiftFinished,
-  shiftReviewsByDay,
+  shiftDays,
   type Review,
+  type ShiftDay,
 } from './stats';
 import type { GameCase, RetiredCase } from './types';
 
@@ -26,9 +26,8 @@ interface CommendationSpec {
 
 interface EvalContext {
   counted: Review[];
-  byDay: Map<string, Review[]>;
+  byDay: Map<string, ShiftDay>;
   caseById: Map<string, RetiredCase>;
-  poolSize: number;
   /** recorded position of each review: the true order of events */
   pos: Map<Review, number>;
 }
@@ -80,22 +79,9 @@ function distinctReposAt(
   return null;
 }
 
-/**
- * The reviews that finished a day's shift, in recorded order, or null if it is not finished.
- * A shift is judged as it stood when it finished: a later stray review on the same day (a pack
- * swapped by a content update, a page submitted after midnight) must not take back a medal.
- */
-function finishedShift(list: readonly Review[], poolSize: number): readonly Review[] | null {
-  for (let k = 1; k <= list.length; k++) {
-    const prefix = list.slice(0, k);
-    if (isShiftFinished(prefix, poolSize)) return prefix;
-  }
-  return null;
-}
-
-/** The review that finished a shift. */
-function lastOf(finished: readonly Review[]): Review {
-  return finished[finished.length - 1];
+/** The review that finished a shift, or null if it is not finished. */
+function completionOf({ reviews, finished }: ShiftDay): Review | null {
+  return finished ? reviews[reviews.length - 1] : null;
 }
 
 /**
@@ -119,22 +105,22 @@ function lastRecorded(candidates: readonly Review[], pos: Map<Review, number>): 
 }
 
 function earliestShiftMatch(
-  { byDay, poolSize, pos }: EvalContext,
+  { byDay, pos }: EvalContext,
   predicate: (list: readonly Review[]) => boolean,
 ): number | null {
   const completions: Review[] = [];
-  for (const list of byDay.values()) {
-    const finished = finishedShift(list, poolSize);
-    if (finished && predicate(finished)) completions.push(lastOf(finished));
+  for (const shift of byDay.values()) {
+    const completion = completionOf(shift);
+    if (completion && predicate(shift.reviews)) completions.push(completion);
   }
   return firstRecorded(completions, pos)?.at ?? null;
 }
 
-function earliestShiftStreak({ byDay, poolSize, pos }: EvalContext, targetDays: number): number | null {
+function earliestShiftStreak({ byDay, pos }: EvalContext, targetDays: number): number | null {
   const finished: { idx: number; completion: Review }[] = [];
-  for (const [day, list] of byDay) {
-    const done = finishedShift(list, poolSize);
-    if (done) finished.push({ idx: dayIndex(day), completion: lastOf(done) });
+  for (const [day, shift] of byDay) {
+    const completion = completionOf(shift);
+    if (completion) finished.push({ idx: dayIndex(day), completion });
   }
   finished.sort((a, b) => a.idx - b.idx);
 
@@ -243,19 +229,19 @@ const SPECS: CommendationSpec[] = [
 ];
 
 export interface CommendationOptions {
+  packs?: readonly SavedShift[];
   retired?: RetiredCase[];
 }
 
 export function commendations(
   reviews: Review[],
   all: GameCase[] = CASES,
-  { retired = RETIRED }: CommendationOptions = {},
+  { packs = [], retired = RETIRED }: CommendationOptions = {},
 ): Commendation[] {
   const ctx: EvalContext = {
     counted: countedReviews(reviews),
-    byDay: shiftReviewsByDay(reviews),
+    byDay: shiftDays(reviews, packs, all.length),
     caseById: caseFacts(all, retired),
-    poolSize: all.length,
     pos: new Map(reviews.map((r, i) => [r, i])),
   };
 
@@ -271,9 +257,10 @@ export function newlyEarned(
   before: Review[],
   after: Review[],
   all: GameCase[] = CASES,
+  options?: CommendationOptions,
 ): Commendation[] {
-  const prev = commendations(before, all);
-  const next = commendations(after, all);
+  const prev = commendations(before, all, options);
+  const next = commendations(after, all, options);
   const earnedBefore = new Set(prev.filter((c) => c.earnedAt !== null).map((c) => c.id));
   return next.filter((c) => c.earnedAt !== null && !earnedBefore.has(c.id));
 }

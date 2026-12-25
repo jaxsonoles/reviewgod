@@ -3,7 +3,8 @@ import { useCountUp } from '@/components/hooks/use-count-up';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { shiftNumber } from '@/lib/game/daily';
+import { CASES } from '@/lib/game/cases';
+import { shiftNumber, type SavedShift } from '@/lib/game/daily';
 import { uptimeStrip, type DayStatus, type Review } from '@/lib/game/stats';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
@@ -31,6 +32,7 @@ const BAR_HEIGHT = 34;
 
 interface UptimeStripProps {
   reviews: Review[];
+  packs: SavedShift[];
   today: string;
   uptime: number | null;
   /** today's shift just finished: fill today's bar and count the uptime up */
@@ -38,10 +40,10 @@ interface UptimeStripProps {
 }
 
 /** The status-page strip: one bar per day, today on the right and live. Tap or drag to inspect a day. */
-export function UptimeStrip({ reviews, today, uptime, celebrate = false }: UptimeStripProps) {
+export function UptimeStrip({ reviews, packs, today, uptime, celebrate = false }: UptimeStripProps) {
   const [width, setWidth] = React.useState(0);
   const count = width ? Math.max(MIN_DAYS, Math.min(MAX_DAYS, Math.floor((width + GAP) / (MIN_BAR + GAP)))) : 30;
-  const days = React.useMemo(() => uptimeStrip(reviews, today, count), [reviews, today, count]);
+  const days = React.useMemo(() => uptimeStrip(reviews, today, count, CASES, packs), [reviews, packs, today, count]);
   const [picked, setPicked] = React.useState<string | null>(null);
   const selectedIdx = Math.max(0, picked ? days.findIndex((d) => d.day === picked) : days.length - 1);
   const selected = days[selectedIdx] ?? days[days.length - 1];

@@ -57,12 +57,14 @@ export function dailyCases(key: string, all?: GameCase[]): GameCase[]; // 5, det
 // stats.ts
 export interface Review { caseId: string; day: string; mode: 'shift'|'practice'; at: number; decision: Decision; verdict: Verdict; hintUsed: boolean; diagnosisCorrect: boolean | null; points: number }
 export interface Stats { reviewed: number; caught: number; gotThrough: number; falseAlarms: number; uptime: number | null; catchRate: number | null; totalPoints: number; streak: number; bestStreak: number; byCategory: { category: Category; seen: number; caught: number }[] }
-export function stats(reviews: Review[], today: string): Stats;
+export interface ShiftDay { reviews: Review[]; finished: boolean }
+export function shiftDays(reviews: Review[], packs?: SavedShift[], poolSize?: number): Map<string, ShiftDay>; // only reviews of that day's saved pack count; a day with no saved pack goes by number
+export function stats(reviews: Review[], today: string, all?: GameCase[], o?: { packs?: SavedShift[]; retired?: RetiredCase[] }): Stats;
 export interface DayStatus { day: string; state: 'none'|'partial'|'ok'|'degraded'|'down'; good: number; total: number }
-export function uptimeStrip(reviews: Review[], today: string, days: number): DayStatus[]; // oldest first
+export function uptimeStrip(reviews: Review[], today: string, days: number, all?: GameCase[], packs?: SavedShift[]): DayStatus[]; // oldest first
 export interface Rank { id: string; title: string; min: number; blurb: string }
 export const RANKS: Rank[]; export function rankFor(points: number): { rank: Rank; next: Rank | null; progress: number };
-export function shareText(day: string, reviews: Review[]): string;
+export function shareText(day: string, reviews: Review[], packs?: SavedShift[]): string;
 // store.ts  (zustand + AsyncStorage, versioned, survives corrupt data)
 export const useGame: // { hydrated, reviews, settings: { haptics, theme: 'system'|'light'|'dark', onboarded }, addReview, setSetting, reset }
 ```
@@ -102,8 +104,8 @@ export interface OnCallState { handled: number; good: number; misses: number; bu
 export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[]): OnCallState;
 // commendations.ts
 export interface Commendation { id: string; title: string; description: string; earnedAt: number | null }
-export function commendations(reviews: Review[], all?: GameCase[]): Commendation[]; // stable order, about ten
+export function commendations(reviews: Review[], all?: GameCase[], o?: { packs?: SavedShift[]; retired?: RetiredCase[] }): Commendation[]; // stable order, about ten
 export function newlyEarned(before: Review[], after: Review[], all?: GameCase[]): Commendation[];
-// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once);
+// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the packs of the last 90 days played);
 //   onCall: { run: OnCallRun | null; best: { good: number; points: number } | null }; startOnCall(): void; finishOnCall(): void (updates best, keeps run for the summary until the next start)
 ```
