@@ -327,6 +327,39 @@ describe('useGame store', () => {
     expect(useGame.getState().onCall.run?.id).toBe(run2.id);
   });
 
+  it('defers today’s unplayed shift cases in startOnCall using the saved pack when there is one', () => {
+    const day = '2026-12-16';
+    const customIds = CASES.slice(0, 5).map((c) => c.id);
+    expect(customIds).not.toEqual(dailyCases(day).map((c) => c.id));
+    useGame.setState({ shift: { day, ids: customIds }, packs: [{ day, ids: customIds }] });
+
+    // Review 2 of today's 5 shift cases; the remaining 3 must land at the end of a new run
+    for (const caseId of customIds.slice(0, 2)) {
+      useGame.getState().addReview(makeReview({ caseId, day, mode: 'shift' }));
+    }
+    useGame.getState().startOnCall(day);
+    const run = useGame.getState().onCall.run!;
+    const pending = new Set(customIds.slice(2));
+    expect(new Set(run.order.slice(-pending.size))).toEqual(pending);
+    expect(run.order.slice(0, -pending.size).some((id) => pending.has(id))).toBe(false);
+
+    // Works when today's pack is in `packs` even if `shift` points at another day
+    useGame.setState({
+      shift: { day: '2026-12-17', ids: dailyCases('2026-12-17').map((c) => c.id) },
+      packs: [{ day, ids: customIds }],
+    });
+    useGame.getState().startOnCall(day);
+    const fromPacks = useGame.getState().onCall.run!;
+    expect(new Set(fromPacks.order.slice(-pending.size))).toEqual(pending);
+
+    // Without a saved pack for the day, falls back to dailyCases(day)
+    useGame.setState({ shift: null, packs: [], reviews: [] });
+    useGame.getState().startOnCall(day);
+    const unsaved = useGame.getState().onCall.run!;
+    const daily = new Set(dailyCases(day).map((c) => c.id));
+    expect(new Set(unsaved.order.slice(-daily.size))).toEqual(daily);
+  });
+
   it('persists and rehydrates reviews, settings, shift, and onCall', async () => {
     const { raw, map } = makeMemoryStorage();
     useGame.persist.setOptions({ storage: createSafePersistStorage(raw) });

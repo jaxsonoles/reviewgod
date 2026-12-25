@@ -1,7 +1,8 @@
 import { CASES, TUTORIAL_CASE_ID } from './cases';
+import { shiftIds, type SavedShift } from './daily';
 import { compareIds, hash32, mulberry32, shuffle } from './rng';
 import { isGood } from './scoring';
-import { firstAttempts, type Review } from './stats';
+import { firstAttempts, shiftDone, type Review } from './stats';
 import type { GameCase } from './types';
 import { PUBLIC_URL } from '../public-url';
 
@@ -58,7 +59,7 @@ function warmUp(order: GameCase[]): GameCase[] {
  * verdicts can predict it: right after a clean, another was 6% likely instead of 25%, and after
  * six bugs a clean was certain.)
  */
-function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): GameCase[] {
+function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number, warm: boolean = true): GameCase[] {
   const kinds: Kind[] = [
     ...bugs.map((): Kind => 'bug'),
     ...cleans.map((): Kind => 'clean'),
@@ -66,7 +67,8 @@ function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): Game
   const layOut = (pattern: Kind[]): GameCase[] => {
     let b = 0;
     let c = 0;
-    return warmUp(pattern.map((k) => (k === 'bug' ? bugs[b++] : cleans[c++])));
+    const laid = pattern.map((k) => (k === 'bug' ? bugs[b++] : cleans[c++]));
+    return warm ? warmUp(laid) : laid;
   };
   if (bugs.length === 0 || cleans.length === 0) return layOut(kinds);
 
@@ -86,6 +88,25 @@ function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): Game
 }
 
 /**
+ * Ids of `day`'s shift cases not yet reviewed in that shift. Uses the saved pack for `day`
+ * (from `shift` or `packs`) when there is one, matching the queue even after a content update.
+ */
+export function unplayedShiftIds(
+  day: string,
+  reviews: readonly Review[],
+  shift: SavedShift | null = null,
+  packs: readonly SavedShift[] = [],
+  all: GameCase[] = CASES,
+): Set<string> {
+  const done = shiftDone(reviews, day);
+  const kept = packs.find((p) => p.day === day);
+  const reviewed: SavedShift | null = done.size > 0 ? { day, ids: [...done] } : null;
+  const saved = shift?.day === day ? shift : (kept ?? reviewed);
+  const ids = shiftIds(day, saved, done, all);
+  return new Set(ids.filter((id) => !done.has(id)));
+}
+
+/**
  * Every case except the tutorial's once, in a fresh random order.
  *
  * Never-reviewed cases come first within each kind, but the bug/clean pattern is drawn over the
@@ -93,27 +114,42 @@ function mixDecks(bugs: GameCase[], cleans: GameCase[], rng: () => number): Game
  * unseen ones are mostly one kind: when clean cases ship after a player has reviewed every bug,
  * the run would open with all of them, and approving everything would win.
  *
+ * Cases in `defer` (such as today's unplayed shift cases) go after every other case so an
+ * on-call run does not spoil today's shift unless all other cases are exhausted.
+ *
  * The first few pages are sorted easiest first, like a daily shift. They are chosen without
  * looking at difficulty, so difficulty says no more about bug or clean there than anywhere else.
  */
-export function newRun(seed: number, reviews: Review[], all: GameCase[] = CASES): OnCallRun {
+export function newRun(
+  seed: number,
+  reviews: Review[],
+  all: GameCase[] = CASES,
+  defer?: ReadonlySet<string>,
+): OnCallRun {
   const canonical = all.filter((c) => c.id !== TUTORIAL_CASE_ID).sort(compareIds);
   const reviewedIds = new Set(reviews.map((r) => r.caseId));
   const rng = mulberry32(hash32(`oncall:${seed}`));
 
-  const deck = (kind: Kind): GameCase[] => {
-    const ofKind = canonical.filter((c) => c.kind === kind);
+  const deck = (pool: GameCase[], kind: Kind): GameCase[] => {
+    const ofKind = pool.filter((c) => c.kind === kind);
     const fresh = ofKind.filter((c) => !reviewedIds.has(c.id));
     const seen = ofKind.filter((c) => reviewedIds.has(c.id));
     return [...shuffle(fresh, rng), ...shuffle(seen, rng)];
   };
-  const bugs = deck('bug');
-  const cleans = deck('clean');
+
+  const primary = defer && defer.size > 0 ? canonical.filter((c) => !defer.has(c.id)) : canonical;
+  const deferred = defer && defer.size > 0 ? canonical.filter((c) => defer.has(c.id)) : [];
+
+  const mainOrder = primary.length > 0 ? mixDecks(deck(primary, 'bug'), deck(primary, 'clean'), rng) : [];
+  const deferredOrder =
+    deferred.length > 0
+      ? mixDecks(deck(deferred, 'bug'), deck(deferred, 'clean'), rng, primary.length === 0)
+      : [];
 
   return {
     id: `run-${seed}`,
     startedAt: seed,
-    order: mixDecks(bugs, cleans, rng).map((c) => c.id),
+    order: [...mainOrder, ...deferredOrder].map((c) => c.id),
   };
 }
 
@@ -139,6 +175,7 @@ export function onCallState(
   run: OnCallRun,
   reviews: Review[],
   all: GameCase[] = CASES,
+  defer?: ReadonlySet<string>,
 ): OnCallState {
   const knownIds = new Set(all.map((c) => c.id));
   const runReviews = runReviewsFor(run.id, reviews);
@@ -153,9 +190,12 @@ export function onCallState(
 
   const doneIds = new Set(runReviews.map((r) => r.caseId));
   const budgetGone = misses >= ERROR_BUDGET;
+  const remaining = (id: string) => knownIds.has(id) && !doneIds.has(id);
   const nextId = budgetGone
     ? null
-    : (run.order.find((id) => knownIds.has(id) && !doneIds.has(id)) ?? null);
+    : (run.order.find((id) => remaining(id) && !defer?.has(id)) ??
+      run.order.find(remaining) ??
+      null);
 
   const hasPlayable = handled > 0 || run.order.some((id) => knownIds.has(id));
   const cleared = !budgetGone && nextId === null && hasPlayable;

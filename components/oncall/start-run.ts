@@ -1,23 +1,29 @@
 import { reviewHref } from '@/components/game/progress';
-import { onCallState } from '@/lib/game/oncall';
+import { CASES } from '@/lib/game/cases';
+import { dayKey } from '@/lib/game/daily';
+import { onCallState, unplayedShiftIds } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { router } from 'expo-router';
 
 /** Hand over the pager: close any current run (so it counts toward the best), start a new one, open its first page. */
 export function startRun(): void {
+  const today = dayKey();
   const game = useGame.getState();
   if (game.onCall.run) game.finishOnCall();
-  game.startOnCall();
-  const { onCall, reviews } = useGame.getState();
+  game.startOnCall(today);
+  const { onCall, reviews, shift, packs } = useGame.getState();
   const run = onCall.run;
-  const next = run ? onCallState(run, reviews).nextId : null;
+  const defer = unplayedShiftIds(today, reviews, shift, packs);
+  const next = run ? onCallState(run, reviews, CASES, defer).nextId : null;
   if (run && next) router.push(reviewHref(next, 'oncall', { run: run.id }));
 }
 
 /** Open the current run's next page, if there is one. */
 export function continueRun(): void {
-  const { onCall, reviews } = useGame.getState();
+  const today = dayKey();
+  const { onCall, reviews, shift, packs } = useGame.getState();
   const run = onCall.run;
-  const next = run ? onCallState(run, reviews).nextId : null;
+  const defer = unplayedShiftIds(today, reviews, shift, packs);
+  const next = run ? onCallState(run, reviews, CASES, defer).nextId : null;
   if (run && next) router.push(reviewHref(next, 'oncall', { run: run.id }));
 }

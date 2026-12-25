@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
+import { CASES } from './cases';
 import { withEarned, type EarnedDates } from './commendations';
-import { SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
-import { newRun, onCallState, type OnCallRun } from './oncall';
+import { dayKey, SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
+import { newRun, onCallState, unplayedShiftIds, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
 import { shiftDone, type Review } from './stats';
@@ -51,7 +52,7 @@ export interface GameState extends PersistedGameState {
   addReview: (review: Review) => void;
   setSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
   openShift: (day: string) => void;
-  startOnCall: () => void;
+  startOnCall: (day?: string) => void;
   finishOnCall: () => void;
   reset: () => void;
   /** Saves the progress in memory over a save that could not be loaded. */
@@ -791,10 +792,12 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             const shift: SavedShift = { day, ids, scheduleVersion };
             return { shift, packs: addPack(state.packs, shift), ...edited(state, 'shift') };
           }),
-        startOnCall: () =>
+        startOnCall: (day) =>
           set((state) => {
+            const today = day && DAY_RE.test(day) ? day : dayKey();
             const seed = Math.max(Date.now(), (state.onCall.run?.startedAt ?? 0) + 1);
-            const run = newRun(seed, state.reviews);
+            const defer = unplayedShiftIds(today, state.reviews, state.shift, state.packs);
+            const run = newRun(seed, state.reviews, CASES, defer);
             return { onCall: { ...state.onCall, run } };
           }),
         finishOnCall: () =>

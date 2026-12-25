@@ -1,8 +1,9 @@
-import { nextUnreviewed } from '@/components/game/practice';
+import { nextUnreviewed, pendingShiftIds } from '@/components/game/practice';
 import { reviewHref, useShift, type ReviewMode } from '@/components/game/progress';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { CASES } from '@/lib/game/cases';
 import { onCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import type { GameCase } from '@/lib/game/types';
@@ -29,11 +30,11 @@ function NextButton({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
-function OnCallNext({ run }: { run: string | null }) {
+function OnCallNext({ run, defer }: { run: string | null; defer: ReadonlySet<string> }) {
   const reviews = useGame((s) => s.reviews);
   const current = useGame((s) => s.onCall.run);
   const finishOnCall = useGame((s) => s.finishOnCall);
-  const state = current && current.id === run ? onCallState(current, reviews) : null;
+  const state = current && current.id === run ? onCallState(current, reviews, CASES, defer) : null;
   const over = !state || state.over;
   const nextId = state && !over ? state.nextId : null;
 
@@ -61,7 +62,7 @@ export function NextActions({ item, mode, run, day, resumed }: NextActionsProps)
   const reviews = useGame((s) => s.reviews);
   const shift = useShift();
 
-  if (mode === 'oncall') return <OnCallNext run={run} />;
+  if (mode === 'oncall') return <OnCallNext run={run} defer={pendingShiftIds(shift)} />;
 
   if (mode === 'shift') {
     // If the date rolled over mid-shift, that shift is over: its report, not today's queue, comes next.
