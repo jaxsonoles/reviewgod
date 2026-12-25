@@ -49,15 +49,24 @@ REPOS = {k: v for k, v in REPOS.items() if v}  # blank = not permissive, skipped
 PHRASES = ['"Regression in"', '"This reverts commit"', '"regression from"', '"introduced in"',
            '"introduced by"', '"broken by"', '"broken in"', '"caused by"', '"bug introduced"', '"regressed in"']
 
+# A full stop ends the sentence with the blame, so the patterns stop there, but the one in "github.com" does not count.
+LINK = r"https?://(?:www\.)?github\.com/"
 SHA_REF = re.compile(
     r"(?:regress(?:ion|ed)?|revert(?:s|ed|ing)?|introduced|broken|broke|caused|bug|since|after)"
-    r"[^.\n]{0,60}?\b([0-9a-f]{7,40})\b", re.I)
+    rf"(?:{LINK}|[^.\n]){{0,60}}?(?:\n[ \t]*)?\b([0-9a-f]{{7,40}})\b", re.I)  # a long hash often wraps onto the next line
 PR_REF = re.compile(
-    r"(?:regress(?:ion|ed)?|reverts?|introduced|broken|broke|caused)[^.\n]{0,40}?(?:#|/pull/)(\d{2,6})\b", re.I)
+    r"(?:regress(?:ion|ed)?|reverts?|introduced|broken|broke|caused)"
+    rf"(?:{LINK}|[^.\n]){{0,40}}?(?:#|/pull/|\bgh-)(\d{{2,6}})\b", re.I)
+
+
+def elsewhere(repo: str, text: str) -> bool:
+    """Whether the text links to a pull request of another repository, where its number means another change."""
+    link = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/", text, re.I)
+    return bool(link) and link[1].lower() != repo.lower()
 
 
 def is_source(path: str) -> bool:
-    return (path.endswith((".py", ".pyx")) and not re.search(r"(^|/)(tests?|testing|docs?|examples?|benchmarks?)/|(^|/)(test_|conftest)|_test\.py$", path))
+    return (path.endswith((".py", ".pyx")) and not re.search(r"(^|/)(tests?|testing|docs?|examples?|benchmarks?)/|(^|/)(test_|conftest|tests\.py$)|_test\.py$", path))
 
 
 def source_files(c: dict) -> list[dict]:
@@ -146,7 +155,8 @@ def mine_repo(repo: str) -> list[dict]:
                     if re.search(r"[a-f]", m[1]) and re.search(r"\d", m[1]):
                         jobs[(item["sha"], m[1], False)] = 1
                 for m in PR_REF.finditer(msg):
-                    jobs[(item["sha"], m[1], True)] = 1
+                    if not elsewhere(repo, m[0]):
+                        jobs[(item["sha"], m[1], True)] = 1
             if len(res["items"]) < 100:
                 break
     keys = list(jobs)
@@ -184,7 +194,7 @@ def clean() -> None:
     out = []
     names = [r for r in REPOS if r not in ("apache/airflow", "huggingface/transformers")]
     for repo in names:
-        head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        head = gh.head(repo)
         kept = 0
         for year in ("2023-06-01", "2022-03-01", "2021-03-01"):
             listing = gh.api(f"repos/{repo}/commits", until=f"{year}T00:00:00Z", per_page=60)

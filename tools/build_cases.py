@@ -165,6 +165,11 @@ def pull(repo: str, c: dict) -> dict | None:
             "merged_at": found["merged_at"]} if found else None
 
 
+def branch(pr: dict) -> str:
+    """The branch a pull request was merged into. Many projects renamed master to main, which is still one branch."""
+    return "main" if pr["base"] == "master" else pr["base"]
+
+
 def moment(date: str) -> dt.datetime:
     return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
@@ -174,15 +179,18 @@ def build(a: dict) -> dict:
     need(repo in REPOS, f"{repo} is not on the permissive licence list")
     need(a["kind"] in ("bug", "clean"), "kind must be bug or clean")
     for field, limit in LIMITS.items():
-        need(bool(a.get(field, "").strip()), f"{field} is missing")
+        need(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing")
         need(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
-    need(a.get("difficulty") in (1, 2, 3), "difficulty must be 1, 2 or 3")
+    # In Python True == 1, so a plain "in" would take true for a number.
+    need(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
     need(isinstance(since, int) and not isinstance(since, bool) and since >= 1, "since must be an integer >= 1")
     orig = gh.commit(repo, a["original"])
     need(len(orig["parents"]) == 1, "original must have one parent")
     parent = orig["parents"][0]["sha"]
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
+    need(bool(a["show"]), "show must name at least one file")
+    need(len(set(a["show"])) == len(a["show"]), "show names a file twice")
     need(set(a["show"]) <= set(src), f"show must be a subset of {src}")
     files = [diff_file(repo, parent, orig["sha"], p) for p in a["show"]]
     # Say so when real source files are left out, so the player is not misled.
@@ -206,7 +214,8 @@ def build(a: dict) -> dict:
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
         need(not a.get("answer"), "clean cases have no answer line")
-        head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        need(a.get("category") is None, "clean cases have no category")
+        head = gh.head(repo)
         for f in files:
             now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
             for h in f["hunks"]:
@@ -219,28 +228,37 @@ def build(a: dict) -> dict:
         return case
     need(a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
     need(1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines")
+    need(len(a.get("near", [])) <= 8, "a bug has at most eight near lines")
     for key in ("answer", "near"):
         for x in a.get(key, []):
             find(files, x)
             case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
     d = a["diagnosis"]
-    need(len(d["options"]) == 3 and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
+    need(isinstance(d.get("question"), str) and bool(d["question"].strip()), "diagnosis needs a question")
+    need(len(d["options"]) == 3 and type(d["correct"]) is int and d["correct"] in (0, 1, 2), "diagnosis needs three options and a correct index")
     need(all(len(x) <= 150 for x in d["options"]), "diagnosis options are limited to 150 chars")
     lengths = [len(x) for x in d["options"]]
     need(lengths[d["correct"]] <= 1.5 * sorted(lengths)[1], "correct option is much longer than the others, which gives it away")
     case["diagnosis"] = d
     fix = gh.commit(repo, a["fix"])
     msg = re.sub(r"\s+", " ", fix["commit"]["message"])
-    need(len(a["quote"]) >= 15 and re.sub(r"\s+", " ", a["quote"]).strip() in msg, "quote is not in the fix commit message")
+    a = {**a, "quote": re.sub(r"\s+", " ", a["quote"]).strip()}
+    need(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
     fix_parent = fix["parents"][0]["sha"]
     fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
     shown = [p for p in fix_src if p in a["show"]] or fix_src
     need(bool(shown), "fix touches no source file")
-    fixed = ref(repo, fix, pull(repo, fix))
+    fix_pr = pull(repo, fix)
+    if pr and fix_pr and branch(pr) != branch(fix_pr):
+        need(a.get("twoBranches") is True and pr["base"] in a["happened"] and fix_pr["base"] in a["happened"],
+             f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
+             'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
+             "branches in happened")
+    fixed = ref(repo, fix, fix_pr)
     end = moment(fixed["date"])
     need(end >= start, "fix is older than the original")
     case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
-                       "quote": re.sub(r"\s+", " ", a["quote"]).strip(),
+                       "quote": a["quote"],
                        "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
     need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")
     return case
@@ -263,11 +281,11 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
-def licences(repos: list[str]) -> None:
+def licences(repos: list[str]) -> dict:
     out = {}
     for repo in sorted(set(repos)):
         res = gh.api(f"repos/{repo}/license")
-        sha = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
+        sha = gh.head(repo)
         text = gh.raw(repo, sha, res["path"])
         notice = None
         for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
@@ -283,7 +301,7 @@ def licences(repos: list[str]) -> None:
             "text": text.replace("\r\n", "\n"),
             "notice": notice,
         }
-    (ROOT / "content" / "licenses.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    return out
 
 
 def split(cases: list[dict]) -> list[str]:
@@ -356,6 +374,7 @@ def main() -> int:
     good, bad, ids = [], 0, set()
     for p in paths:
         try:
+            need(p.is_file(), "there is no such file")
             a = json.loads(p.read_text(encoding="utf-8"))
             need(a["id"] == p.stem, "id must match the file name")
             need(a["id"] not in ids, "duplicate id")
@@ -364,7 +383,7 @@ def main() -> int:
             good.append(case)
             if mode in ("--show", "--blind"):
                 show(case, blind=mode == "--blind")
-        except (Bad, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
+        except (Bad, AttributeError, KeyError, IndexError, TypeError, ValueError, gh.NotFound) as err:
             bad += 1
             print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
     print(f"{len(good)} ok, {bad} rejected")
@@ -378,8 +397,10 @@ def main() -> int:
             print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
             return 1
         bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
+        # Everything is fetched before anything is written, so new cases never ship with old licences.
+        texts = licences([c["repo"] for c in good])
         path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
-        licences([c["repo"] for c in good])
+        (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
         print("wrote content/cases.json and content/licenses.json")
         print("\n".join(split(good)))
     return 1 if bad else 0

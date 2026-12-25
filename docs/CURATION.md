@@ -33,6 +33,7 @@ Aim for variety in repository, category and difficulty.
 - `why` (max 620): the mechanism, plainly.
 - `quote`: verbatim substring of the fix commit message, at least 15 characters, the most informative bit.
 - `lesson` (max 220): one transferable habit.
+- `twoBranches`: `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
 - `links`: the issue or ticket if you opened it and it exists.
 - Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked, never "today"; `why` says why the scary-looking part is right.
 

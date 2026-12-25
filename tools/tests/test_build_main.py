@@ -214,23 +214,25 @@ class MainTests(unittest.TestCase):
                 {"id": "click-total-none", "repo": fakes.REPO, "kind": "bug", "category": "none-handling",
                  "difficulty": 1, "daysLive": 12}])
 
-    # Bugs in the builder. Each states what should happen; the marker comes off with the fix.
+    # A broken annotation must not stop the others from being checked.
 
-    @unittest.expectedFailure
     def test_a_field_that_is_null_is_rejected_and_the_rest_are_still_checked(self):
         self.annotate(fakes.bug())
         self.annotate(fakes.bug(id="null-hint", hint=None))
+        self.annotate(fakes.bug(id="null-code", answer=[{**fakes.bug()["answer"][0], "code": None}]))
+        self.annotate(fakes.bug(id="null-link", links=[{"label": "Issue", "url": None}]))
         code, out = self.run_main("--check")
         self.assertEqual(code, 1)
-        self.assertIn("REJECTED null-hint.json", out)
+        self.assertIn("REJECTED null-hint.json: Bad: hint is missing", out)
+        for name in ("null-code", "null-link"):
+            self.assertIn(f"REJECTED {name}.json", out)
+        self.assertIn("1 ok, 3 rejected", out)
 
-    @unittest.expectedFailure
     def test_a_file_that_does_not_exist_is_rejected_by_name(self):
         code, out = self.run_main("--check", str(self.annotations / "typo.json"))
         self.assertEqual(code, 1)
-        self.assertIn("REJECTED typo.json", out)
+        self.assertIn("REJECTED typo.json: Bad: there is no such file", out)
 
-    @unittest.expectedFailure
     def test_the_cases_are_not_replaced_when_their_licences_cannot_be_fetched(self):
         self.annotate(fakes.bug(since=2))
         self.keep_old_bundle()
