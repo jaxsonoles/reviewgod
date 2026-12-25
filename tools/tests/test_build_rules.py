@@ -251,6 +251,30 @@ class BugCaseTests(BuildCase):
                 self.assertEqual(self.build(bug(**{field: "x" * limit}))[field], "x" * limit)
                 self.rejects(bug(**{field: "x" * (limit + 1)}), f"{field} is {limit + 1} chars, limit {limit}")
 
+    def test_the_curation_guide_names_every_key_the_builder_knows_and_no_other(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        fields = re.search(r"^## Fields\n(.+?)^## ", guide, re.M | re.S)[1]
+        # An entry starts with its field, or with two: "- `original` and `fix`: ...".
+        entries = {name: text for names, text in re.findall(r"^- ((?:`\w+`(?: and )?)+)(?: \([^)]*\))?: (.+)$", fields, re.M)
+                   for name in re.findall(r"`(\w+)`", names)}
+        self.assertEqual(sorted(entries), sorted(build_cases.ANNOTATION_KEYS))
+        for field, keys in (("answer", build_cases.LINE_KEYS), ("near", build_cases.LINE_KEYS),
+                            ("links", build_cases.LINK_KEYS), ("diagnosis", build_cases.DIAGNOSIS_KEYS)):
+            with self.subTest(field=field):
+                self.assertEqual(sorted(k for k in keys if f"`{k}`" not in entries[field]), [])
+
+    def test_the_fields_the_curation_guide_says_can_be_left_out_are_the_ones_that_can(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        said = {m[1] for m in re.finditer(r"^- `(\w+)`.*?(?:can be left out|Left out, it is)", guide, re.M)}
+        whole = bug(since=1, near=[], links=[], twoBranches=False)
+        self.assertEqual(set(whole), build_cases.ANNOTATION_KEYS)
+        optional = set()
+        for key in set(whole) - {"id"}:  # main() asks for that one
+            with contextlib.suppress(Bad, KeyError):
+                self.build({k: v for k, v in whole.items() if k != key})
+                optional.add(key)
+        self.assertEqual(said, optional)
+
     def test_the_categories_are_the_ones_in_the_curation_guide(self):
         guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
         listed = re.search(r"^- `category`: one of (.+)\.$", guide, re.M)[1].split(", ")
@@ -308,12 +332,17 @@ class BugCaseTests(BuildCase):
         self.assertIn(OTHER, self.printed.getvalue())
 
     def test_a_bug_has_one_to_four_answer_lines(self):
-        line = bug()["answer"][0]
+        four = [
+            {"path": PATH, "side": "new", "line": 1, "code": "def total(items):"},
+            {"path": PATH, "side": "old", "line": 2, "code": "if items is None:"},
+            {"path": PATH, "side": "old", "line": 3, "code": "return 0"},
+            {"path": PATH, "side": "new", "line": 2, "code": "return sum(items)"},
+        ]
         for count in (1, 4):
-            self.assertEqual(len(self.build(bug(answer=[line] * count))["answer"]), count)
+            self.assertEqual(len(self.build(bug(answer=four[:count], near=[]))["answer"]), count)
         for count in (0, 5):
             with self.subTest(count=count):
-                self.rejects(bug(answer=[line] * count), "one to four answer lines")
+                self.rejects(bug(answer=four[:1] * count), "one to four answer lines")
 
     def test_answer_and_near_lines_must_match_the_diff(self):
         wrong = {"path": PATH, "side": "old", "line": 2, "code": "if items:"}
@@ -422,27 +451,138 @@ class BugCaseTests(BuildCase):
 
     def test_a_link_and_a_diagnosis_have_no_other_keys(self):
         link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
-        for bad in ({**link, "extra": "x"}, {"url": link["url"]}):
-            with self.subTest(link=bad):
-                self.rejects(bug(links=[bad]), "a link has a label and a url")
-        self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "diagnosis has a question, options and correct")
+        self.rejects(bug(links=[{**link, "extra": "x"}]), "^unknown key 'extra' in entry 1 of links$")
+        self.rejects(bug(links=[{**link, "urls": link["url"]}]), r"^unknown key 'urls' in entry 1 of links \(did you mean 'url'\?\)$")
+        self.rejects(bug(links=[{"url": link["url"]}]), "^the label of entry 1 of links must be a text that is not empty: ")
+        self.rejects(bug(diagnosis={**bug()["diagnosis"], "extra": "x"}), "^unknown key 'extra' in diagnosis$")
+        self.rejects(bug(diagnosis={**bug()["diagnosis"], "optinos": []}), r"^unknown key 'optinos' in diagnosis \(did you mean 'options'\?\)$")
+
+    def test_unknown_keys_are_refused_with_a_suggestion_when_close_and_before_fetching(self):
+        cases = (
+            ("top-level nears", bug(nears=[]), "^unknown key 'nears' \\(did you mean 'near'\\?\\)$"),
+            ("top-level link", bug(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
+            ("top-level twoBranch", bug(twoBranch=True), "^unknown key 'twoBranch' \\(did you mean 'twoBranches'\\?\\)$"),
+            ("top-level NEAR", bug(NEAR=[]), "^unknown key 'NEAR' \\(did you mean 'near'\\?\\)$"),
+            ("top-level unrelated", bug(xyz=1), "^unknown key 'xyz'$"),
+            ("clean unknown key", clean(link=[]), "^unknown key 'link' \\(did you mean 'links'\\?\\)$"),
+            ("answer sides", bug(answer=[{**bug()["answer"][0], "sides": "old"}]),
+             "^unknown key 'sides' in entry 1 of answer \\(did you mean 'side'\\?\\)$"),
+            ("answer unrelated", bug(answer=[{**bug()["answer"][0], "xyz": 1}]), "^unknown key 'xyz' in entry 1 of answer$"),
+            ("near sides", bug(near=[{**bug()["near"][0], "sides": "new"}]),
+             "^unknown key 'sides' in entry 1 of near \\(did you mean 'side'\\?\\)$"),
+            ("near unrelated", bug(near=[{**bug()["near"][0], "xyz": 1}]), "^unknown key 'xyz' in entry 1 of near$"),
+            ("link labels", bug(links=[{"label": "Issue", "url": "https://github.com/pallets/click/issues/1", "labels": "x"}]),
+             "^unknown key 'labels' in entry 1 of links \\(did you mean 'label'\\?\\)$"),
+            ("diagnosis questions", bug(diagnosis={**bug()["diagnosis"], "questions": "?"}),
+             "^unknown key 'questions' in diagnosis \\(did you mean 'question'\\?\\)$"),
+        )
+        for name, a, why in cases:
+            with self.subTest(name=name):
+                self.hub.asked.clear()
+                self.rejects(a, why)
+                self.assertEqual(self.hub.asked, [])
+
+    def test_a_known_key_is_only_suggested_when_it_is_close_and_can_be_used_there(self):
+        for a, key, meant in (
+            *((bug(), k, m) for k, m in (("nears", "near"), ("link", "links"), ("twobranches", "twoBranches"), ("twoBranch", "twoBranches"),
+                                         ("answers", "answer"), ("qoute", "quote"), ("Hint", "hint"), ("prompts", "prompt"),
+                                         ("note", None), ("season", None), ("lines", None), ("reason", None), ("source", None),
+                                         ("licence", None), ("number", None), ("sides", None), ("", None))),
+            # Without a kind it can be any of them.
+            ({k: v for k, v in bug().items() if k != "kind"}, "answers", "answer"),
+            *((clean(), k, m) for k, m in (("answers", None), ("nears", None), ("quotes", None), ("diagnosys", None), ("fixs", None),
+                                           ("outcomes", None), ("categorys", None), ("link", "links"), ("prompts", "prompt"))),
+        ):
+            with self.subTest(kind=a.get("kind"), key=key):
+                self.assertEqual(build_cases.unknown_keys({**a, key: "x"}), [f"unknown key {key!r}" + (f" (did you mean {meant!r}?)" if meant else "")])
+        line = bug()["answer"][0]
+        for key, hint in (("sides", " (did you mean 'side'?)"), ("lines", " (did you mean 'line'?)"), ("near", ""), ("answer", "")):
+            with self.subTest(key=key, where="answer"):
+                self.assertEqual(build_cases.unknown_keys(bug(answer=[{**line, key: "x"}])), [f"unknown key {key!r} in entry 1 of answer{hint}"])
+
+    def test_the_fields_a_clean_case_omits_are_the_ones_in_the_curation_guide(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        listed = re.search(r"^- Clean cases: omit (.+?)\. ", guide, re.M)[1]
+        self.assertEqual(sorted(re.findall(r"`(\w+)`", listed)), sorted(build_cases.NOT_IN_CLEAN))
+
+    def test_what_is_wrong_with_an_entry_says_which_one(self):
+        link = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
+        for a, why in (
+            *((bug(**{k: [bug()[k][0], {**bug()[k][0], "note": 1}]}), f"^unknown key 'note' in entry 2 of {k}$") for k in ("answer", "near")),
+            *((bug(**{k: [bug()[k][0], {**bug()[k][0], "side": "Old"}]}), f"^side must be new or old in entry 2 of {k}: ") for k in ("answer", "near")),
+            (bug(links=[link, {**link, "note": 1}]), "^unknown key 'note' in entry 2 of links$"),
+            (bug(links=[link, "x"]), "^entry 2 of links must be an object with a label and a url: x$"),
+            (bug(links=[link, {**link, "label": ""}]), "^the label of entry 2 of links must be"),
+            (bug(show=[PATH, 5]), "^show must name file paths, and entry 2 is 5$"),
+            (bug(show=[PATH, OTHER, PATH]), rf"^show names a file twice: \['{PATH}'\]$"),
+            (bug(show=[PATH, OTHER]), rf"^show must be a subset of \['{PATH}'\], and names \['{OTHER}'\]$"),
+        ):
+            with self.subTest(why):
+                self.rejects(a, why)
 
     def test_a_link_has_a_label_and_nothing_is_asked_for_before_that_is_known(self):
         for label in ("", " \n", None, 5, ["Issue"]):
             with self.subTest(label=label):
                 self.hub.asked.clear()
-                self.rejects(bug(links=[{"label": label, "url": "https://github.com/pallets/click/issues/1"}]), "^the label of a link must be a text that is not empty: ")
+                self.rejects(bug(links=[{"label": label, "url": "https://github.com/pallets/click/issues/1"}]), "^the label of entry 1 of links must be a text that is not empty: ")
                 self.assertEqual(self.hub.asked, [])
 
     def test_links_must_use_https(self):
         good = {"label": "Issue", "url": "https://github.com/pallets/click/issues/1"}
         self.assertEqual(self.build(bug(links=[good]))["links"], [good])
-        for url in ("http://github.com/a", "javascript:alert(1)", "", " https://github.com/a"):
+        for url in ("http://github.com/a", "javascript:alert(1)", "", " https://github.com/a", None, 42, [], {}):
             with self.subTest(url=url):
-                self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "bad link")
+                self.hub.asked.clear()
+                self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "^bad url in entry 2 of links, must start with https://")
+                self.assertEqual(self.hub.asked, [])
+
+    def test_a_bug_needs_a_diagnosis_object_and_a_quote_before_fetching(self):
+        missing_diag = {k: v for k, v in bug().items() if k != "diagnosis"}
+        self.hub.asked.clear()
+        self.rejects(missing_diag, "^diagnosis is missing$")
+        self.assertEqual(self.hub.asked, [])
+        for bad_diag in (None, [], "1", 5, True):
+            with self.subTest(diagnosis=bad_diag):
+                self.hub.asked.clear()
+                self.rejects(bug(diagnosis=bad_diag), "^diagnosis (is missing|must be an object)")
+                self.assertEqual(self.hub.asked, [])
+        missing_quote = {k: v for k, v in bug().items() if k != "quote"}
+        for a in (missing_quote, *(bug(quote=q) for q in (None, 123, [], "", "   "))):
+            with self.subTest(quote=a.get("quote")):
+                self.hub.asked.clear()
+                self.rejects(a, "^quote is missing$")
+                self.assertEqual(self.hub.asked, [])
+
+    def test_shape_rules_for_diagnosis_show_category_and_outcome_run_before_fetching(self):
+        bad_cases = (
+            ("diagnosis question", bug(diagnosis={**bug()["diagnosis"], "question": " "}), "needs a question"),
+            ("diagnosis options count", self.diagnosis(["a", "b"]), "three options"),
+            ("diagnosis correct", self.diagnosis(["a", "b", "c"], correct=3), "correct index"),
+            ("diagnosis long option", self.diagnosis(["a" * 151, "b", "c"]), "limited to 150"),
+            ("diagnosis long correct", self.diagnosis(["a" * 10, "b" * 16, "c" * 10]), "gives it away"),
+            ("show dict entry", bug(show=[PATH, {}]), "show must name file paths"),
+            ("show blank entry", bug(show=[PATH, " "]), "show must name file paths"),
+            ("show int entry", bug(show=[PATH, 1]), "show must name file paths"),
+            ("show duplicate", bug(show=[PATH, PATH]), "show names a file twice"),
+            ("bug category invalid", bug(category="other"), "category must be one of"),
+            ("bug category list", bug(category=["edge-case"]), "category must be one of"),
+            ("clean category", clean(category="edge-case"), "clean cases have no category"),
+            ("bug outcome invalid", bug(outcome="held"), "outcome must be revert or hotfix"),
+            ("bug outcome missing", {k: v for k, v in bug().items() if k != "outcome"}, "outcome must be revert or hotfix"),
+            ("bug outcome list", bug(outcome=["hotfix"]), "outcome must be revert or hotfix"),
+        )
+        for name, a, why in bad_cases:
+            with self.subTest(name=name):
+                self.hub.asked.clear()
+                self.rejects(a, why)
+                self.assertEqual(self.hub.asked, [])
 
     def test_more_than_eight_near_lines_are_rejected(self):
-        self.assertEqual(len(self.build(bug(near=bug()["near"] * 8))["near"]), 8)
+        extra = "".join(f"    x{i} = {i}\n" for i in range(8))
+        self.hub.files[(PARENT, PATH)] = fakes.BEFORE + extra
+        self.hub.files[(ORIGINAL, PATH)] = fakes.BROKEN + extra
+        eight = [{"path": PATH, "side": "new", "line": 3 + i, "code": f"x{i} = {i}"} for i in range(8)]
+        self.assertEqual(len(self.build(bug(near=eight))["near"]), 8)
         self.rejects(bug(near=bug()["near"] * 9), "at most eight near lines")
 
     def test_a_quote_of_nothing_but_spaces_is_rejected(self):
@@ -471,13 +611,13 @@ class BugCaseTests(BuildCase):
             for x in wrong:
                 with self.subTest(field=field, line=x):
                     self.hub.asked.clear()
-                    self.rejects(bug(**{field: [line, x]}), f"^{field} needs a path, a side and code, each a text, and a line that is a whole number: ")
+                    self.rejects(bug(**{field: [line, x]}), f"^entry 2 of {field} needs a path, a side and code, each a text, and a line that is a whole number: ")
                     self.assertEqual(self.hub.asked, [])
 
     def test_true_is_not_line_1(self):
         first = {"path": PATH, "side": "new", "line": 1, "code": "def total(items):"}
         self.assertEqual(self.build(bug(near=[first]))["near"], [{"path": PATH, "side": "new", "line": 1}])
-        self.rejects(bug(near=[{**first, "line": True}]), "^near needs .* a whole number")
+        self.rejects(bug(near=[{**first, "line": True}]), "^entry 1 of near needs .* a whole number")
 
     def test_a_line_is_not_both_an_answer_and_a_near_line(self):
         for code in ("if items is None:", "  if items is None:"):
@@ -485,6 +625,32 @@ class BugCaseTests(BuildCase):
             self.rejects(bug(near=[*bug()["near"], {**bug()["answer"][0], "code": code}]),
                          rf"^{re.escape(PATH)}:2 \(old\) is both an answer and a near line$")
             self.assertEqual(self.hub.asked, [])
+
+    def test_a_side_is_new_or_old_and_nothing_is_asked_for_before_that_is_known(self):
+        for field in ("answer", "near"):
+            for side in ("Old", "NEW", "both", "", " new"):
+                with self.subTest(field=field, side=side):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: [{**bug()[field][0], "side": side}]}), "^side must be new or old")
+                    self.assertEqual(self.hub.asked, [])
+
+    def test_a_line_is_not_listed_twice_in_answer_or_near(self):
+        for field, line in (("answer", bug()["answer"][0]), ("near", bug()["near"][0])):
+            for code in (line["code"], f"  {line['code']}"):
+                with self.subTest(field=field, code=code):
+                    self.hub.asked.clear()
+                    self.rejects(bug(**{field: [line, {**line, "code": code}]}),
+                                 rf"^{re.escape(line['path'])}:{line['line']} \({line['side']}\) is listed twice in {field}$")
+                    self.assertEqual(self.hub.asked, [])
+
+    def test_the_same_line_of_another_file_or_of_the_other_side_is_another_line(self):
+        self.commit(ORIGINAL)["files"].append({"filename": OTHER})
+        self.hub.files.update({(PARENT, OTHER): fakes.BEFORE, (ORIGINAL, OTHER): fakes.BROKEN})
+        a, b = bug()["answer"][0], bug()["near"][0]
+        for field, lines in (("answer", [a, {**a, "path": OTHER}]), ("near", [b, {**b, "path": OTHER}]), ("answer", [a, b])):
+            with self.subTest(field=field, lines=lines):
+                built = self.build(bug(**{"show": [PATH, OTHER], "near": [], "answer": [{**a, "line": 3, "code": "return 0"}], field: lines}))
+                self.assertEqual(built[field], [{k: x[k] for k in ("path", "side", "line")} for x in lines])
 
     def test_no_text_has_an_em_dash_and_nothing_is_asked_for_before_that_is_known(self):
         for field in build_cases.LIMITS:

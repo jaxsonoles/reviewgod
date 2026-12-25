@@ -45,6 +45,33 @@ class TooManyRequests(RateLimited):
     """This run has made as many requests to the API as CASES_MAX_REQUESTS allows."""
 
 
+class Unreachable(RuntimeError):
+    """The network or GitHub gave no answer to use. Still a RuntimeError, so the miner goes on to the next repository, but the
+    builder and the bundle check catch only this class: a RuntimeError of another kind is a fault in the code and stays loud.
+    `what` is safe to print under --blind. The whole text also has the address, which can name the commit."""
+
+    def __init__(self, url: str, tries: int, err: Exception) -> None:
+        after = f"after {tries} {'try' if tries == 1 else 'tries'}"
+        if isinstance(err, urllib.error.HTTPError):
+            self.what = f"GitHub answered with status {err.code} {after}"
+            # Files are asked for without the token, and a used up limit has another cause.
+            if err.code == 403 and url.startswith(API) and not _limited(err):
+                self.what += ", so it may not accept the token for this"
+            detail = f"asked for {url}"
+        else:
+            self.what = f"GitHub could not be reached {after}"
+            reason = err.reason if isinstance(getattr(err, "reason", None), Exception) else err
+            # On one line, and with its kind, because a timeout can have no text of its own.
+            text = " ".join(str(reason).split())
+            detail = f"{type(reason).__name__}{': ' * bool(text)}{text}, asked for {url}"
+        super().__init__(f"{self.what} ({detail})")
+
+
+def _limited(err: urllib.error.HTTPError) -> bool:
+    """Whether a refusal says that it is about the number of requests, and not about who asks."""
+    return bool(err.headers.get("Retry-After")) or err.headers.get("X-RateLimit-Remaining") == "0"
+
+
 _NO_TOKEN = "No working GitHub token. Set GITHUB_TOKEN or install the GitHub CLI (gh) and run `gh auth login`."
 
 
@@ -115,13 +142,19 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
                 longest = os.environ.get("CASES_MAX_WAIT")
                 if longest and wait > int(longest):
                     raise RateLimited(f"GitHub's request limit is used up. It is lifted in about {wait // 60 + 1} minutes.") from None
+                last = err
                 time.sleep(min(max(wait, 3 * (attempt + 1)), 900))
                 continue
-            raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead):
+            raise Unreachable(url, attempt + 1, err) from err
+        except http.client.InvalidURL:
+            raise  # the address is wrong, not the network
+        except (OSError, http.client.HTTPException) as err:
+            # URLError is only what goes wrong before the answer comes. A connection lost while it is read is a plain OSError, or an
+            # HTTPException when what did come is no whole answer.
+            last = err
             time.sleep(2 * (attempt + 1))
     else:
-        raise RuntimeError(f"gave up on {url}")
+        raise Unreachable(url, attempt + 1, last) from last
     CACHE.mkdir(exist_ok=True)
     path.write_bytes(gzip.compress(data))
     return data
