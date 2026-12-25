@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { FOREVER, hashOf, headersFor, inlineCode, parseHeaders } from './headers.mjs';
-import { extractHtmlAssets, extractRequiredAssets, toAddress, toUrl } from './sw_manifest.mjs';
+import { extractHtmlAssets, extractRequiredAssets, skippedByUpload, toAddress, toUrl } from './sw_manifest.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -47,6 +47,9 @@ export function expectedPages(appDir, caseIds) {
   return [...pages, ...caseIds.map((id) => `review/${id}`)].map((p) => `${p}.html`).sort();
 }
 
+// Skipped as files of the site, but read as its settings and sent along.
+const SETTINGS = ['_headers', '_redirects'];
+
 /** @param {string} dist @param {string[]} pages */
 export function checkFiles(dist, pages) {
   const files = new Set(listFiles(dist));
@@ -57,6 +60,8 @@ export function checkFiles(dist, pages) {
   need(!files.has('_sitemap.html'), '_sitemap.html must not be in the export');
   for (const f of files) {
     need(!f.split('/').some((s) => /^\(.+\)$/.test(s)), `${f} must not be in the export`);
+    const skipped = SETTINGS.includes(f) ? null : skippedByUpload(f);
+    need(skipped === null, `${f} would be missing on the site: the upload to Cloudflare Pages skips ${skipped}`);
   }
 }
 
@@ -67,7 +72,7 @@ const NO_CACHE_PATHS = [
 const IMMUTABLE_PATHS = [
   '/_expo/static/js/web/entry-abc123.js',
   '/_expo/static/css/global-def456.css',
-  '/assets/node_modules/@fonts/Mono.abc.ttf',
+  '/assets/packages/@fonts/Mono.abc.ttf',
 ];
 
 /**
@@ -161,9 +166,11 @@ export function checkServiceWorker(dist) {
   for (const skip of ['/404', '/_headers', '/_sitemap', '/+not-found']) {
     for (const url of [skip, `${skip}.html`]) need(!urls.includes(url), `sw.js must not list ${url}`);
   }
-  const real = new Set(listFiles(dist).map(toAddress));
+  const real = new Map(listFiles(dist).map((f) => [toAddress(f), f]));
   for (const url of urls) {
     need(!url.endsWith('.html'), `sw.js lists ${url}, which Cloudflare Pages redirects. List the address without .html`);
+    const skipped = skippedByUpload(real.get(url) ?? decodeURIComponent(url).slice(1));
+    need(skipped === null, `sw.js lists ${url}, but the upload to Cloudflare Pages skips ${skipped}`);
     need(real.has(url), `sw.js lists ${url}, which is not in the export`);
   }
   need(urls.includes('/'), 'sw.js does not list /, the start page');

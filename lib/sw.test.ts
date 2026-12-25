@@ -8,7 +8,7 @@ import { buildManifest, extractHtmlAssets, shouldInclude, toUrl } from '../tools
 import { handleFetch, NAV_TIMEOUT_MS, pageFor, precache } from '../tools/sw_runtime.mjs';
 
 const ORIGIN = 'https://got-through.test';
-const FONT_REL = 'assets/node_modules/@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf';
+const FONT_REL = 'assets/packages/@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf';
 const FONT_URL = `/${FONT_REL}`;
 const ENTRY_REL = '_expo/static/js/web/entry-abc123.js';
 const ENTRY_URL = `/${ENTRY_REL}`;
