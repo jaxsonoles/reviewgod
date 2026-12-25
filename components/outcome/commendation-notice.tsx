@@ -1,5 +1,4 @@
 import { ScreenLink } from '@/components/common/screen-link';
-import { useLayout } from '@/components/hooks/use-layout';
 import { Button } from '@/components/ui/button';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
@@ -7,39 +6,17 @@ import { Text } from '@/components/ui/text';
 import type { Commendation } from '@/lib/game/commendations';
 import { cn } from '@/lib/utils';
 import { Medal, X } from 'lucide-react-native';
-import * as React from 'react';
 import { View } from 'react-native';
-import Animated, { FadeOutUp, ReduceMotion, SlideInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
+import { NOTICE_IN } from './notice';
 
-const SHOW_MS = 6500;
-
-/** A small notice when a review earns a commendation. Waits for the verdict (and any page) first. */
-export function CommendationNotice({ items, delay }: { items: Commendation[]; delay: number }) {
-  const { wide } = useLayout();
-  const [state, setState] = React.useState<'waiting' | 'open' | 'gone'>('waiting');
-
-  React.useEffect(() => {
-    if (state === 'waiting') {
-      const t = setTimeout(() => setState('open'), delay);
-      return () => clearTimeout(t);
-    }
-    if (state === 'open') {
-      const t = setTimeout(() => setState('gone'), SHOW_MS);
-      return () => clearTimeout(t);
-    }
-  }, [state, delay]);
-
-  if (state !== 'open' || items.length === 0) return null;
+/** A small notice when a review earns a commendation. It stays until it is dismissed: there is a link in it. */
+export function CommendationNotice({ items, onDismiss }: { items: Commendation[]; onDismiss: () => void }) {
   const first = items[0];
   const more = items.length - 1;
   return (
-    <Animated.View
-      entering={SlideInUp.springify().damping(17).reduceMotion(ReduceMotion.System)}
-      exiting={FadeOutUp.duration(220).reduceMotion(ReduceMotion.System)}
-      role="status"
-      aria-live="polite"
-      className={cn('absolute z-20', wide ? 'right-6 top-4 w-[380px]' : 'left-3 right-3 top-3')}>
-      <View className="bg-popover border-border flex-row items-center gap-3 rounded-xl border py-2.5 pl-3 pr-1.5 shadow-lg shadow-black/15">
+    <Animated.View entering={NOTICE_IN} role="status" aria-live="polite">
+      <View className="bg-popover border-border flex-row items-center gap-3 rounded-xl border py-2.5 pl-3 pr-1.5">
         <ScreenLink
           href="/you"
           push
@@ -55,7 +32,7 @@ export function CommendationNotice({ items, delay }: { items: Commendation[]; de
             </Text>
           </View>
         </ScreenLink>
-        <Button variant="ghost" size="icon" onPress={() => setState('gone')} accessibilityLabel="Dismiss">
+        <Button variant="ghost" size="icon" onPress={onDismiss} accessibilityLabel="Dismiss the commendation">
           <Icon as={X} className="text-muted-foreground size-4" />
         </Button>
       </View>

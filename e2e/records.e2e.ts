@@ -108,7 +108,6 @@ test('a medal is announced when it is earned, and is dated on the You page', asy
 });
 
 test('crossing a rank is celebrated once, with a dialog that can be closed', async ({ page }) => {
-  await page.removeLocatorHandler(button(page, 'Back to work'));
   // One good review short of the next rank.
   const item = caseWith(['clean-approve']);
   const old = madeReview(caseWith(['got-through']), 'got-through', { day, mode: 'practice' });
@@ -117,17 +116,18 @@ test('crossing a rank is celebrated once, with a dialog that can be closed', asy
   await page.goto(`/review/${item.id}`);
   await play(page, { item, verdict: 'clean-approve', decision: { type: 'approve' } });
   const dialog = page.getByRole('dialog');
+  await button(page, 'See your new rank').click();
   await expect(dialog).toContainText(`Promotion${next.title}`);
   await button(page, 'Back to work').click();
   await expect(dialog).toBeHidden();
   await button(page, 'Practice').click();
   await goTo(page, 'You');
   await expect(text(page, next.title, true)).toBeVisible();
-  // Back on the reviewed case, well past the delay the dialog opens with: it must not come again.
+  // Back on the reviewed case: it must not come again.
   await page.goto(`/review/${item.id}`);
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-  await page.clock.fastForward(5000);
-  await expect(dialog).toBeHidden();
+  await expect(button(page, 'Retry')).toBeVisible();
+  await expect(button(page, 'See your new rank')).toHaveCount(0);
 });
 
 test('the uptime strip tells the story of each day, by keyboard too', async ({ page }) => {

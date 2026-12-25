@@ -162,7 +162,6 @@ test.describe('two tabs', () => {
       const old = { ...madeReview(missed.item, 'got-through', { day, mode: 'practice' }), points: next.min - 50 };
       await seed(page, savedGame({ onCall, reviews: [old] }));
       const other = await openTab(context);
-      await other.removeLocatorHandler(button(other, 'Back to work'));
       // Browsers freeze background tabs, and a frozen tab is not told that storage changed.
       await other.addInitScript(() => window.addEventListener('storage', (e) => e.stopImmediatePropagation(), { capture: true }));
       await other.goto(PAGES['on call']);
@@ -173,9 +172,7 @@ test.describe('two tabs', () => {
       await decide(other, item, { type: 'approve' });
       await expect(heading(other, 'Approved clean', 1)).toBeVisible();
       await expect(text(other, 'Seen before, no points').first()).toBeVisible();
-      // The dialog opened about a second and a half after the verdict.
-      await other.waitForTimeout(4000);
-      await expect(other.getByRole('dialog')).toBeHidden();
+      await expect(button(other, 'See your new rank')).toHaveCount(0);
       await other.goto('/you');
       await expect(text(other, rankFor(0).rank.title, true)).toBeVisible();
     });

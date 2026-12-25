@@ -53,13 +53,14 @@ const KINDS: Kind[] = [
     title: next.title,
     buttons: ['Back to work', 'Close'],
     first: 'Back to work',
-    opener: null,
+    opener: 'See your new rank',
     save: savedGame({ reviews: [almost] }),
     open: async (page) => {
-      await page.removeLocatorHandler(button(page, 'Back to work'));
       await page.goto(`/review/${clean.id}`);
       await expectReviewing(page, clean);
       await button(page, 'Approve').click();
+      await button(page, 'See your new rank').focus();
+      await page.keyboard.press('Enter');
     },
   },
   {

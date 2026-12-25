@@ -1,0 +1,161 @@
+import type { Locator, Page } from '@playwright/test';
+import type { Verdict } from '../lib/game/scoring';
+import { rankFor } from '../lib/game/stats';
+import { button, caseWith, dayWith, decide, decisionFor, expect, expectReviewing, heading, HEADLINE, madeReview, savedGame, seed, test, text } from './helpers';
+
+// What a review earned or broke is told under the verdict. It never lies over the verdict, never leaves by itself and
+// never takes the focus (WCAG 2.2.1).
+
+const { day } = dayWith(['caught']);
+test.use({ day });
+
+const missed = caseWith(['got-through'], (c) => c.outcome.type !== 'held');
+// An old bug, whose catch earns a medal.
+const old = caseWith(['caught'], (c) => c.outcome.type !== 'held' && c.outcome.daysLive > 366);
+const next = rankFor(0).next!;
+// One good review short of the next rank.
+const almost = { ...madeReview(caseWith(['got-through'], (c) => c !== missed && c !== old), 'got-through', { day, mode: 'practice' }), points: next.min - 50 };
+
+const pager = (page: Page) => page.getByRole('status').filter({ hasText: 'Your pager just went off' });
+const medal = (page: Page) => page.getByRole('link', { name: /^Commendation earned: / });
+const promotion = (page: Page) => button(page, 'See your new rank');
+
+interface Way {
+  what: string;
+  item: typeof old;
+  verdict: Verdict;
+  /** every control in the notices, in the order in which they are read */
+  controls: (page: Page) => Locator[];
+}
+const WAYS: Way[] = [
+  { what: 'the pager', item: missed, verdict: 'got-through', controls: (page) => [button(page, 'Dismiss the page')] },
+  {
+    what: 'a promotion and a commendation',
+    item: old,
+    verdict: 'caught',
+    controls: (page) => [promotion(page), medal(page), button(page, 'Dismiss the commendation')],
+  },
+];
+
+/** Plays to the verdict with the clock of the page stopped, so that only `page.clock.runFor` lets time pass. */
+async function toVerdict(page: Page, { item, verdict }: Way): Promise<void> {
+  await seed(page, savedGame({ reviews: verdict === 'caught' ? [almost] : [] }));
+  await page.goto(`/review/${item.id}`);
+  await expectReviewing(page, item);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await decide(page, item, decisionFor(item, verdict)!);
+  if (verdict === 'caught' && item.diagnosis) {
+    await page.getByRole('radio').nth(item.diagnosis.correct).click();
+    await button(page, 'See what happened').click();
+  }
+  // It is hidden until its animation starts, and a role does not find what is hidden.
+  await expect(page.locator('h1', { hasText: HEADLINE[verdict] })).toBeAttached();
+  await page.clock.runFor(50);
+}
+
+/** Whether all of the words of the verdict can be seen, with every animation `at` ms after its start, or at its end. */
+const verdictIsFree = (page: Page, verdict: Verdict, at: number | null) =>
+  page.locator('h1', { hasText: HEADLINE[verdict] }).evaluate((el, at) => {
+    for (const a of document.getAnimations()) {
+      if (!Number.isFinite(a.effect?.getComputedTiming().endTime)) continue;
+      if (at === null) a.finish();
+      else {
+        a.pause();
+        a.currentTime = at;
+      }
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    // What lies over it is found also while it is see-through, but not the heading itself while it is hidden.
+    return [...range.getClientRects()].every(({ left, top, right, bottom }) =>
+      [left + 2, (left + right) / 2, right - 2].every((x) =>
+        [top + 2, (top + bottom) / 2, bottom - 2].every((y) => {
+          const hit = document.elementFromPoint(x, y);
+          return !!hit && (el.contains(hit) || hit.contains(el));
+        })
+      )
+    );
+  }, at);
+
+for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  test.describe(`on a screen of ${viewport.width}×${viewport.height}, with animations`, () => {
+    test.use({ viewport, contextOptions: { reducedMotion: 'no-preference' } });
+
+    for (const way of WAYS) {
+      test(`nothing lies over the verdict with ${way.what}`, async ({ page }) => {
+        await toVerdict(page, way);
+        for (const at of [0, 100, 200, 300, 400, 500, 600, 700]) expect(await verdictIsFree(page, way.verdict, at), `${at} ms into the animations`).toBe(true);
+        for (let s = 0; s <= 10; s++) {
+          expect(await verdictIsFree(page, way.verdict, null), `${s} s after the verdict`).toBe(true);
+          await page.clock.runFor(1000);
+        }
+        await expect(heading(page, HEADLINE[way.verdict], 1)).toBeInViewport({ ratio: 1 });
+        for (const control of way.controls(page)) await expect(control).toBeVisible();
+      });
+    }
+  });
+}
+
+for (const way of WAYS) {
+  test(`the notices stay, and Tab gets to all of their controls, with ${way.what}`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Phones have no keyboard to play with');
+    await toVerdict(page, way);
+    await page.clock.runFor(60_000);
+    // The verdict has the focus, and the notices are what is read next.
+    await expect(heading(page, HEADLINE[way.verdict], 1)).toBeFocused();
+    for (const control of way.controls(page)) {
+      await page.keyboard.press('Tab');
+      await expect(control).toBeFocused();
+      await page.clock.runFor(60_000);
+      await expect(control).toBeFocused();
+      await control.hover();
+      await page.clock.runFor(60_000);
+      await expect(control).toBeFocused();
+    }
+  });
+}
+
+test('a notice that is dismissed gives the focus back to the verdict, and stays away', async ({ page, isMobile }) => {
+  const [first, second] = WAYS;
+  await toVerdict(page, first);
+  await expect(pager(page)).toBeVisible();
+  await button(page, 'Dismiss the page').press('Enter');
+  await expect(pager(page)).toHaveCount(0);
+  await expect(heading(page, HEADLINE[first.verdict], 1)).toBeFocused();
+
+  await toVerdict(page, second);
+  await button(page, 'Dismiss the commendation').press('Enter');
+  await expect(medal(page)).toHaveCount(0);
+  await expect(heading(page, HEADLINE[second.verdict], 1)).toBeFocused();
+  await expect(promotion(page)).toBeVisible();
+  if (isMobile) return;
+  // Also when the window gets narrow or wide, which draws the page anew.
+  for (const width of [700, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(button(page, 'Back to Practice').filter({ hasText: 'Practice' })).toBeVisible();
+    await expect(promotion(page)).toBeVisible();
+    await expect(medal(page)).toHaveCount(0);
+  }
+});
+
+test('a promotion leaves the focus on the verdict, and opens only when asked', async ({ page }) => {
+  const way = WAYS[1];
+  await toVerdict(page, way);
+  const verdict = heading(page, HEADLINE[way.verdict], 1);
+  await expect(verdict).toBeFocused();
+  for (let i = 0; i < 20; i++) {
+    await page.clock.runFor(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(verdict).toBeFocused();
+  }
+  await expect(text(page, next.title, true)).toBeVisible();
+
+  await promotion(page).press('Enter');
+  const dialog = page.getByRole('dialog', { name: next.title, exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(button(page, 'Back to work')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await page.clock.runFor(1000);
+  await expect(promotion(page)).toBeFocused();
+});

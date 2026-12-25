@@ -280,10 +280,6 @@ export const test = base.extend<Options & { errors: ErrorLog }>({
     },
     { auto: true },
   ],
-  page: async ({ page }, use) => {
-    await closePromotions(page);
-    await use(page);
-  },
 });
 
 // ---------------------------------------------------------------------------
@@ -327,17 +323,9 @@ export function row(page: Page, item: GameCase): Locator {
   return page.getByRole('link').filter({ hasText: item.repo }).and(page.getByRole('link', { name: plainTitle(item.title).replace(/[.\s]+$/, '') }));
 }
 
-/** Rank promotions can cover any screen. Every player closes them the same way. */
-export async function closePromotions(page: Page): Promise<void> {
-  const back = button(page, 'Back to work');
-  await page.addLocatorHandler(back, () => back.click());
-}
-
 /** One more tab of the same browser, sharing its storage with the others. */
 export async function openTab(context: BrowserContext): Promise<Page> {
-  const tab = await context.newPage();
-  await closePromotions(tab);
-  return tab;
+  return context.newPage();
 }
 
 /** Opens the queue and waits until the saved progress is on it. */
