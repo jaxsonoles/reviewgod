@@ -1,9 +1,9 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { useSaveStatus, type SaveProblem } from '@/lib/game/save-status';
+import { dismissSaveProblem, useSaveStatus, type SaveProblem } from '@/lib/game/save-status';
 import { useGame } from '@/lib/game/store';
-import { TriangleAlert } from 'lucide-react-native';
+import { TriangleAlert, X } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,15 +13,16 @@ const MESSAGE: Record<SaveProblem, string> = {
   corrupt:
     'Your saved progress is damaged and could not be loaded, so new reviews are not being saved. You can start a new save from here. If there is room, the damaged one is kept as a copy.',
   outdated: 'Your progress was saved by a newer version of the game. New reviews here are not being saved until you reload.',
-  write: 'Your progress could not be saved. If you leave now, your latest reviews may be lost.',
+  write: 'Your progress could not be saved. If you leave now, your latest reviews may be lost. To keep a copy, export it under You, Settings.',
 };
 
-/** A bar above every screen while progress is not being saved. */
+/** A bar above every screen while progress is not being saved. Closing it hides it until the problem changes or comes back. */
 export function SaveNotice() {
   const problem = useSaveStatus((s) => s.problem);
+  const dismissed = useSaveStatus((s) => s.dismissed);
   const startNewSave = useGame((s) => s.startNewSave);
   const insets = useSafeAreaInsets();
-  if (!problem) return null;
+  if (!problem || dismissed) return null;
 
   return (
     <View role="alert" className="bg-warn-subtle border-border border-b" style={{ paddingTop: insets.top }}>
@@ -33,6 +34,9 @@ export function SaveNotice() {
             <Text>Start a new save</Text>
           </Button>
         ) : null}
+        <Button variant="ghost" size="icon" accessibilityLabel="Dismiss" onPress={dismissSaveProblem}>
+          <Icon as={X} className="size-4" />
+        </Button>
       </View>
     </View>
   );

@@ -1,3 +1,4 @@
+import { plural } from '@/components/game/dates';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,12 +14,13 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { useGame, type ThemePreference } from '@/lib/game/store';
+import { exportSave, readExport, useGame, type PersistedGameState, type ThemePreference } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
 import { router } from 'expo-router';
-import { Monitor, Moon, RotateCcw, Sun } from 'lucide-react-native';
+import { Download, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react-native';
 import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
+import { giveSave, takeSave } from './save-file';
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: Monitor },
@@ -76,6 +78,7 @@ export function SettingsPanel() {
           className="mx-1.5"
         />
       </Row>
+      <TransferRows />
       <Row title="Reset progress" note="Clears every review, your streak and your rank. Settings go back to default.">
         <AlertDialog>
           <AlertDialogTrigger asChild>
@@ -108,6 +111,80 @@ export function SettingsPanel() {
         </AlertDialog>
       </Row>
     </View>
+  );
+}
+
+const WEB = Platform.OS === 'web';
+
+/** Export and import, the only backup there is: progress lives on this device alone. */
+function TransferRows() {
+  const saved = useGame((s) => s.reviews.length);
+  const importSave = useGame((s) => s.importSave);
+  // An import waits here until the player confirms it.
+  const [incoming, setIncoming] = React.useState<PersistedGameState | null>(null);
+  const [message, setMessage] = React.useState<string | null>(null);
+
+  const onExport = () => {
+    setMessage(null);
+    giveSave(exportSave(useGame.getState())).catch(() => setMessage('Could not export your progress. Try again.'));
+  };
+
+  const onImport = async () => {
+    setMessage(null);
+    const text = await takeSave().catch(() => '');
+    if (text === null) return;
+    const save = readExport(text);
+    if (save === 'newer') setMessage('That export is from a newer version of the game. Update this one, then import it again.');
+    else if (save === 'invalid')
+      setMessage(`${WEB ? 'That file' : 'The copied text'} is not exported progress. Nothing was changed.`);
+    else setIncoming(save);
+  };
+
+  return (
+    <>
+      <Row
+        title="Export progress"
+        note={WEB ? 'Downloads a file with your reviews and settings.' : 'Shares your reviews and settings as text. Save it somewhere safe.'}>
+        <Button variant="outline" onPress={onExport}>
+          <Icon as={Download} className="size-4" />
+          <Text>Export</Text>
+        </Button>
+      </Row>
+      <Row
+        title="Import progress"
+        note={WEB ? 'Replaces your progress with an exported file.' : 'Copy your exported text first. It replaces your progress.'}>
+        <Button variant="outline" onPress={onImport}>
+          <Icon as={Upload} className="size-4" />
+          <Text>Import</Text>
+        </Button>
+        <Text aria-live="polite" className={cn('w-full text-xs leading-4', !message && 'hidden')}>
+          {message}
+        </Text>
+      </Row>
+      <AlertDialog open={incoming !== null} onOpenChange={(open) => !open && setIncoming(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace your progress?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`The export has ${plural(incoming?.reviews.length ?? 0, 'review')}. It replaces the ${plural(saved, 'review')} on this device, and your settings. It cannot be undone.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              <Text>Keep my progress</Text>
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onPress={() => {
+                if (!incoming) return;
+                importSave(incoming);
+                setMessage('Progress imported.');
+              }}>
+              <Text>Replace it</Text>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

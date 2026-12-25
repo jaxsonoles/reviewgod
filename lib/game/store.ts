@@ -30,7 +30,7 @@ export type EditKey = keyof GameSettings | 'shift';
 
 export type EditTimes = Partial<Record<EditKey, number>>;
 
-interface PersistedGameState {
+export interface PersistedGameState {
   reviews: Review[];
   settings: GameSettings;
   shift: SavedShift | null;
@@ -51,6 +51,8 @@ export interface GameState extends PersistedGameState {
   reset: () => void;
   /** Saves the progress in memory over a save that could not be loaded. */
   startNewSave: () => void;
+  /** Replaces all progress with an export that `readExport` accepted. */
+  importSave: (save: PersistedGameState) => void;
 }
 
 const STORE_NAME = 'got-through-game';
@@ -385,6 +387,21 @@ function parseSave(text: string): StorageValue<PersistedGameState> | null {
   }
 }
 
+/** The player's progress as text, in the same shape as the save itself. */
+export function exportSave(state: PersistedGameState): string {
+  return JSON.stringify({ state: toSave(state), version: STORE_VERSION });
+}
+
+/** Reads an export back, or says why it cannot be used. */
+export function readExport(text: string): PersistedGameState | 'invalid' | 'newer' {
+  const parsed = parseSave(text);
+  if (!parsed || parsed.version === undefined || !Array.isArray(parsed.state.reviews)) return 'invalid';
+  if (parsed.version > STORE_VERSION) return 'newer';
+  const save = migrateSave(parsed.state, parsed.version);
+  if (parsed.state.reviews.length > 0 && save.reviews.length === 0) return 'invalid';
+  return save;
+}
+
 interface SaveRead {
   text: string | null;
   save: StorageValue<PersistedGameState> | null;
@@ -580,6 +597,8 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             editedAt: {},
           })),
         startNewSave: () => set((state) => ({ replacedAt: replacementTime(state), editedAt: {} })),
+        importSave: (save) =>
+          set((state) => ({ ...toSave(save), replacedAt: replacementTime(state), editedAt: {} })),
       };
     },
     {
@@ -632,9 +651,24 @@ export function syncTabs(store: GameStore, target: Pick<EventTarget, 'addEventLi
   });
 }
 
+/** Tries one small write, so a browser that blocks storage is noticed before there is progress to lose. */
+export async function checkStorage(raw: StateStorage = asyncStorage): Promise<void> {
+  const key = `${STORE_NAME}.check`;
+  try {
+    await raw.setItem(key, '1');
+    await raw.removeItem(key);
+  } catch {
+    if (!useSaveStatus.getState().problem) reportSaveProblem('write');
+  }
+}
+
 export const useGame = createGameStore();
 
 // Web only: React Native has a `window` too, but without events.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   syncTabs(useGame, window);
+  const stop = useGame.persist.onFinishHydration(() => {
+    stop();
+    void checkStorage();
+  });
 }
