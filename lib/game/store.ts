@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware';
 import { CASES } from './cases';
 import { withEarned, type EarnedDates } from './commendations';
-import { dayKey, SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
+import { dayKey, savedShiftFor, SCHEDULE_VERSION, shiftIds, type SavedShift } from './daily';
 import { newRun, onCallState, unplayedShiftIds, type OnCallRun } from './oncall';
 import { reportSaveProblem, useSaveStatus } from './save-status';
 import type { Verdict } from './scoring';
@@ -777,11 +777,7 @@ const buildStore = (storage: PersistStorage<PersistedGameState>, link: StoreLink
             if (!DAY_RE.test(day)) return state;
             const kept = state.packs.find((p) => p.day === day);
             const done = shiftDone(state.reviews, day);
-            // A day played before packs were saved has none. Its pack is what was reviewed that day, with any
-            // empty slots dealt now: a pack dealt from scratch would stop those reviews from counting.
-            const reviewed: SavedShift | null = done.size > 0 ? { day, ids: [...done] } : null;
-            // After a clock or time zone change, a day that was opened before gets its own pack back.
-            const saved = state.shift?.day === day ? state.shift : (kept ?? reviewed);
+            const saved = savedShiftFor(day, state.shift, state.packs, done);
             const ids = shiftIds(day, saved, done);
             if (ids.length === 0) return state;
             if (state.shift?.day === day && sameIds(state.shift.ids, ids) && kept && sameIds(kept.ids, ids)) {

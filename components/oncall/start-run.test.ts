@@ -1,8 +1,8 @@
 /// <reference types="bun" />
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 import type { StateStorage } from 'zustand/middleware';
 import { CASES, TUTORIAL_CASE_ID } from '@/lib/game/cases';
-import { dayKey, LAUNCH_DAY } from '@/lib/game/daily';
+import { LAUNCH_DAY } from '@/lib/game/daily';
 import { ERROR_BUDGET, onCallState, unplayedShiftIds } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 import { createSafePersistStorage, useGame } from '@/lib/game/store';
@@ -39,6 +39,7 @@ describe('startRun and continueRun', () => {
   };
 
   beforeEach(() => {
+    setSystemTime(new Date(2026, 11, 16, 12, 0, 0));
     saved.clear();
     resetRouterCalls();
     useGame.persist.setOptions({ storage: createSafePersistStorage(storage) });
@@ -52,6 +53,7 @@ describe('startRun and continueRun', () => {
   });
 
   afterEach(async () => {
+    setSystemTime();
     resetRouterCalls();
     useGame.setState({
       reviews: [],
@@ -157,7 +159,7 @@ describe('startRun and continueRun', () => {
   });
 
   it('startRun puts today’s unplayed shift cases at the end and never opens one first', () => {
-    const today = dayKey();
+    const today = LAUNCH_DAY;
     const shiftCaseIds = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 5).map((c) => c.id);
     useGame.setState({ shift: { day: today, ids: shiftCaseIds }, packs: [{ day: today, ids: shiftCaseIds }] });
 
@@ -179,7 +181,7 @@ describe('startRun and continueRun', () => {
   });
 
   it('continueRun skips today’s unplayed shift cases on a carried-over run until today’s shift finishes', () => {
-    const today = dayKey();
+    const today = LAUNCH_DAY;
     const pool = CASES.filter((c) => c.id !== TUTORIAL_CASE_ID).slice(0, 8).map((c) => c.id);
     const shiftCaseIds = pool.slice(0, 5);
     const nonShiftFirst = pool[5];

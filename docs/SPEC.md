@@ -98,13 +98,15 @@ Earned from what you did and from true facts about the cases, for example catchi
 // daily.ts: today's pack must not change when an app update adds cases.
 export interface SavedShift { day: string; ids: string[] }
 export function resolveShift(day: string, saved: SavedShift | null, all?: GameCase[]): GameCase[]; // a removed case gives up only its own slot
+export function savedShiftFor(day: string, shift: SavedShift | null, packs: readonly SavedShift[], done: ReadonlySet<string>): SavedShift | null;
 export function shiftIds(day: string, saved: SavedShift | null, done: ReadonlySet<string>, all?: GameCase[]): string[]; // as above, but a removed case already reviewed that day keeps its slot
 // oncall.ts
 export const ERROR_BUDGET = 3;
 export interface OnCallRun { id: string; startedAt: number; order: string[] }
-export function newRun(seed: number, reviews: Review[], all?: GameCase[]): OnCallRun; // all cases but the tutorial's, never-reviewed ones first, bugs and clean well mixed
+export function unplayedShiftIds(day: string, reviews: readonly Review[], shift?: SavedShift | null, packs?: readonly SavedShift[], all?: GameCase[]): Set<string>;
+export function newRun(seed: number, reviews: Review[], all?: GameCase[], defer?: ReadonlySet<string>): OnCallRun; // all cases but the tutorial's, never-reviewed ones first, bugs and clean well mixed; deferred cases (today's unplayed shift) go last
 export interface OnCallState { handled: number; good: number; misses: number; budgetLeft: number; points: number; nextId: string | null; over: boolean; cleared: boolean }
-export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[]): OnCallState;
+export function onCallState(run: OnCallRun, reviews: Review[], all?: GameCase[], defer?: ReadonlySet<string>): OnCallState; // nextId skips deferred cases until they leave the set or nothing else remains
 export function onCallShareText(state: OnCallState, url?: string): string; // same rules as shareText
 // commendations.ts
 export interface Commendation { id: string; title: string; description: string; earnedAt: number | null }
@@ -113,5 +115,5 @@ export type EarnedDates = Record<string, number>; // id to the time it was first
 export function withEarned(earned: EarnedDates, reviews: Review[], packs: SavedShift[], all?: GameCase[]): EarnedDates;
 export function newlyEarned(before: Commendation[], after: Commendation[]): Commendation[];
 // store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the pack of every day opened, kept for good); earned: EarnedDates (kept for good);
-//   onCall: { run: OnCallRun | null; best: { good: number; points: number } | null }; startOnCall(): void; finishOnCall(): void (updates best, keeps run for the summary until the next start)
+//   onCall: { run: OnCallRun | null; best: { good: number; points: number } | null }; startOnCall(day?: string): void (defers today's unplayed shift cases); finishOnCall(): void (updates best, keeps run for the summary until the next start)
 ```

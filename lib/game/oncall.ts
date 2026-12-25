@@ -1,5 +1,5 @@
 import { CASES, TUTORIAL_CASE_ID } from './cases';
-import { shiftIds, type SavedShift } from './daily';
+import { savedShiftFor, shiftIds, type SavedShift } from './daily';
 import { compareIds, hash32, mulberry32, shuffle } from './rng';
 import { isGood } from './scoring';
 import { firstAttempts, shiftDone, type Review } from './stats';
@@ -99,9 +99,7 @@ export function unplayedShiftIds(
   all: GameCase[] = CASES,
 ): Set<string> {
   const done = shiftDone(reviews, day);
-  const kept = packs.find((p) => p.day === day);
-  const reviewed: SavedShift | null = done.size > 0 ? { day, ids: [...done] } : null;
-  const saved = shift?.day === day ? shift : (kept ?? reviewed);
+  const saved = savedShiftFor(day, shift, packs, done);
   const ids = shiftIds(day, saved, done, all);
   return new Set(ids.filter((id) => !done.has(id)));
 }

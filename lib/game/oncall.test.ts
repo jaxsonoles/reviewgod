@@ -483,6 +483,20 @@ describe('onCallState', () => {
     // Once today's shift finishes completely, defer is empty and behaves identically to omitting it
     expect(onCallState(run, afterOne, pool, new Set())).toEqual(onCallState(run, afterOne, pool));
   });
+
+  it('handles an out-of-order review in the run without skipping earlier cases or repeating it', () => {
+    // Player answers pool[2] (e.g. from a reloaded open page after nextId moved to pool[0])
+    const reviews = [makeReview({ caseId: pool[2].id, run: run.id, verdict: 'caught', points: 100 })];
+    expect(onCallState(run, reviews, pool).nextId).toBe(pool[0].id);
+
+    const afterFirstTwo = [
+      ...reviews,
+      makeReview({ caseId: pool[0].id, run: run.id, verdict: 'caught', points: 100 }),
+      makeReview({ caseId: pool[1].id, run: run.id, verdict: 'caught', points: 100 }),
+    ];
+    // pool[2] is already done, so nextId advances past it to pool[3]
+    expect(onCallState(run, afterFirstTwo, pool).nextId).toBe(pool[3].id);
+  });
 });
 
 describe('unplayedShiftIds', () => {
