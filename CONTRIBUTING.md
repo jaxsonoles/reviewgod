@@ -101,7 +101,7 @@ This prints the change and the fix with line numbers, to find or check the lines
 python tools/build_cases.py --blind content/annotations/django-shallow-where-clone.json
 ```
 
-This prints what the player gets: the prompt and the change, with no answer. Read it as someone who has never seen the project. Like `--show`, it still prints the diff for a draft whose commit can be fetched, and lists any failed checks after it.
+This prints what the player gets: the prompt and the change, with no answer. Read it as someone who has never seen the project. Like `--show`, it still prints the diff for a draft whose commit can be fetched, and reports how many checks failed without revealing the answer.
 
 ### Send it
 
