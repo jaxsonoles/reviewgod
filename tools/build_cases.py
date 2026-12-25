@@ -79,9 +79,11 @@ def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
             "del": sum(l["t"] == "del" for l in lines), "hunks": hunks}
 
 
-def ref(repo: str, c: dict) -> dict:
+def ref(repo: str, c: dict, pr: dict | None) -> dict:
+    """Dated when the change reached the branch: a commit can be much older than the merge of its pull request."""
     return {"sha": c["sha"], "url": f"https://github.com/{repo}/commit/{c['sha']}",
-            "date": c["commit"]["committer"]["date"], "subject": c["commit"]["message"].split("\n")[0]}
+            "date": pr["merged_at"] if pr else c["commit"]["committer"]["date"],
+            "subject": c["commit"]["message"].split("\n")[0]}
 
 
 def find(files: list[dict], a: dict) -> dict:
@@ -99,12 +101,39 @@ def find(files: list[dict], a: dict) -> dict:
 
 
 def pull(repo: str, c: dict) -> dict | None:
+    """The pull request that brought the change in, or None if it was pushed without one."""
+    def merged_here(p: dict) -> bool:
+        return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
+
     try:
-        prs = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if p.get("merged_at")]
+        listed = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
     except gh.NotFound:
-        return None
-    prs = [p for p in prs if p["base"]["repo"]["full_name"].lower() == repo.lower()]
-    return {"number": prs[0]["number"], "url": prs[0]["html_url"], "base": prs[0]["base"]["ref"]} if prs else None
+        listed = []
+    found = None
+    # GitHub puts "(#N)" at the end of a squashed commit. It goes first, because a commit copied to a release
+    # branch keeps it, while GitHub only lists the release pull request for that copy. "(GH-N)" is not used:
+    # a CPython backport carries the number of the pull request to the main branch, not its own.
+    named = re.search(r"^(.*)\(#(\d+)\)\s*$", c["commit"]["message"].split("\n")[0])
+    if named:
+        try:
+            p = gh.api(f"repos/{repo}/pulls/{named[2]}")
+        except gh.NotFound:  # the number of an issue
+            p = None
+        # The number alone proves nothing: "Revert the fix (#77)" names #77 and is not it. The pull request
+        # counts when it merged as this commit, when GitHub lists it for the commit, or when the commit is
+        # a copy of its squashed commit and so still has its title.
+        if p and merged_here(p) and (p.get("merge_commit_sha") == c["sha"]
+                                     or any(q["number"] == p["number"] for q in listed)
+                                     or named[1].strip() == (p.get("title") or "").strip() != ""):
+            found = p
+    if not found:
+        found = next((p for p in listed if p.get("merge_commit_sha") == c["sha"]), listed[0] if listed else None)
+    return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"],
+            "merged_at": found["merged_at"]} if found else None
+
+
+def moment(date: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(date.replace("Z", "+00:00"))
 
 
 def build(a: dict) -> dict:
@@ -129,9 +158,11 @@ def build(a: dict) -> dict:
     if left_out:
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
+    pr = pull(repo, orig)
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
-        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject), "pr": pull(repo, orig), "original": ref(repo, orig),
+        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
+        "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
         "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
         "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
         "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
@@ -139,7 +170,7 @@ def build(a: dict) -> dict:
     }
     for link in case["links"]:
         need(link["url"].startswith("https://"), f"bad link {link}")
-    start = dt.datetime.fromisoformat(orig["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    start = moment(case["original"]["date"])
     if a["kind"] == "clean":
         need(not a.get("answer"), "clean cases have no answer line")
         head = gh.api(f"repos/{repo}/commits/HEAD")["sha"]
@@ -172,9 +203,10 @@ def build(a: dict) -> dict:
     fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
     shown = [p for p in fix_src if p in a["show"]] or fix_src
     need(bool(shown), "fix touches no source file")
-    end = dt.datetime.fromisoformat(fix["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    fixed = ref(repo, fix, pull(repo, fix))
+    end = moment(fixed["date"])
     need(end >= start, "fix is older than the original")
-    case["outcome"] = {"type": a["outcome"], "fix": ref(repo, fix), "daysLive": (end - start).days,
+    case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
                        "quote": re.sub(r"\s+", " ", a["quote"]).strip(),
                        "files": [diff_file(repo, fix_parent, fix["sha"], p) for p in shown]}
     need(a["outcome"] in ("revert", "hotfix"), "outcome must be revert or hotfix")

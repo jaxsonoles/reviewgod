@@ -2,7 +2,7 @@
  "id": "homeassistant-zwave-setpoint",
  "kind": "bug",
  "repo": "home-assistant/core",
- "original": "2d6dc2bcccff7518366655a67947d73506fc1e50",
+ "original": "c7affa75d4bbf75bd2a8c1f98113211912857e2b",
  "fix": "46ecf0d4bd4350de12f80ef18e00cb16a6e2e444",
  "outcome": "revert",
  "show": ["homeassistant/components/zwave_js/climate.py"],

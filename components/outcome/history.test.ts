@@ -78,6 +78,13 @@ describe('caseTimeline', () => {
     ]);
   });
 
+  it('counts the Twisted change from the merge of its pull request, not from its commit', () => {
+    const items = caseTimeline(CASES.find((c) => c.id === 'twisted-repr-qualname')!);
+    expect(items[0]).toMatchObject({ date: 'May 10, 2021', title: 'Merged as pull request #1570 into trunk' });
+    expect(items[1]).toMatchObject({ label: 'Unfixed for 73 days' });
+    expect(items[2]).toMatchObject({ date: 'Jul 22, 2021', title: 'Reverted' });
+  });
+
   it('uses direct-push wording, Undo2 icon, "Reverted" title, and singular/same-day labels for reverts', () => {
     const sameDay = makeCase({
       pr: null,

@@ -28,7 +28,7 @@
   ],
   "correct": 2
  },
- "happened": "The removal shipped in pytest 9.0.0. After 146 days, a user reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler and added tests for it.",
+ "happened": "The removal shipped in pytest 9.0.0. A user then reported that a plain test function calling raise unittest.SkipTest() now failed with an unhandled SkipTest error instead of being skipped. Pytest restored the handler 146 days after the removal merged, and added tests for it.",
  "why": "The old comment claimed only nose needed the conversion because unittest.TestCase handles SkipTest internally. It overlooked plain pytest test functions and shared helpers that raise unittest.SkipTest directly without subclassing TestCase.",
  "quote": "Restore skipping tests via `raise unittest.SkipTest` (#13912)",
  "lesson": "Do not trust a stale comment claiming code is dead; verify every caller and code path before deleting a fallback handler.",

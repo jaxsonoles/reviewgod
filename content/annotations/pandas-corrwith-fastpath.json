@@ -29,7 +29,7 @@
   ],
   "correct": 0
  },
- "happened": "The speedup shipped in pandas 1.5.0. After 227 days, users filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1.",
+ "happened": "The speedup shipped in pandas 1.5.0. Users then filed two bugs: Spearman corrwith returned wrong values (0.5 and -0.2 instead of 0.0) on data with ties, and corrwith on boolean DataFrames returned an empty Series. Pandas reverted the fast path for 1.5.1, 227 days after it merged.",
  "why": "Double argsort() gives tied values distinct ranks (for example, [10, 10, 20] becomes [0, 1, 2] instead of [0.5, 0.5, 2]), which corrupts Spearman correlation. On top of that, select_dtypes(include=np.number) skips bool columns even though _get_numeric_data() above includes them.",
  "quote": "Revert \"PERF: faster corrwith method for pearson and spearman correlation when other is a Series and axis = 0 (column-wise) (#46174)\"",
  "lesson": "When replacing a library call with a manual NumPy shortcut, test ties, edge dtypes, and missing values against the old implementation.",

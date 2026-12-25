@@ -29,7 +29,7 @@
   ],
   "correct": 0
  },
- "happened": "The bug was caught in the Twisted 21.7.0 release candidate. A user showed that LoopingCall(Foo()), where Foo is a class with __call__, crashed with AttributeError in __repr__, and filed it as a release-blocking regression. The cleanup was reverted the same day.",
+ "happened": "The change you reviewed is one commit from pull request #1570, which added type hints to twisted.internet.task. The bug was caught in the Twisted 21.7.0 release candidate. A user showed that LoopingCall(Foo()), where Foo is a class with __call__, crashed with AttributeError in __repr__, and filed it as a release-blocking regression. The cleanup was reverted the same day.",
  "why": "Functions, methods and classes have __qualname__, but other callables do not. A functools.partial object, or an instance of a class that defines __call__, has no __qualname__ attribute. Removing the getattr() and safe_repr() fallback made __repr__ raise AttributeError whenever such a callback was logged or printed.",
  "quote": "Revert \"The __qualname__ attribute is now available on all versions of Python that we support, so this extra logic is not needed.\"",
  "lesson": "Being callable in Python does not guarantee __qualname__ or __name__; always guard attribute lookups on arbitrary user-supplied callables, especially inside __repr__.",
