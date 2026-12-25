@@ -373,6 +373,9 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         listed = a.get("links", [])
         if run.check(isinstance(listed, list), "links must be a list"):
             for link in listed:
+                # A list of the two names has the same set of them as an object with the two keys.
+                if not run.check(isinstance(link, dict), f"a link has a label and a url, and nothing else: {link}"):
+                    continue
                 if run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}"):
                     run.check(isinstance(link["label"], str) and bool(link["label"].strip()), f"the label of a link must be a text that is not empty: {link}")
                 run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")

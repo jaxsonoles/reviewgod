@@ -77,6 +77,7 @@ BROKEN = {
     "links": (bug(links=5),),
     "links are an object": (bug(links={}),),
     "a link with another key": (bug(links=[{**LINK, "note": "x"}]),),
+    "a link that is a list of the two names": (bug(links=[["label", "url"]]),),
     "a link with an empty label": (bug(links=[{**LINK, "label": " "}]),),
     "a link without https": (bug(links=[{**LINK, "url": "http://example.com"}]),),
     "clean with an answer": (clean(answer=[LINE]),),

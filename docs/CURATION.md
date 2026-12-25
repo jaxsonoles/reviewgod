@@ -38,7 +38,7 @@ Aim for variety in repository, category and difficulty.
 - `lesson` (max 220): one transferable habit.
 - `twoBranches`: `true` only if the change and its fix were merged into different branches and no pair merged into one branch exists. The days between them are then not how long either branch had the bug, so `happened` must name both branches. The builder rejects such a pair without this. It cannot tell when either side was pushed without a pull request: check that yourself.
 - `links`: the issue or ticket if you opened it and it exists.
-- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked, never "today"; `why` says why the scary-looking part is right.
+- Clean cases: omit `fix`, `outcome`, `answer`, `near`, `quote`, `category`, `diagnosis`. `happened` says it was still on the main branch when we checked. None of `prompt`, `hint`, `happened`, `why` and `lesson` may say what is true now ("today", "currently", "to this day", "is still on the main branch"): the builder refuses those words in a clean case. `why` says why the scary-looking part is right.
 
 ## Style
 Plain, short sentences. Talk like a good senior dev explaining something at a whiteboard. No em dashes. Never name or mock the author: these are skilled people and everyone ships bugs. No "simply", "just", "obviously".
