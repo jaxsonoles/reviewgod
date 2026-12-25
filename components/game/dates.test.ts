@@ -43,16 +43,36 @@ describe('formatDay', () => {
 });
 
 describe('formatIsoDate', () => {
+  // The test run is in UTC unless TZ is set, and then local time and UTC are the same. So each check is made
+  // with the device west of UTC, at UTC and east of it.
+  const zone = process.env.TZ;
+  const inEachZone = (check: () => void) => {
+    try {
+      for (const tz of ['America/Los_Angeles', 'UTC', 'Pacific/Kiritimati']) {
+        process.env.TZ = tz;
+        // Reading the offset makes the runtime take up the new zone.
+        new Date().getTimezoneOffset();
+        check();
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+      new Date().getTimezoneOffset();
+    }
+  };
+
   it('formats ISO timestamps in UTC so boundary times never shift calendar day across time zones', () => {
-    expect(formatIsoDate('2023-05-18T00:00:00Z')).toBe('May 18, 2023');
-    expect(formatIsoDate('2023-05-18T13:11:47Z')).toBe('May 18, 2023');
-    expect(formatIsoDate('2023-05-18T23:59:59Z')).toBe('May 18, 2023');
-    expect(formatIsoDate('2024-02-29T23:59:59Z')).toBe('Feb 29, 2024');
+    inEachZone(() => {
+      expect(formatIsoDate('2023-05-18T00:00:00Z')).toBe('May 18, 2023');
+      expect(formatIsoDate('2023-05-18T13:11:47Z')).toBe('May 18, 2023');
+      expect(formatIsoDate('2023-05-18T23:59:59Z')).toBe('May 18, 2023');
+      expect(formatIsoDate('2024-02-29T23:59:59Z')).toBe('Feb 29, 2024');
+    });
   });
 
   it('converts timestamps with explicit non-UTC offsets to their UTC calendar date', () => {
     // 2023-05-18 23:30 UTC-5 is 2023-05-19 04:30 UTC.
-    expect(formatIsoDate('2023-05-18T23:30:00-05:00')).toBe('May 19, 2023');
+    inEachZone(() => expect(formatIsoDate('2023-05-18T23:30:00-05:00')).toBe('May 19, 2023'));
   });
 });
 

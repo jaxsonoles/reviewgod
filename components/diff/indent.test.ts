@@ -32,6 +32,7 @@ describe('wrappedIndentWidth (edge cases and properties)', () => {
   it('returns the cap, not NaN, when the indent is endless', () => {
     expect(wrappedIndentWidth(Infinity, 1, 240)).toBe(240 * MAX_WRAP_INDENT_SHARE);
     expect(wrappedIndentWidth(Number.MAX_VALUE, 4, 240)).toBe(240 * MAX_WRAP_INDENT_SHARE);
+    expect(wrappedIndentWidth(1e307, 1, 240)).toBe(240 * MAX_WRAP_INDENT_SHARE);
     expect(wrappedIndentWidth(Infinity, 1, Infinity)).toBe(Infinity);
   });
 

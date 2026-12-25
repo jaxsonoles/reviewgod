@@ -77,14 +77,17 @@ describe('reactionFor', () => {
     }
   });
 
-  it('spreads reactions across all teammates over the real case ids for every verdict', () => {
+  it('spreads reactions across all teammates for every verdict', () => {
+    // Made-up seeds in the form the outcome screen uses, `caseId:at`. Fixed, so that adding or removing a
+    // case cannot turn this test red.
+    const seeds = Array.from({ length: 400 }, (_, i) => `case-${i % 80}:${1_700_000_000_000 + i * 86_400_000}`);
     for (const verdict of ALL_VERDICTS) {
       const counts = new Map<TeammateId, number>(TEAM_ORDER.map((id) => [id, 0]));
-      for (const c of CASES) {
-        const { who } = reactionFor(verdict, c.id);
+      for (const seed of seeds) {
+        const { who } = reactionFor(verdict, seed);
         counts.set(who.id, (counts.get(who.id) ?? 0) + 1);
       }
-      const total = CASES.length;
+      const total = seeds.length;
       for (const id of TEAM_ORDER) {
         const share = (counts.get(id) ?? 0) / total;
         expect(share, `${verdict}/${id} got ${counts.get(id)}/${total}`).toBeGreaterThan(0.1);

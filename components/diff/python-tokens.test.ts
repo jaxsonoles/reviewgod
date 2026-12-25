@@ -213,6 +213,10 @@ describe('tokenizeLine', () => {
     const matmul = tokenizeLine('result = matrix_a @ matrix_b', initialState());
     expect(matmul.tokens).toEqual([{ kind: 'plain', text: 'result = matrix_a @ matrix_b' }]);
 
+    // No space after the @: only its place, after other code on the line, says it is not a decorator.
+    const tight = tokenizeLine('r = a @b', initialState());
+    expect(tight.tokens).toEqual([{ kind: 'plain', text: 'r = a @b' }]);
+
     const bareAt = tokenizeLine('  @ 123', initialState());
     expect(bareAt.tokens).toEqual([
       { kind: 'plain', text: '  @ ' },
