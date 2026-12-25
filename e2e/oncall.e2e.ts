@@ -98,7 +98,7 @@ test('a page reviewed before the run earns nothing, and the rows add up to the p
       onCall: { run: { id: 'run-1', startedAt: 1, order: [seen.id, fresh.id, later.id] }, best: null },
     })
   );
-  await page.goto(`/review/${seen.id}?mode=oncall&run=run-1`);
+  await page.goto(`/review/${seen.id}?mode=oncall`);
   await expect(text(page, 'Page 1', true)).toBeVisible();
   await decide(page, seen, decisionFor(seen, 'caught')!);
   await diagnose(page, seen, true, { counted: false });

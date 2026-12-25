@@ -11,6 +11,7 @@ import { mockExpoRouter, mockReactNative, resetRouterCalls, routerCalls } from '
 mockReactNative();
 mockExpoRouter();
 const { continueRun, startRun } = await import('./start-run');
+const { openedRun } = await import('./run-page');
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -66,7 +67,7 @@ describe('startRun and continueRun', () => {
     useGame.persist.setOptions({ storage: createSafePersistStorage() });
   });
 
-  it('starts a new run and pushes the first page route with the run id', () => {
+  it('starts a new run and pushes the first page, which this tab remembers as one of the run', () => {
     startRun();
 
     const run = useGame.getState().onCall.run;
@@ -76,10 +77,11 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: run!.order[0], mode: 'oncall', run: run!.id },
+          params: { id: run!.order[0], mode: 'oncall' },
         },
       },
     ]);
+    expect(openedRun(run!.order[0])).toBe(run!.id);
   });
 
   it('finishes an active run into best before starting a replacement run', () => {
@@ -100,7 +102,7 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: secondRun!.order[0], mode: 'oncall', run: secondRun!.id },
+          params: { id: secondRun!.order[0], mode: 'oncall' },
         },
       },
     ]);
@@ -135,10 +137,11 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: run.order[1], mode: 'oncall', run: run.id },
+          params: { id: run.order[1], mode: 'oncall' },
         },
       },
     ]);
+    expect(openedRun(run.order[1])).toBe(run.id);
   });
 
   it('continueRun does nothing when there is no active run or when the run has already ended', () => {
@@ -173,7 +176,7 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: run.order[0], mode: 'oncall', run: run.id },
+          params: { id: run.order[0], mode: 'oncall' },
         },
       },
     ]);
@@ -198,7 +201,7 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: nonShiftFirst, mode: 'oncall', run: 'run-yesterday' },
+          params: { id: nonShiftFirst, mode: 'oncall' },
         },
       },
     ]);
@@ -227,7 +230,7 @@ describe('startRun and continueRun', () => {
         method: 'push',
         target: {
           pathname: '/review/[id]',
-          params: { id: pool[0], mode: 'oncall', run: 'run-yesterday' },
+          params: { id: pool[0], mode: 'oncall' },
         },
       },
     ]);
