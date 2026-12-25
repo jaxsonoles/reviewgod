@@ -51,10 +51,15 @@ class BuildCase(unittest.TestCase):
         """A pull request that can be asked for by its number."""
         self.hub.responses[f"repos/{REPO}/pulls/{p['number']}"] = p
 
+    def forget_pulls(self):
+        """Back to a GitHub that knows no pull request, between the parts of one test."""
+        for key in [k for k in self.hub.responses if "/pulls" in k]:
+            del self.hub.responses[key]
 
-def pr(number, repo=REPO, merged="2020-01-01T12:00:00Z", base="main", merge_commit=None):
+
+def pr(number, repo=REPO, merged="2020-01-01T12:00:00Z", base="main", merge_commit=None, title="Another change"):
     return {"number": number, "html_url": f"https://github.com/{repo}/pull/{number}", "merged_at": merged,
-            "merge_commit_sha": merge_commit, "base": {"ref": base, "repo": {"full_name": repo}}}
+            "merge_commit_sha": merge_commit, "title": title, "base": {"ref": base, "repo": {"full_name": repo}}}
 
 
 class SmallPartsTests(BuildCase):
@@ -92,15 +97,47 @@ class SmallPartsTests(BuildCase):
                 self.assertIsNone(self.pull())
 
     def test_the_number_in_the_subject_wins_over_a_release_that_contains_the_commit(self):
-        self.numbered(pr(77, base="dev"))
-        self.pulls(pr(80, base="master"))
-        self.assertEqual(self.pull(), {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev",
-                                       "merged_at": "2020-01-01T12:00:00Z"})
+        ours = {"number": 77, "url": f"https://github.com/{REPO}/pull/77", "base": "dev",
+                "merged_at": "2020-01-01T12:00:00Z"}
+        cases = {
+            "it merged as this commit": (pr(77, base="dev", merge_commit=ORIGINAL), [pr(80, base="master")]),
+            "GitHub lists it for the commit": (pr(77, base="dev"), [pr(80, base="master"), pr(77, base="dev")]),
+            "the commit is a copy with its title": (pr(77, base="dev", title=" Drop a redundant check "),
+                                                    [pr(80, base="master", merge_commit=ORIGINAL)]),
+            "a copy, and GitHub knows no pull request": (pr(77, base="dev", title="Drop a redundant check"), None),
+        }
+        for why, (named, listed) in cases.items():
+            with self.subTest(why=why):
+                self.forget_pulls()
+                self.numbered(named)
+                if listed is not None:
+                    self.pulls(*listed)
+                self.assertEqual(self.pull(), ours)
+
+    def test_a_number_in_the_subject_that_is_another_change_is_not_the_pull_request(self):
+        """A commit can end in the number of the pull request it reverts or repairs."""
+        for subject in ("Revert the check (#77)", "Fix the regression in (#77)", "(#77)"):
+            for listed, expected in (([pr(80, base="8.1.x")], 80), ([], None), (None, None)):
+                with self.subTest(subject=subject, listed=listed):
+                    self.forget_pulls()
+                    self.commit(ORIGINAL)["commit"]["message"] = subject
+                    self.numbered(pr(77, title="Drop a redundant check", merge_commit=HEAD))
+                    if listed is not None:
+                        self.pulls(*listed)
+                    found = self.pull()
+                    self.assertEqual(found and found["number"], expected)
+
+    def test_a_pull_request_without_a_title_is_not_matched_by_an_empty_subject(self):
+        self.commit(ORIGINAL)["commit"]["message"] = "(#77)"
+        self.numbered(pr(77, title=""))
+        self.pulls(pr(80))
+        self.assertEqual(self.pull()["number"], 80)
 
     def test_the_last_number_in_the_subject_is_the_pull_request(self):
         self.commit(ORIGINAL)["commit"]["message"] = 'Revert "Fix (#75)" (#76) (#77)\n\nSee (#74)'
-        for number in (74, 75, 76, 77):
-            self.numbered(pr(number))
+        for number in (74, 75, 76):
+            self.numbered(pr(number, merge_commit=ORIGINAL))
+        self.numbered(pr(77, title='Revert "Fix (#75)" (#76)'))
         self.assertEqual(self.pull()["number"], 77)
 
     def test_a_number_that_is_no_pull_request_merged_here_falls_back_to_the_list(self):

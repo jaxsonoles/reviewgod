@@ -101,27 +101,33 @@ def find(files: list[dict], a: dict) -> dict:
 
 
 def pull(repo: str, c: dict) -> dict | None:
-    """The pull request that brought the commit in, or None if it was pushed without one."""
+    """The pull request that brought the change in, or None if it was pushed without one."""
     def merged_here(p: dict) -> bool:
         return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
 
+    try:
+        listed = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
+    except gh.NotFound:
+        listed = []
     found = None
     # GitHub puts "(#N)" at the end of a squashed commit. It goes first, because a commit copied to a release
     # branch keeps it, while GitHub only lists the release pull request for that copy. "(GH-N)" is not used:
     # a CPython backport carries the number of the pull request to the main branch, not its own.
-    named = re.search(r"\(#(\d+)\)\s*$", c["commit"]["message"].split("\n")[0])
+    named = re.search(r"^(.*)\(#(\d+)\)\s*$", c["commit"]["message"].split("\n")[0])
     if named:
         try:
-            p = gh.api(f"repos/{repo}/pulls/{named[1]}")
-            found = p if merged_here(p) else None
+            p = gh.api(f"repos/{repo}/pulls/{named[2]}")
         except gh.NotFound:  # the number of an issue
-            pass
+            p = None
+        # The number alone proves nothing: "Revert the fix (#77)" names #77 and is not it. The pull request
+        # counts when it merged as this commit, when GitHub lists it for the commit, or when the commit is
+        # a copy of its squashed commit and so still has its title.
+        if p and merged_here(p) and (p.get("merge_commit_sha") == c["sha"]
+                                     or any(q["number"] == p["number"] for q in listed)
+                                     or named[1].strip() == (p.get("title") or "").strip() != ""):
+            found = p
     if not found:
-        try:
-            prs = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
-        except gh.NotFound:
-            return None
-        found = next((p for p in prs if p.get("merge_commit_sha") == c["sha"]), prs[0] if prs else None)
+        found = next((p for p in listed if p.get("merge_commit_sha") == c["sha"]), listed[0] if listed else None)
     return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"],
             "merged_at": found["merged_at"]} if found else None
 
