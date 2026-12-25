@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 import gh
@@ -140,6 +141,11 @@ def pull(repo: str, c: dict) -> dict | None:
     def merged_here(p: dict) -> bool:
         return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
 
+    def on_main(p: dict) -> bool:
+        """Whether it put this very commit on the main branch, which was perhaps called master then."""
+        main = {"base": p["base"]["repo"].get("default_branch")}
+        return p.get("merge_commit_sha") == c["sha"] and branch({"base": p["base"]["ref"]}) == branch(main)
+
     try:
         listed = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
     except gh.NotFound:
@@ -164,7 +170,7 @@ def pull(repo: str, c: dict) -> dict | None:
     if not found:
         found = next((p for p in listed if p.get("merge_commit_sha") == c["sha"]), listed[0] if listed else None)
     return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"],
-            "merged_at": found["merged_at"]} if found else None
+            "merged_at": found["merged_at"], "on_main": on_main(found)} if found else None
 
 
 def branch(pr: dict) -> str:
@@ -176,6 +182,32 @@ def names(text: str, branch_name: str) -> bool:
     """Whether the text has the branch as a name of its own: "remained", main.py and release/main do not name main,
     and 3.1.2 does not name 3.1. A full stop that ends the sentence may follow."""
     return re.search(rf"(?<![\w./-]){re.escape(branch_name)}(?![\w/-]|\.\w)", text) is not None
+
+
+def not_merged(repo: str, c: dict, pr: dict | None, two_branches: bool) -> str | None:
+    """Why the project may never have accepted this commit, or None if it did.
+
+    GitHub shows the commits of forks and of pull requests that were never merged under the address of the project too,
+    so that a commit is found there proves nothing. It must be in the history of the main branch, or for a case marked
+    twoBranches in that of the branch its pull request was merged into. That a pull request lists the commit is not
+    enough: when it was squashed, its own commits are on no branch.
+    """
+    if pr and pr["on_main"]:
+        return None
+    branches = ["HEAD"] + ([pr["base"]] if pr and two_branches else [])
+    # A commit that is in a branch stays there, so that answer can come from the cache. One that is not may be merged later.
+    for use_cache in (True, False):
+        for name in branches:
+            try:
+                # The first page also has the diff of up to 300 files, which can be megabytes. The status is on every page.
+                found = gh.api(f"repos/{repo}/compare/{c['sha']}...{urllib.parse.quote(name, safe='')}", use_cache=use_cache,
+                               per_page=1, page=2)
+            except gh.NotFound:  # the branch was deleted, or the two have no commit in common
+                continue
+            if found.get("status") in ("ahead", "identical"):
+                return None
+    return (f"{c['sha']} was never merged into {' or '.join(['the main branch', *branches[1:]])} of {repo}. GitHub also shows "
+            "commits of forks and of pull requests that were not merged. Use the commit that is in the history of the branch")
 
 
 def moment(date: str) -> dt.datetime:
@@ -210,6 +242,8 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
+    stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
+    need(stray is None, f"original {stray}")
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
         "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
@@ -261,6 +295,8 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
     shown = [p for p in fix_src if p in a["show"]] or fix_src
     need(bool(shown), "fix touches no source file")
     fix_pr = pull(repo, fix)
+    stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
+    need(stray is None, f"fix {stray}")
     if pr and fix_pr and branch(pr) != branch(fix_pr):
         need(a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
              f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
@@ -340,6 +376,8 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
     hidden = len(orig.get("files", [])) - len(files)
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
+    stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
+    check(stray is None, f"original {stray}")
     case_id = a.get("id") if isinstance(a.get("id"), str) and a["id"] else fallback_id
     prompt = a["prompt"] if isinstance(a.get("prompt"), str) and a["prompt"].strip() else "(no prompt yet)"
     case = {
@@ -416,6 +454,8 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
         shown = [p for p in fix_src if p in shown_paths] or fix_src
         has_fix_src = check(bool(shown), "fix touches no source file")
         fix_pr = pull(repo, fix)
+        stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
+        check(stray is None, f"fix {stray}")
         if pr and fix_pr and branch(pr) != branch(fix_pr):
             happened = a.get("happened") if isinstance(a.get("happened"), str) else ""
             check(a.get("twoBranches") is True and all(names(happened, p["base"]) for p in (pr, fix_pr)),

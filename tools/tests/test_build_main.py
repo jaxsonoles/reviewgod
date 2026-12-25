@@ -271,6 +271,22 @@ class MainTests(unittest.TestCase):
         self.assertIn("0 ok, 1 rejected", out)
         self.assert_nothing_written()
 
+    def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
+        for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):
+            self.hub.compare(sha, "HEAD", "diverged")
+            for complete in (True, False):
+                path = self.annotate(fakes.bug(**({} if complete else {"hint": ""})))
+                with self.subTest(name=name, complete=complete):
+                    code, out = self.run_main("--show", path)
+                    self.assertEqual(code, 1)
+                    self.assertIn("--- CHANGE", out)
+                    self.assertIn(f"  - {name} {sha} was never merged into the main branch of {fakes.REPO}", out)
+                    self.assertEqual("hint is missing" in out, not complete)
+                    blind = self.run_main("--blind", path)[1]
+                    self.assertIn("--- CHANGE", blind)
+                    self.assertNotIn("never merged", blind)
+            self.hub.compare(sha, "HEAD", "ahead")
+
     def test_blind_prints_the_change_without_the_fix_or_spoilers_for_a_draft(self):
         draft = {
             "id": "click-total-none", "kind": "bug", "repo": fakes.REPO,

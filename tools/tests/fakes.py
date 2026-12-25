@@ -42,6 +42,10 @@ class FakeGitHub:
     def add_commit(self, c: dict, repo: str = REPO) -> None:
         self.responses[f"repos/{repo}/commits/{c['sha']}"] = c
 
+    def compare(self, sha: str, branch: str, status: str, repo: str = REPO) -> None:
+        """How a branch differs from a commit: it is "ahead" of a commit in its history, and has "diverged" from any other."""
+        self.responses[f"repos/{repo}/compare/{sha}...{branch}"] = {"status": status}
+
     def api(self, path: str, use_cache: bool = True, **params) -> object:
         self.asked.append(path)
         if path.endswith("/commits/HEAD") and use_cache:
@@ -65,6 +69,8 @@ def github() -> FakeGitHub:
     hub.add_commit(commit(FIX, "Handle None again\n\nCallers do pass None\nwhen the option is unset.",
                           "2020-01-13T18:00:00Z", [PATH], [FIX_PARENT]))
     hub.responses[f"repos/{REPO}/commits/HEAD"] = {"sha": HEAD}
+    for sha in (ORIGINAL, FIX):
+        hub.compare(sha, "HEAD", "ahead")
     hub.responses[f"repos/{REPO}/license"] = {
         "path": "LICENSE.txt", "html_url": f"https://github.com/{REPO}/blob/main/LICENSE.txt"}
     hub.files = {

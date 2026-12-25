@@ -4,7 +4,7 @@ The game ships that file, but it is committed, so it can be edited by hand or fo
 
     python tools/check_bundle.py                 # what comes from the annotations. Needs no network
     python tools/check_bundle.py --base COMMIT   # also build the cases that differ from COMMIT's bundle again
-    python tools/check_bundle.py --all           # also build every case again (about 600 requests with an empty cache)
+    python tools/check_bundle.py --all           # also build every case again (about 610 requests with an empty cache)
 
 What comes from GitHub (code, titles, dates, pull requests) needs the second or third form. Three values are not
 compared with a new build, because they are different every day: `builtAt`, and `checked` and `headSha` of a clean
@@ -46,7 +46,7 @@ RETIRED = dict.fromkeys(("id", "repo", "kind", "category", "difficulty", "daysLi
 CAN_BE_NULL = ("pr", "diagnosis")
 
 # GitHub gives the whole repository 1,000 requests an hour, shared by all its pull requests, so no bundle may make this
-# check ask for much. A full check of 67 cases needs about 300, some 4.5 for each case: raise the first number when there
+# check ask for much. A full check of 67 cases needs about 315, some 5 for each case: raise the first number when there
 # are 90 cases, and keep it under 500, because "Check changed cases" in CI may make as many.
 MOST_REQUESTS = 450
 # How long ago a clean case may have been checked, when that is new in a pull request. A rebuild sets it to today, so this

@@ -175,7 +175,7 @@ jobs:
     name: Changed cases match their sources
     # Cases are checked against the real commits on GitHub, so only what a pull request changes is checked:
     # its annotation files, and the cases that differ in content/cases.json. A pull request that changes the
-    # tools that make or check the bundle has every case built again (about 600 requests, 300 of them to
+    # tools that make or check the bundle has every case built again (about 610 requests, 315 of them to
     # the API). A pull request that touches none of this asks GitHub nothing. Whether the bundle has what the
     # annotations say is also a unit test in "Tool tests", which needs no network.
     #
