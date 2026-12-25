@@ -1,0 +1,2 @@
+# Keep blank issues on: the "Report a problem" links in the game open a blank issue with the details filled in.
+blank_issues_enabled: true

@@ -1,0 +1,55 @@
+name: Propose a case
+description: Suggest a real change from an open-source Python project for players to review.
+title: 'Case: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. You do not need to run any tool to propose a case. [CONTRIBUTING.md](https://github.com/jaxsonoles/reviewgod/blob/master/CONTRIBUTING.md#propose-a-case) explains how to find one.
+
+        This issue is public. Please leave out your age, school, email address and anything else about yourself. Keep the answer out of the title, so that someone can still review the case blind.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of case
+      options:
+        - 'Bug: the change broke something and was later fixed or reverted'
+        - 'Clean: the change looks risky but held up'
+    validations:
+      required: true
+  - type: input
+    id: repo
+    attributes:
+      label: Repository
+      description: Its licence must allow reuse. The projects we have checked are listed under REPOS in tools/mine.py.
+      placeholder: django/django
+    validations:
+      required: true
+  - type: input
+    id: original
+    attributes:
+      label: Original commit
+      description: The full SHA of the change the player would review.
+      placeholder: e441847ecae99dd1ccd0d9ce76dbcff51afa863c
+    validations:
+      required: true
+  - type: input
+    id: fix
+    attributes:
+      label: Fix commit
+      description: The full SHA of the commit that fixed or reverted it. Leave this empty for a clean case.
+      placeholder: 903aaa35e5ceaa33bfc9b19b7f6da65ce5a91dd4
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What went wrong, and where does it say so?
+      description: Quote or link the fix message, issue or pull request. For a clean case, say what looks risky and why it is right.
+    validations:
+      required: true
+  - type: textarea
+    id: fair
+    attributes:
+      label: Why is it fair for students?
+      description: Could someone who knows basic Python, and has never seen the project, find the problem from the changed lines and a short description?
+    validations:
+      required: true
