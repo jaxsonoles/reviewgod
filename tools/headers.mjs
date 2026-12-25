@@ -59,7 +59,7 @@ export function renderHeaders(scriptHashes = []) {
 }
 
 const ATTRIBUTES = `(?:"[^"]*"|'[^']*'|[^'">])*`;
-const TAG = new RegExp(`<!--[\\s\\S]*?-->|<(script|style)\\b(${ATTRIBUTES})>([\\s\\S]*?)</\\1\\s*>|<[a-z](${ATTRIBUTES})>`, 'gi');
+const TAG = new RegExp(`<!--[\\s\\S]*?-->|<(script|style)\\b(${ATTRIBUTES})>([\\s\\S]*?)</\\1\\s*>|<[a-z][^\\s/>]*(${ATTRIBUTES})>`, 'gi');
 const ATTRIBUTE = /([^\s=/"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"']+))?/g;
 
 /**
@@ -99,6 +99,10 @@ export function inlineScriptHashes(dist) {
  * @typedef {{ pattern: string; entries: HeaderEntry[] }} HeaderRule
  */
 
+// What HTTP allows in a header's name and value. Anything else makes Node throw when it sends the header.
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
 /**
  * Parses a Cloudflare Pages `_headers` file and checks its syntax and limits.
  * @param {string} text
@@ -128,6 +132,7 @@ export function parseHeaders(text) {
         need(/^! \S/.test(trimmed), `_headers line ${num} must put one space after !: ${trimmed}`);
         const name = trimmed.slice(1).trim();
         need(!name.includes(':'), `_headers line ${num} detach must name a header only: ${trimmed}`);
+        need(HEADER_NAME.test(name), `_headers line ${num} has a header name that HTTP does not allow: ${JSON.stringify(name)}`);
         current.entries.push({ kind: 'detach', name: name.toLowerCase() });
       } else {
         const colon = trimmed.indexOf(':');
@@ -135,6 +140,8 @@ export function parseHeaders(text) {
         const name = trimmed.slice(0, colon).trim().toLowerCase();
         const value = trimmed.slice(colon + 1).trim();
         need(name !== '' && value !== '', `_headers line ${num} has an empty header name or value`);
+        need(HEADER_NAME.test(name), `_headers line ${num} has a header name that HTTP does not allow: ${JSON.stringify(name)}`);
+        need(HEADER_VALUE.test(value), `_headers line ${num} has a character in its value that HTTP does not allow`);
         current.entries.push({ kind: 'set', name, value });
       }
     }

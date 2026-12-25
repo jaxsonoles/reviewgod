@@ -21,6 +21,13 @@ describe('finding the code inside a page', () => {
     expect(inlineCode('<script onload="go()" src="/a.js"></script>')).toEqual({ scripts: [], attributes: ['onload="go()"'] });
     expect(inlineCode('<a href="/on" aria-label="onclick=1" data-on="1">y</a>').attributes).toEqual([]);
   });
+
+  it('does not take the rest of a tag name for an attribute', () => {
+    for (const html of ['<font>a</font>', '<content>a</content>', '<nonsense class="x">a</nonsense>', '<option value="on">a</option>', '<my-onion/>']) {
+      expect([html, inlineCode(html).attributes]).toEqual([html, []]);
+    }
+    expect(inlineCode('<font onclick="go()">a</font>').attributes).toEqual(['onclick="go()"']);
+  });
 });
 
 it('hashes a script the way browsers do', () => {

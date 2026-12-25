@@ -288,6 +288,14 @@ describe('the Cloudflare Pages _headers file', () => {
     expect(() => parseHeaders('/*\n  !\tCache-Control\n')).toThrow(/one space after !/);
     expect(() => parseHeaders('/_expo/*\n  Cache-Control: no-cache\n/*\n  X-A: b\n/_expo/*\n  X-C: d\n')).toThrow(/line 5 repeats the path \/_expo\/\*/);
     expect(() => parseHeaders('/*\n  bad-line\n')).toThrow(/not a Header: value line/);
+    // Node refuses to send these, which would stop the local server.
+    expect(() => parseHeaders('/*\n  X Bad: 1\n')).toThrow(/line 2 has a header name that HTTP does not allow: "x bad"/);
+    expect(() => parseHeaders('/*\n  X-Bad\u00e9: 1\n')).toThrow(/header name that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  ! X Bad\n')).toThrow(/header name that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  X-Test: a\rb\n')).toThrow(/line 2 has a character in its value that HTTP does not allow/);
+    expect(() => parseHeaders('/*\n  X-Test: a\0b\n')).toThrow(/character in its value/);
+    expect(() => parseHeaders('/*\n  X-Test: caf\u00e9 \u2713\n')).toThrow(/character in its value/);
+    expect(parseHeaders('/*\n  X-Test: a\tb caf\u00e9\n')[0].entries).toEqual([{ kind: 'set', name: 'x-test', value: 'a\tb caf\u00e9' }]);
     expect(() => parseHeaders('/*\n')).toThrow(/has no headers/);
     expect(() => parseHeaders(`/*\n  X-Big: ${'a'.repeat(2000)}\n`)).toThrow(/2000-character limit/);
     const tooMany = Array.from({ length: 101 }, (_, i) => `/p${i}\n  Cache-Control: no-cache`).join('\n');

@@ -8,7 +8,7 @@ import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
-import { createHandler, resolveFile } from './play.mjs';
+import { createHandler, headerPath, resolveFile } from './play.mjs';
 
 const FOREVER = 'public, max-age=31536000, immutable';
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
@@ -87,6 +87,18 @@ describe('finding the file for a path', () => {
       '..', '../secret.txt', '\\..\\secret.txt', '/..\\secret.txt', '/_expo\\..\\..\\secret', '/../dist-old/secret.txt',
       join(root, 'secret.txt'), `/${join(root, 'secret.txt')}`, '//secret.txt'];
     for (const path of ways) expect({ path, file: resolveFile(dist, path) }).toEqual({ path, file: null });
+  });
+
+  it('finds nothing for a path with a colon, which on Windows can name another stream of a file', () => {
+    for (const path of ['/_headers::$DATA', '/_headers:x', '/index.html::$DATA', '/C:/secret.txt']) expect([path, found(path)]).toEqual([path, null]);
+  });
+
+  it('gives a path the headers of the place it leads to', () => {
+    expect(headerPath('/_expo/../index.html')).toBe('/index.html');
+    expect(headerPath('/_expo\\..\\index.html')).toBe('/index.html');
+    expect(headerPath('/assets/./a.png')).toBe('/assets/a.png');
+    expect(headerPath('/_expo/static/js/web/a.js')).toBe('/_expo/static/js/web/a.js');
+    expect(headerPath('/')).toBe('/');
   });
 
   it('answers null for a null byte and for a path longer than any file name', () => {
