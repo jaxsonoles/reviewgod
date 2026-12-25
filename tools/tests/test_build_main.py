@@ -1,6 +1,7 @@
 """build_cases.main(): what each way of running the builder writes, prints and returns."""
 import contextlib
 import datetime as dt
+import gzip
 import io
 import json
 import re
@@ -658,6 +659,140 @@ class MainTests(unittest.TestCase):
                 {"id": "click-total-none", "repo": fakes.REPO, "kind": "bug", "category": "none-handling",
                  "difficulty": 1, "daysLive": 12}])
 
+    # Whatever fails while the bundle is written, both files stay as they were.
+
+    def content(self):
+        """Every file next to the bundle, so that a file for the time of writing is not left behind."""
+        return {p.name: p.read_bytes() for p in self.bundle.parent.iterdir() if p.is_file()}
+
+    def failing(self, what, name, error):
+        """The first of these steps that has to do with the file of this name fails."""
+        target = {"write_text": Path, "replace": build_cases.os, "copy2": build_cases.shutil}[what]
+        real = getattr(target, what)
+
+        def call(*args, **options):
+            if any(Path(a).name.startswith(name) for a in args[:2 if what == "replace" else 1]):
+                if what == "write_text":
+                    real(args[0], args[1][:10], **options)  # the disk is full half way
+                raise error
+            return real(*args, **options)
+        return mock.patch.object(target, what, call)
+
+    def ready_to_write(self):
+        """A bundle that --only and a full build would both write anew, with another file of licences too."""
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        self.annotate(fakes.bug(since=2, why="sum(None) raises a TypeError, always."))
+        self.licences.write_text(json.dumps(json.loads(self.licences.read_text(encoding="utf-8"))), encoding="utf-8")
+
+    def test_when_one_file_cannot_be_written_neither_is_changed(self):
+        self.ready_to_write()
+        before = self.content()
+        for args in ([], ["--only", "click-total-none"]):
+            for what in ("write_text", "copy2", "replace"):
+                for name in ("cases.json", "licenses.json"):
+                    with self.subTest(args=args, what=what, name=name):
+                        with self.failing(what, name, OSError(28, "No space left on device")):
+                            code, out = self.run_main(*args)
+                        self.assertEqual(code, 1)
+                        self.assertNotIn("wrote", out)
+                        self.assertEqual(self.stderr, "content/cases.json and content/licenses.json cannot be written "
+                                                      "([Errno 28] No space left on device). Nothing was written.\n")
+                        self.assertEqual(self.content(), before)
+                    with self.subTest("stopped by hand", args=args, what=what, name=name):
+                        with self.failing(what, name, KeyboardInterrupt()), self.assertRaises(KeyboardInterrupt):
+                            self.run_main(*args)
+                        self.assertEqual(self.content(), before)
+        for args in (["--only", "click-total-none"], []):
+            self.assertEqual(self.run_main(*args)[0], 0)
+            self.assertEqual(set(self.content()), set(before))
+        self.assertNotEqual(self.both(), (before["cases.json"], before["licenses.json"]))
+
+    def test_the_first_build_that_cannot_write_leaves_no_file(self):
+        self.annotate(fakes.bug(since=2))
+        for name in ("cases.json", "licenses.json"):
+            with self.subTest(name), self.failing("replace", name, PermissionError(13, "Permission denied")):
+                self.assertEqual(self.run_main()[0], 1)
+                self.assertEqual(self.content(), {})
+
+    def test_a_file_that_cannot_be_put_back_is_told_and_its_old_text_is_kept(self):
+        self.ready_to_write()
+        old, real = self.bundle.read_bytes(), build_cases.os.replace
+
+        def only_the_first(source, target):
+            if Path(source).name != "cases.json.new":
+                raise PermissionError(13, "Permission denied")
+            real(source, target)
+
+        with mock.patch.object(build_cases.os, "replace", only_the_first):
+            self.assertEqual(self.run_main()[0], 1)
+        self.assertRegex(self.stderr, r"\Acontent/cases\.json is new, .* cannot be put back .* is in content/cases\.json\.old, .*\n\Z")
+        self.assertEqual(self.content()["cases.json.old"], old)
+        self.assertEqual(set(self.content()), {"cases.json", "licenses.json", "cases.json.old"})
+
+    def test_a_text_that_cannot_be_written_is_refused_in_every_mode_and_changes_nothing(self):
+        self.ready_to_write()
+        before = self.content()
+        path = self.annotate(fakes.bug(since=2, prompt="It adds \ud83d up."))
+        why = "prompt has a broken character, which cannot be written as UTF-8: '\\ud83d'"
+        for args in ([], ["--check", path], ["--check"], ["--only", "click-total-none"]):
+            with self.subTest(args=args):
+                code, out = self.run_main(*args)
+                self.assertEqual(code, 1)
+                self.assertIn(f"REJECTED click-total-none.json: Bad: {why}\n", out)
+        self.assertTrue(self.run_main("--show", path)[1].endswith(f"REJECTED click-total-none.json:\n  - {why}\n0 ok, 1 rejected\n"))
+        code, out = self.run_main("--blind", path)
+        self.assertEqual(code, 1)
+        self.assertIn("\nIt adds \\ud83d up.\n", out)
+        self.assertTrue(out.endswith("REJECTED click-total-none.json: 1 check failed (run --show or --check to see them)\n0 ok, 1 rejected\n"), out)
+        self.assertEqual(self.content(), before)
+
+    def test_a_broken_character_that_no_rule_sees_stops_the_writing_only(self):
+        self.ready_to_write()
+        old = self.read_bundle()
+        old["retired"] = [{"id": "gone\ud83d", "repo": fakes.REPO, "kind": "clean", "category": None, "difficulty": 1, "daysLive": None}]
+        self.bundle.write_text(json.dumps(old), encoding="utf-8")
+        before = self.content()
+        for args in ([], ["--only", "click-total-none"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_main(*args)[0], 1)
+                self.assertRegex(self.stderr, r"\Acontent/cases\.json and content/licenses\.json cannot be written \(.*surrogates.*\)\. Nothing was written\.\n\Z")
+                self.assertEqual(self.content(), before)
+
+    # The same key twice, of which json keeps the last.
+
+    def test_a_key_that_is_there_twice_is_refused_by_name_and_blind_does_not_name_it(self):
+        self.library()
+        before = self.content()
+        path = self.annotations / "click-total-none.json"
+        good = json.dumps(fakes.bug(since=2))
+        for text, key in (('{"answer": [], ' + good[1:], "'answer' is there more than once"),
+                          (good[:-1] + ', "fix": "' + fakes.FIX + '"}', "'fix' is there more than once"),
+                          (good.replace('"line": 2', '"line": 9, "line": 2', 1), "'line' is there more than once in entry 1 of answer"),
+                          ('{"id": "another", ' + good[1:], "'id' is there more than once"),
+                          (good[:-1] + ', "id": "another"}', "'id' is there more than once"),
+                          (good[:-1] + ', "id": []}', "'id' is there more than once")):
+            path.write_text(text, encoding="utf-8")
+            for args in (["--check", str(path)], ["--only", path.stem], []):
+                with self.subTest(key=key, args=args):
+                    code, out = self.run_main(*args)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"REJECTED click-total-none.json: Bad: key {key}\n", out)
+            with self.subTest(key=key):
+                out = self.run_main("--show", str(path))[1]
+                self.assertIn("--- CHANGE", out)
+                self.assertTrue(out.endswith(f"REJECTED click-total-none.json:\n  - key {key}\n0 ok, 1 rejected\n"), out)
+                out = self.run_main("--blind", str(path))[1]
+                self.assertIn("REJECTED click-total-none.json: 1 check failed", out)
+                self.assertNotIn("more than once", out)
+        self.assertEqual(self.content(), before)
+
+    def test_only_refuses_a_key_that_is_there_twice_in_another_annotation(self):
+        self.library(fakes.bug(id="another-case", since=2))
+        path = self.annotations / "another-case.json"
+        path.write_text('{"hint": "x", ' + path.read_text(encoding="utf-8")[1:], encoding="utf-8")
+        self.only("click-total-none", refused="another-case: key 'hint' is there more than once\n")
+
     # A broken annotation must not stop the others from being checked.
 
     def test_a_field_that_is_null_is_rejected_and_the_rest_are_still_checked(self):
@@ -1014,6 +1149,22 @@ class MainTests(unittest.TestCase):
                         self.assertEqual(self.stderr, f"{words}. Nothing was written.\n")
                     else:
                         self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. Nothing was written\.\n\Z")
+
+    def test_a_damaged_file_in_the_cache_is_named_on_one_line_and_nothing_is_written(self):
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.content()
+        path = str(self.annotations / "click-total-none.json")
+        with fakes.no_answer(AssertionError("must not touch network")):
+            gh.CACHE.mkdir(exist_ok=True)
+            damaged = gh._cache_path(f"application/vnd.github+json {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
+            damaged.write_bytes(gzip.compress(b'{"sha": "x"}')[:-9])
+            for args in ([], ["--only", "click-total-none"], ["--check", path], ["--check"], ["--show", path], ["--blind", path]):
+                with self.subTest(args=args):
+                    self.assertEqual(self.run_main(*args), (1, ""))
+                    self.assertEqual(self.stderr, f"{damaged} is damaged or cannot be read. Delete it and run this again: it is then asked "
+                                                  "from GitHub once more. Nothing was written.\n")
+                    self.assertEqual(self.content(), before)
 
     def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
         path = self.annotate(fakes.bug())

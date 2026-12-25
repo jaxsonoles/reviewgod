@@ -249,6 +249,30 @@ class HandEditTests(BundleCase):
             with self.subTest(told), mock.patch.dict(a, {key: value}):
                 self.assertEqual(self.problems(), [f"click-total-none: {told}"])
 
+    def test_a_line_that_is_twice_in_the_annotation_and_in_the_bundle_is_found_in_the_words_of_the_builder(self):
+        a = self.annotations["click-total-none"]
+        for key in ("answer", "near"):
+            with self.subTest(key=key), mock.patch.dict(a, {key: a[key] * 3 if key == "near" else a[key] * 2}), \
+                    mock.patch.dict(self.bug, {key: self.bug[key] * 3 if key == "near" else self.bug[key] * 2}):
+                with self.assertRaises(build_cases.Bad) as refused:
+                    build_cases.build(a)
+                self.assertRegex(str(refused.exception), rf"^{fakes.PATH}:2 \((old|new)\) is listed twice in {key}$")
+                self.assertEqual(set(self.problems()), {f"click-total-none: {refused.exception}"})
+
+    def test_a_key_that_is_there_twice_in_the_annotation_is_found_in_the_words_of_the_builder(self):
+        a = build_cases.read_annotation('{"answer": [], ' + json.dumps(self.annotations["click-total-none"])[1:])
+        with mock.patch.dict(self.annotations, {"click-total-none": a}):
+            self.assertEqual(self.problems(), ["click-total-none: key 'answer' is there more than once"])
+            self.assertEqual(self.online(self.bug), self.problems())
+
+    def test_a_broken_character_is_found_wherever_it_is_in_a_case(self):
+        a, broken = self.annotations["click-total-none"], "has a broken character, which cannot be written as UTF-8: '\\ud83d'"
+        with mock.patch.dict(a, {"prompt": "\ud83d"}), mock.patch.dict(self.bug, {"prompt": "\ud83d"}):
+            self.assertEqual(self.problems(), [f"click-total-none: prompt {broken}"])
+            self.assertEqual(self.online(self.bug), self.problems())
+        with mock.patch.dict(self.bug, {"title": "\ud83d"}):  # comes from GitHub, so there is nothing to compare it with here
+            self.assertEqual(self.problems(), [f"click-total-none: title {broken}"])
+
     def test_a_link_or_a_diagnosis_of_another_sort_is_found_without_the_network(self):
         a = self.annotations["click-total-none"]
         for key, value in (("links", None), ("links", "ab"), ("links", ["ab"]), ("diagnosis", None), ("diagnosis", ["ab"])):
@@ -880,6 +904,29 @@ class MainTests(BundleCase):
                 self.assertNotIn("not what the annotations build", out)
                 self.assertRegex(self.stderr, rf"\A{re.escape(words)} \(.*asked for {re.escape(gh.API)}repos/.*\)\. "
                                               r"The bundle could not be checked and nothing was written\.\n\Z")
+
+    def test_a_damaged_file_in_the_cache_is_named_on_one_line_and_is_no_verdict_on_the_cases(self):
+        with fakes.no_answer(AssertionError("must not touch network")):
+            gh.CACHE.mkdir(exist_ok=True)
+            damaged = gh._cache_path(f"application/vnd.github+json {gh.API}repos/{fakes.REPO}/commits/{fakes.ORIGINAL}")
+            damaged.write_bytes(b"")
+            code, out = self.run_main("--all")
+        self.assertEqual(code, 2)
+        self.assertNotIn("not what the annotations build", out)
+        self.assertEqual(self.stderr, f"{damaged} is damaged or cannot be read. Delete it and run this again: it is then asked from GitHub "
+                                      "once more. The bundle could not be checked and nothing was written.\n")
+
+    def test_a_problem_with_a_broken_character_can_be_printed(self):
+        self.annotations["click-total-none"]["prompt"] = "\ud83d"
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn('should be "\\ud83d"', out)
+
+    def test_repeated_keys_are_found_in_the_files(self):
+        self.run_main()
+        path = self.root / "content" / "annotations" / "click-total-none.json"
+        path.write_text('{"why": "x", ' + path.read_text(encoding="utf-8")[1:], encoding="utf-8")
+        self.assertEqual(check_bundle.offline(*check_bundle.read())[0], ["click-total-none: key 'why' is there more than once"])
 
     def test_a_fault_in_the_code_is_not_told_as_a_fault_of_the_network(self):
         for error in (RuntimeError("dictionary changed size during iteration"), RecursionError("too deep")):

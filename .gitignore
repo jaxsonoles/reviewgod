@@ -41,6 +41,9 @@ expo-env.d.ts
 # @end expo-cli
 # miner
 tools/.cache/
+# left by a build that was stopped while it wrote
+content/*.json.new
+content/*.json.old
 __pycache__/
 content/candidates/
 dist/

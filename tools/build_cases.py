@@ -25,6 +25,7 @@ import difflib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,10 @@ NOT_IN_CLEAN = {"fix", "outcome", "answer", "near", "quote", "category", "diagno
 
 class Bad(Exception):
     pass
+
+
+class CannotWrite(Exception):
+    """The files of the bundle could not be written. The text says what became of them."""
 
 
 def need(ok: bool, why: str) -> None:
@@ -285,9 +290,71 @@ def same_change(a: dict) -> str | None:
     return None
 
 
+class Read(dict):
+    """An object of an annotation as it was read. `repeated` has the keys that are in it more than once: json keeps only the last
+    value of each, without a word."""
+
+    def __init__(self, *args: object, **more: object) -> None:
+        super().__init__(*args, **more)
+        self.repeated: list[str] = list(getattr(args[0], "repeated", [])) if args else []
+
+
+def read_annotation(text: str) -> object:
+    """The JSON of an annotation, in which every object knows its repeated keys. repeated_keys() tells them."""
+    def read(pairs: list[tuple[str, object]]) -> Read:
+        found, keys = Read(pairs), [k for k, _ in pairs]
+        found.repeated = [k for k in found if keys.count(k) > 1]
+        return found
+
+    return json.loads(text, object_pairs_hook=read)
+
+
+def inside(x: object, where: str = "") -> Iterator[tuple[str, object]]:
+    """The value and everything in it at any depth, each with the words for its place, such as "label of entry 1 of links"."""
+    yield where, x
+    named = x.items() if isinstance(x, dict) else ((f"entry {n}", v) for n, v in enumerate(x, 1)) if isinstance(x, list) else ()
+    for name, value in named:
+        yield from inside(value, f"{name} of {where}" if where else name)
+
+
+def repeated_key(key: str, where: str = "") -> str:
+    return f"key {key!r} is there more than once{f' in {where}' if where else ''}"
+
+
+def repeated_keys(a: dict) -> list[str]:
+    """Every key that an annotation, or an object in it, has more than once. The only place that looks for them, as with
+    unknown_keys()."""
+    return [repeated_key(k, where) for where, x in inside(a) for k in getattr(x, "repeated", ())]
+
+
+def broken_character(text: str) -> str | None:
+    """The first half of a surrogate pair in the text, or None. JSON can have one, as in "\\ud83d" without its other half, but
+    it is no character: a text with it cannot be written to a file."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as err:
+        return err.object[err.start]
+    return None
+
+
+def broken_texts(x: dict) -> list[str]:
+    """Every text in an annotation or a case that cannot be written. The only place that looks for them."""
+    return [f"{where} has a broken character, which cannot be written as UTF-8: {broken_character(text)!r}"
+            for where, text in inside(x) if isinstance(text, str) and broken_character(text)]
+
+
 def is_line(x: object) -> bool:
     """Whether it can point at a line. In Python True == 1.0 == 1, but the bundle would have what the annotation has."""
     return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
+
+
+def line_of(x: dict) -> tuple[str, str, int]:
+    """What makes two entries of answer or near the same line."""
+    return x["path"], x["side"], x["line"]
+
+
+def listed_twice(x: dict, key: str) -> str:
+    return f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"
 
 
 def unknown_key(key: str, known: set[str], where: str = "") -> str:
@@ -382,7 +449,7 @@ class ListAll:
         pass
 
 
-class Unfinished(dict):
+class Unfinished(Read):
     """A draft: a field that is not there yet reads as None."""
 
     def __missing__(self, key: str) -> None:
@@ -426,7 +493,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                 run.check(isinstance(link.get("url"), str) and link["url"].startswith("https://"),
                           f"bad url in entry {n} of links, must start with https://: {link}")
 
+    for why in repeated_keys(a):
+        run.check(False, why)
     for why in unknown_keys({k: v for k, v in a.items() if k != "rejected"}):
+        run.check(False, why)
+    # The texts that go into the bundle as they are. Every other one must be a word from a list, a hash, or the same as a text
+    # from GitHub, and is refused by the rule for that.
+    for why in broken_texts({k: a[k] for k in ("id", *LIMITS, "quote", "diagnosis", "links") if k in a}):
         run.check(False, why)
     repo_ok = (run.check(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
                and run.check(a["repo"] in REPOS, f"{a['repo']} is not on the permissive licence list"))
@@ -501,13 +574,12 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         for n, x in enumerate(a.get(key, []) if counted.get(key) else [], 1):
             if run.check(is_line(x), f"entry {n} of {key} needs a path, a side and code, each a text, and a line that is a whole number: {x}") \
                     and run.check(x["side"] in ("new", "old"), f"side must be new or old in entry {n} of {key}: {x}"):
-                ref_key = (x["path"], x["side"], x["line"])
-                if run.check(ref_key not in seen, f"{x['path']}:{x['line']} ({x['side']}) is listed twice in {key}"):
-                    seen.add(ref_key)
+                if run.check(line_of(x) not in seen, listed_twice(x, key)):
+                    seen.add(line_of(x))
                     lines[key].append(x)
-    answers = [(x["path"], x["side"], x["line"]) for x in lines["answer"]]
+    answers = [line_of(x) for x in lines["answer"]]
     for x in lines["near"]:
-        run.check((x["path"], x["side"], x["line"]) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
+        run.check(line_of(x) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
     links()
     orig = None
     taken = same_change(a) if repo_ok and named else None
@@ -546,6 +618,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     pr = pull(repo, orig)
     stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
     run.check(stray is None, f"original {stray}")
+    for why in broken_texts({"the title": title, "the pull request": pr}):
+        run.check(False, f"original: {why}")
     case = {
         "id": a.get("id"), "kind": kind, "since": since, "repo": repo, "license": REPOS[repo],
         "title": title,
@@ -587,7 +661,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if fix is not None:
         run.check(names_commit(a["fix"], fix), f"fix must be a commit hash: {a['fix']!r} is the name of a branch or tag")
         msg = re.sub(r"\s+", " ", fix["commit"]["message"])
-        if quoted:
+        if quoted and not broken_character(a["quote"]):
             a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
             run.check(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
         fix_parent = fix["parents"][0]["sha"] if run.check(len(fix["parents"]) == 1, "fix must have one parent") else None
@@ -604,6 +678,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                       "branches in happened")
         fixed = ref(repo, fix, fix_pr)
         run.check(bool(fixed["subject"].strip()), "fix has no title: the first line of its message is empty")
+        for why in broken_texts({"the title": fixed["subject"]}):
+            run.check(False, f"fix: {why}")
         end = moment(fixed["date"])
         run.check(end >= start, "fix is older than the original")
         days = (end - start).days
@@ -786,6 +862,41 @@ def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = 
     return out
 
 
+def write_all(texts: dict[Path, str]) -> None:
+    """Write these files, or none of them: whatever fails, each is as it was. The new texts are first written next to the files,
+    with a copy of the old ones, so that all that is left is to give files another name. If that fails for the second one,
+    because it is open in another program for example, the first is put back."""
+    new, old = ({p: p.with_name(p.name + end) for p in texts} for end in (".new", ".old"))
+    there = [p for p in texts if p.exists()]
+    try:
+        for p, text in texts.items():
+            new[p].write_text(text, encoding="utf-8")
+        for p in there:
+            shutil.copy2(p, old[p])
+        try:
+            for p in texts:
+                os.replace(new[p], p)
+        except BaseException:
+            for p in texts:
+                if new[p].exists():  # it did not take the place of the file
+                    continue
+                try:
+                    if p in there:
+                        os.replace(old[p], p)
+                    else:
+                        p.unlink()
+                except OSError as err:
+                    raise CannotWrite(f"content/{p.name} is new, the file that goes with it is not, and it cannot be put back ({err}). "
+                                      f"What it was is in content/{old.pop(p).name}, or take it from the newest master.") from err
+            raise
+    except (OSError, UnicodeEncodeError) as err:
+        raise CannotWrite(f"{' and '.join(f'content/{p.name}' for p in texts)} cannot be written ({err}). Nothing was written.") from err
+    finally:
+        for p in (*new.values(), *old.values()):
+            with contextlib.suppress(OSError):
+                p.unlink(missing_ok=True)
+
+
 def replace_only(good: list[dict]) -> int:
     """Write the bundle with these cases in it and every other case as it was. The other annotations are read, to see
     that the result is what they make, but their projects are not asked for anything."""
@@ -818,12 +929,14 @@ def replace_only(good: list[dict]) -> int:
         not_written(problems)
         print("If you changed the annotation of another case too, name it as well: --only ID ID")
         return 1
-    path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
-    print(f"wrote content/cases.json: {len(good)} of {len(cases)} cases built again, the others are as they were")
+    files = {path: json.dumps(bundle, indent=1, ensure_ascii=False)}
     # The text and not the values: two objects with the same keys in another order are equal in Python.
     written = json.dumps(new_texts, indent=1, ensure_ascii=False)
     if licence_path.read_text(encoding="utf-8") != written:
-        licence_path.write_text(written, encoding="utf-8")
+        files[licence_path] = written
+    write_all(files)
+    print(f"wrote content/cases.json: {len(good)} of {len(cases)} cases built again, the others are as they were")
+    if licence_path in files:
         print("wrote content/licenses.json, because the list of projects or their order changed")
     return 0
 
@@ -834,6 +947,8 @@ def not_written(problems: list[str]) -> None:
 
 def id_problem(a: dict, name: str, used: set[str]) -> str | None:
     """What is wrong with the id of the annotation in the file with this name, or None."""
+    if "id" in getattr(a, "repeated", ()):
+        return repeated_key("id")
     if not isinstance(a.get("id"), str) or not a["id"].strip():
         return "id is missing"
     if a["id"] != name:
@@ -845,7 +960,8 @@ def main() -> int:
     args = sys.argv[1:]
     reshuffle = "--reshuffle" in args
     args = [a for a in args if a != "--reshuffle"]
-    sys.stdout.reconfigure(encoding="utf-8")
+    # A broken character is shown as \ud83d, also in the text of a draft that is refused for it.
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
     if mode == "--only":
         args = [a for a in args if a != "--only"]
@@ -872,7 +988,7 @@ def main() -> int:
                     text = p.read_text(encoding="utf-8")
                 except OSError as err:
                     raise Bad(f"the file cannot be read: {err.strerror}") from err
-                a = json.loads(text)
+                a = read_annotation(text)
                 need(isinstance(a, dict), "annotation must be a JSON object")
                 wrong_id = id_problem(a, p.stem, ids)
                 if mode in ("--show", "--blind"):
@@ -897,6 +1013,7 @@ def main() -> int:
                     if not wrong_id:
                         ids.add(a["id"])
                     case = draft(a, p.stem, errors)
+                    errors = list(dict.fromkeys(errors))  # an id that is there twice is found by both
                     if not errors and first_err is not None:
                         errors.append(f"{type(first_err).__name__}: {first_err}")
                     if case is not None:
@@ -940,12 +1057,15 @@ def main() -> int:
             if problems:
                 not_written(problems)
                 return 1
-            path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
-            (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
+            write_all({path: json.dumps(bundle, indent=1, ensure_ascii=False),
+                       ROOT / "content" / "licenses.json": json.dumps(texts, indent=1, ensure_ascii=False)})
             print("wrote content/cases.json and content/licenses.json")
             print("\n".join(split(good)))
-    except (gh.BadToken, gh.RateLimited) as err:
+    except (gh.BadToken, gh.RateLimited, CannotWrite) as err:
         print(err, file=sys.stderr)
+        return 1
+    except gh.DamagedCache as err:
+        print(f"{err} Nothing was written.", file=sys.stderr)
         return 1
     except gh.Unreachable as err:
         print(f"{err.what if mode == '--blind' else err}. Nothing was written.", file=sys.stderr)

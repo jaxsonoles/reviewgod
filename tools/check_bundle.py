@@ -188,7 +188,10 @@ def offline(bundle: dict, annotations: dict[str, dict]) -> tuple[list[str], list
             wrong = differences(c, from_annotation(a, c))
             shown = [f["path"] for f in c["files"]]
             wrong += differences(shown, a["show"], "the list of files shown")
-            wrong += build_cases.unknown_keys(a)
+            wrong += build_cases.repeated_keys(a) + build_cases.unknown_keys(a) + build_cases.broken_texts(c)
+            for key in ("answer", "near"):
+                places = [build_cases.line_of(ref) for ref in a.get(key, [])]
+                wrong += [build_cases.listed_twice(ref, key) for n, ref in enumerate(a.get(key, [])) if places[n] in places[:n]]
             if not wrong:
                 for ref in [*a.get("answer", []), *a.get("near", [])]:
                     build_cases.find(c["files"], ref)
@@ -440,7 +443,7 @@ def read_annotations(folder: Path) -> dict[str, dict]:
     annotations = {}
     for p in folder.glob("*.json"):
         try:
-            annotations[p.stem] = json.loads(p.read_text(encoding="utf-8"))
+            annotations[p.stem] = build_cases.read_annotation(p.read_text(encoding="utf-8"))
         except ValueError:
             annotations[p.stem] = None
     return annotations
@@ -459,7 +462,7 @@ def report(problems: list[str]) -> str:
 
 
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", metavar="COMMIT")
     parser.add_argument("--all", action="store_true")
@@ -506,6 +509,9 @@ def main() -> int:
             return 2
         except (gh.BadToken, gh.RateLimited) as err:
             print(f"{err}\nThe bundle could not be checked. That says nothing about the cases: run this again later.")
+            return 2
+        except gh.DamagedCache as err:
+            print(f"{err} The bundle could not be checked and nothing was written.", file=sys.stderr)
             return 2
         except gh.Unreachable as err:
             print(f"{err}. The bundle could not be checked and nothing was written.", file=sys.stderr)
