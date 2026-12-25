@@ -83,6 +83,10 @@ class FakeCache {
 class FakeCacheStorage {
   readonly stores = new Map<string, FakeCache>();
 
+  async has(name: string): Promise<boolean> {
+    return this.stores.has(name);
+  }
+
   async open(name: string): Promise<FakeCache> {
     let cache = this.stores.get(name);
     if (!cache) {

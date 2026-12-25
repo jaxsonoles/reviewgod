@@ -1388,9 +1388,9 @@ describe('tabs that write at the same moment', () => {
       const [one, two] = [await browser.open(), await browser.open()];
       one.getState().addReview(makeReview({ caseId: 'one', at: 1000 }));
       two.getState().addReview(makeReview({ caseId: 'two', at: 2000 }));
-      await sleep(40);
+      await quiet(browser);
       expect(caseIds(savedState(browser.map).reviews)).toEqual(['one', 'two']);
-    }));
+    }), SETTLE_TIMEOUT_MS);
 
   it('still save where the browser refuses locks', () =>
     withLocks({ request: () => Promise.reject(new Error('SecurityError')) }, async () => {

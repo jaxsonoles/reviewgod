@@ -20,10 +20,15 @@ ${runtime}
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
-      .open(CACHE)
-      .then((c) => precache(c, { files: FILES, required: REQUIRED, origin: location.origin }))
-      // A failed install leaves no half-filled cache behind. The worker before it keeps its own.
-      .catch((err) => caches.delete(CACHE).then(() => Promise.reject(err)))
+      .has(CACHE)
+      .then((had) =>
+        caches
+          .open(CACHE)
+          .then((c) => precache(c, { files: FILES, required: REQUIRED, origin: location.origin }))
+          // A failed install leaves no half-filled cache behind. A cache that was there before is left
+          // alone: when only the worker code changed, the worker before this one is still using it.
+          .catch((err) => (had ? Promise.reject(err) : caches.delete(CACHE).then(() => Promise.reject(err)))),
+      )
       .then(() => self.skipWaiting()),
   );
 });

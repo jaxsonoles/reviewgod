@@ -25,13 +25,40 @@ permissions:
   contents: read
 
 jobs:
-  production:
-    name: Live site
+  # Decides, outside the deploy queue, whether this build is worth a place in it. The queue keeps
+  # one waiting job: an old CI run that is run again must not take the place of a newer build.
+  newest:
+    name: Is this the newest build
     if: >-
       vars.CLOUDFLARE_PAGES_PROJECT != '' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.newest.outputs.deploy }}
+    steps:
+      - name: Check this build is the newest on master
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$REPO/git/ref/heads/master" --jq .object.sha)
+          if [ "$tip" = "$HEAD_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not deployed: master is at ${tip:0:7}, and this build is ${HEAD_SHA:0:7}."
+          fi
+
+  production:
+    name: Live site
+    needs: newest
+    if: needs.newest.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One live deploy at a time, in order. On the job, so that runs which skip it never take a turn.
@@ -43,8 +70,8 @@ jobs:
       actions: read
       deployments: write
     steps:
-      # A CI run that is run again later, or that finishes after a newer one, must not put an older
-      # build back on the live site.
+      # Checked again here: a newer build may have landed while this job waited for its turn. A CI
+      # run that finishes after a newer one must not put an older build back on the live site.
       - name: Check this build is still the newest on master
         id: newest
         env:
