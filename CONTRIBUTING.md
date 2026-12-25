@@ -54,7 +54,7 @@ The project has to be in the `REPOS` list in [`tools/mine.py`](tools/mine.py). T
 
 Then read "Picking" in [docs/CURATION.md](docs/CURATION.md#picking). The most common reason to turn a case down is that nobody could find the bug from the lines on screen.
 
-There is also a miner that searches every project on the list. It needs a token (see below), runs for a long time and is optional:
+There is also a miner that looks for candidates by itself. It needs a token (see below), runs for a long time and is optional. `bugs` searches the commit messages of every project on the list for a later commit that names the change it repairs. `clean` looks at some older commits of the same projects, except `apache/airflow` and `huggingface/transformers`, for small changes whose lines are all still there:
 
 ```sh
 python tools/mine.py bugs     # writes content/candidates/bugs.json
@@ -105,20 +105,49 @@ This prints what the player gets: the prompt and the change, with no answer. Rea
 
 ### Send it
 
-Commit only your file in `content/annotations/` and open a pull request. Leave `content/cases.json` alone: a maintainer rebuilds it, because the builder reads every case again and two people doing that at once would clash.
+Commit only your file in `content/annotations/` and open a pull request. GitHub Actions runs `--check` on it. Leave `content/cases.json` alone: a new case is not in the game until a maintainer rebuilds that file.
 
-**Do not give the answer away in the title or the description.** A second person has to play your case first.
+**Do not give the answer away in the title, the description or a commit message.** A second person has to play your case first.
+
+### Correct a case that is already in the game
+
+Here you do have to rebuild the bundle. The game shows the text in `content/cases.json`, not the annotation, and a unit test fails when the two disagree about what happened in a clean case.
+
+1. Change the file in `content/annotations/` and run `--check` on it.
+2. Rebuild the bundle. This needs the token too, and takes several minutes the first time, because it reads every case again:
+
+```sh
+python tools/build_cases.py
+```
+
+3. Commit your annotation together with `content/cases.json`, and `content/licenses.json` if it changed. The builder also updates the day on which it checked the clean cases. That is fine.
+4. Run `bun run test`. It needs the app set up, see [Change the app](#change-the-app).
+
+If the builder rejects a case that you did not touch, it writes nothing. Open the pull request with your annotation alone and say so, and a maintainer takes it from there. If someone else's rebuild was merged first and yours conflicts, take their `content/cases.json` and run the builder again.
+
+Ask in an issue before you change `kind`, `difficulty` or `since`, or remove a case: those decide which cases are dealt on which day.
 
 ### The blind review
 
 Every case is checked by someone who did not write it. That person plays it with `--blind` **before** opening the annotation, then checks every claim with [docs/CASE_REVIEW.md](docs/CASE_REVIEW.md). The author and the reviewer both sign off in the pull request, and they cannot be the same person.
 
-Reviewing is a good first contribution. To check out a pull request without seeing the answer, use its number and look at the list of files, not at the diff:
+Reviewing is a good first contribution. **Do not open "Files changed" on GitHub before you have played the case.** That page shows the whole annotation, with the answer. Do not read the issue that proposed the case either.
+
+Tell Git about the main repository once:
 
 ```sh
-git fetch https://github.com/jaxsonoles/reviewgod.git pull/NUMBER/head:case-review
-git checkout case-review
+git remote add upstream https://github.com/jaxsonoles/reviewgod.git
 ```
+
+Then take the number from the list of pull requests and get the case without seeing it:
+
+```sh
+git fetch upstream master pull/NUMBER/head:case-review
+git checkout case-review
+git diff --name-only upstream/master...case-review
+```
+
+The last command prints only the names of the files. Run `--blind` on the one in `content/annotations/`, write down your answer, and only then open the file.
 
 ## Change the app
 
