@@ -1,7 +1,10 @@
 """build_cases: turning two versions of a file into numbered lines, and pointing at one of them."""
 import contextlib
 import io
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import fakes
@@ -46,14 +49,58 @@ class DiffFileTests(unittest.TestCase):
         d = diff(f"def run():\n{body}    return 1\n", f"def run():\n{body}    return 2\n")
         self.assertEqual(d["hunks"][0]["scope"], "def run():")
 
-    # A bug: git does not read the .gitattributes that diff_file writes, because the
-    # temporary folder is not a repository, so the Python rules for scopes are not used.
-    @unittest.expectedFailure
     def test_a_hunk_inside_a_method_names_the_method_and_not_only_its_class(self):
         body = "".join(f"        x{i} = {i}\n" for i in range(20))
         d = diff(f"class A:\n    def run(self):\n{body}        return 1\n",
                  f"class A:\n    def run(self):\n{body}        return 2\n")
         self.assertEqual(d["hunks"][0]["scope"], "def run(self):")
+
+    def test_the_git_settings_of_whoever_runs_it_change_nothing(self):
+        old = [f"x{i} = {i}" for i in range(1, 101)]
+        old[1] = old[93] = ""  # blank unchanged lines
+        new = [*old]
+        new[4] = new[59] = new[95] = "changed = True"
+        before, after = "\n".join(old) + "\n", "\n".join(new) + "\n"
+        plain = diff(before, after)
+        self.assertEqual(len(plain["hunks"]), 3)
+        with tempfile.TemporaryDirectory() as home:
+            config = Path(home, ".gitconfig")
+            config.write_text("[diff]\n\tsuppressBlankEmpty = true\n\tinterHunkContext = 90\n", encoding="utf-8")
+            for name, env in {"in the home folder": {"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": home},
+                              "named by a variable": {"GIT_CONFIG_GLOBAL": str(config)},
+                              "for the whole machine": {"GIT_CONFIG_SYSTEM": str(config)},
+                              "in variables": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "diff.interHunkContext",
+                                               "GIT_CONFIG_VALUE_0": "90"}}.items():
+                with self.subTest(name), mock.patch.dict("os.environ", env):
+                    self.assertEqual(diff(before, after), plain)
+
+    def test_a_change_of_line_ends_alone_shows_no_line(self):
+        for old, new in (("a = 1\r\nb = 2\r\n", "a = 1\nb = 2\n"), ("a = 1\nb = 2\n", "a = 1\r\nb = 2\r\n")):
+            with self.subTest(old=old), self.assertRaisesRegex(Bad, "is unchanged between"):
+                diff(old, new)
+
+    def test_a_change_of_line_ends_does_not_hide_the_real_change(self):
+        self.assertEqual(lines(diff("a = 1\r\nb = 2\r\n", "a = 1\nb = 3\n")), [
+            ("ctx", 1, 1, "a = 1"), ("del", 2, None, "b = 2"), ("add", None, 2, "b = 3")])
+
+    def test_an_error_of_git_is_passed_on_in_its_own_words(self):
+        real = subprocess.run
+        for name, change in {
+            "above 1": lambda args: [*args[:-2], "--no-such-option", *args[-2:]],
+            "1, as for files that differ": lambda args: [*args[:-1], "no-such-file.py"],
+        }.items():
+            said = []
+
+            def run(args, **options):
+                res = real(change(args), **options)
+                said.append(res.stderr.decode().strip().splitlines()[0])
+                return res
+
+            with self.subTest(name), mock.patch("subprocess.run", run), self.assertRaises(Bad) as caught:
+                diff("a = 1\n", "a = 2\n")
+            self.assertTrue(said[0])
+            self.assertIn(said[0], str(caught.exception))
+            self.assertIn(PATH, str(caught.exception))
 
     def test_tabs_become_four_spaces_and_windows_line_ends_are_dropped(self):
         d = diff("if x:\r\n\ty = 1\r\n", "if x:\r\n\ty = 2\r\n")
@@ -89,6 +136,38 @@ class DiffFileTests(unittest.TestCase):
             with self.subTest(missing=missing[:2]), mock.patch.object(gh, "raw", hub.raw):
                 with self.assertRaisesRegex(Bad, "must exist before and after"):
                     build_cases.diff_file(REPO, PARENT, ORIGINAL, PATH)
+
+
+class ParseHunksTests(unittest.TestCase):
+    HEADER = "--- a/a.py\n+++ b/b.py\n"
+
+    def parse(self, text):
+        return lines({"hunks": build_cases.parse_hunks(self.HEADER + text)})
+
+    def test_an_empty_line_inside_a_hunk_is_a_blank_unchanged_line(self):
+        self.assertEqual(self.parse("@@ -1,3 +1,3 @@\n a = 1\n\n-b = 2\n+b = 3\n"), [
+            ("ctx", 1, 1, "a = 1"), ("ctx", 2, 2, ""), ("del", 3, None, "b = 2"), ("add", None, 3, "b = 3")])
+
+    def test_the_note_about_a_missing_last_newline_is_no_line_of_the_file(self):
+        note = "\\ No newline at end of file\n"
+        self.assertEqual(self.parse("@@ -1 +1 @@\n-b = 2\n" + note + "+b = 3\n" + note + "@@ -9 +9 @@\n-c = 2\n+c = 3\n" + note), [
+            ("del", 1, None, "b = 2"), ("add", None, 1, "b = 3"), ("del", 9, None, "c = 2"), ("add", None, 9, "c = 3")])
+
+    def test_a_hunk_that_does_not_hold_the_lines_its_header_says_is_an_error(self):
+        for why, text in {
+            "one line short": "@@ -1,3 +1,3 @@\n a = 1\n-b = 2\n+b = 3\n",
+            "cut off after the header": "@@ -1,3 +1,3 @@\n",
+            "a new hunk begins too early": "@@ -1,3 +1,3 @@\n a = 1\n@@ -20 +20 @@\n-b = 2\n+b = 3\n",
+            "one unchanged line too many": "@@ -1,2 +1,2 @@\n a = 1\n-b = 2\n+b = 3\n c = 4\n",
+            "one added line too many": "@@ -1 +1 @@\n-b = 2\n+b = 3\n+c = 4\n",
+            "removed where an added line was due": "@@ -1 +1,2 @@\n-a = 1\n-b = 2\n",
+            "text that is no diff line": "@@ -1,2 +1,2 @@\n a = 1\nwarning: something\n",
+            "text after a hunk that is complete": "@@ -1 +1 @@\n-b = 2\n+b = 3\nwarning: something\n",
+            "a blank line after a hunk that is complete": "@@ -1 +1 @@\n-b = 2\n+b = 3\n\n",
+            "text between two hunks": "@@ -1 +1 @@\n-b = 2\n+b = 3\ndiff --git a/c.py b/c.py\n@@ -1 +1 @@\n-c = 2\n+c = 3\n",
+        }.items():
+            with self.subTest(why), self.assertRaisesRegex(Bad, "header says"):
+                self.parse(text)
 
 
 class FindTests(unittest.TestCase):

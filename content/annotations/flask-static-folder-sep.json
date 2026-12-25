@@ -5,6 +5,7 @@
  "original": "e6178fe489b7828acc2bb8fd4b56a70b11ab6c6a",
  "fix": "7ba35c4d4fe99418cee9c87900bd0d3b38cf5bd0",
  "outcome": "hotfix",
+ "twoBranches": true,
  "show": [
   "src/flask/helpers.py"
  ],
@@ -43,7 +44,7 @@
   ],
   "correct": 0
  },
- "happened": "The change shipped in Flask 1.1.2. A user reported that an app passing a pathlib.Path as static_folder, which worked before 1.1.2, no longer started. The fix converts the value with os.fspath() before stripping it and adds a regression test.",
+ "happened": "The change was merged into the 1.1.x branch and shipped in Flask 1.1.2. A user reported that an app passing a pathlib.Path as static_folder, which worked before 1.1.2, no longer started. The fix was merged into master, so the days run from the merge into 1.1.x to the merge into master. It converts the value with os.fspath() before stripping it and adds a regression test.",
  "why": "rstrip is a string method. A pathlib.Path object does not have it, so setting static_folder to a Path raises AttributeError while the app is being created. Before this change the value was stored as given and only passed to os.path.join in the getter, which accepts both strings and Path objects and returns a string.",
  "quote": "No longer causes AttributeError: 'PosixPath' object has no attribute 'rstrip'.",
  "lesson": "Before calling a string method on an input, ask whether every caller really passes a string. Path-like values often travel through code that only joins them.",

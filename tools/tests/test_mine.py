@@ -1,10 +1,12 @@
 """mine.py: which files count as source, how changes are measured, and which messages name a culprit."""
 import contextlib
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-import fakes  # noqa: F401  (puts tools/ on the path)
+import fakes
 import gh
 import mine
 from mine import PR_REF, SHA_REF, changed, days, is_source, patch_lines, score, slim, source_files
@@ -30,16 +32,15 @@ class SourceTests(unittest.TestCase):
 
     def test_tests_docs_examples_and_benchmarks_are_not(self):
         for path in ("tests/test_core.py", "test/support.py", "a/tests/helpers.py", "a/testing/util.py", "docs/conf.py", "doc/make.py",
-                     "examples/app.py", "example/app.py", "a/benchmarks/run.py", "conftest.py", "a/conftest.py", "a/test_x.py", "a/x_test.py"):
+                     "examples/app.py", "example/app.py", "a/benchmarks/run.py", "conftest.py", "a/conftest.py", "tests.py", "a/test_x.py", "a/x_test.py"):
             with self.subTest(path=path):
                 self.assertFalse(is_source(path))
 
     def test_names_that_only_resemble_a_test_folder_are_source(self):
-        for path in ("latest/a.py", "contest_entry.py", "a/attests/x.py", "docstring/x.py", "src/tests_runner.py"):
+        for path in ("latest/a.py", "contest_entry.py", "a/attests/x.py", "docstring/x.py", "src/tests_runner.py", "src/latests.py"):
             with self.subTest(path=path):
                 self.assertTrue(is_source(path))
 
-    @unittest.expectedFailure  # a bug: Django apps keep their tests in tests.py
     def test_a_module_named_tests_is_not_source(self):
         self.assertFalse(is_source("polls/tests.py"))
 
@@ -174,15 +175,59 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(mine.mine_repo("a/b"), [])
         self.assertEqual(sorted(asked), [("a/b", FULL, "1234", True), ("a/b", FULL, "903aaa3", False)])
 
-    # Bugs: the patterns may not cross a full stop, and "github.com" has one.
+    # The patterns may not cross a full stop, but "github.com" has one.
 
-    @unittest.expectedFailure
     def test_a_link_to_the_commit_to_blame_is_understood(self):
         self.assertEqual(self.shas(f"Regression in https://github.com/django/django/commit/{FULL}"), [FULL])
+        self.assertEqual(self.shas("Broken by http://www.github.com/django/django/commit/903aaa3."), ["903aaa3"])
 
-    @unittest.expectedFailure
+    def test_a_link_does_not_let_the_blame_reach_past_the_end_of_its_sentence(self):
+        for message in (f"This is a regression. See https://github.com/django/django/commit/{FULL}",
+                        f"Regression in https://github.com/django/django/issues/1. See {FULL}",
+                        f"Regression, see https://example.com/django/django/commit/{FULL}"):
+            with self.subTest(message=message):
+                self.assertEqual(self.shas(message), [])
+
+    def test_a_hash_that_wraps_onto_the_next_line_is_found(self):
+        for message in (f"This was a regression introduced in commit\n{FULL}.", f"This reverts commit\n  {FULL}."):
+            with self.subTest(message=message):
+                self.assertEqual(self.shas(message), [FULL])
+
     def test_a_link_to_the_pull_request_to_blame_is_understood(self):
         self.assertEqual(self.prs("Regression from https://github.com/pandas-dev/pandas/pull/12345"), ["12345"])
+
+    def test_the_gh_form_of_a_number_is_understood(self):
+        self.assertEqual(self.prs("Regression from gh-12345"), ["12345"])
+        self.assertEqual(self.prs("bug introduced in (GH-12345)"), ["12345"])
+        self.assertEqual(self.prs("caused by high-12345"), [])
+
+    def test_a_link_into_another_repository_is_not_looked_up_in_this_one(self):
+        messages = ["Regression from https://github.com/A/b/pull/11", "Regression from https://github.com/other/b/pull/22"]
+        asked = []
+        items = [{"sha": FULL, "commit": {"message": m}} for m in messages]
+        with mock.patch.object(gh, "search_commits", lambda query, page: {"items": items}), \
+                mock.patch.object(mine, "pair", lambda repo, *job: asked.append(job)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mine.mine_repo("a/b")
+        self.assertEqual(asked, [(FULL, "11", True)])
+
+
+class StopTests(unittest.TestCase):
+    def test_a_token_that_cannot_be_used_stops_the_miner(self):
+        with mock.patch.object(gh, "search_commits", mock.Mock(side_effect=gh.BadToken("no"))), self.assertRaises(gh.BadToken):
+            mine.mine_repo("a/b")
+
+
+class CleanTests(unittest.TestCase):
+    def test_the_main_branch_is_asked_for_afresh(self):
+        """The candidates are recorded as checked today. The pretend GitHub refuses a cached HEAD."""
+        hub = fakes.github()
+        hub.responses[f"repos/{fakes.REPO}/commits"] = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "OUT", Path(tmp)), \
+                mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), mock.patch.object(gh, "api", hub.api), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mine.clean()
+        self.assertIn(f"repos/{fakes.REPO}/commits/HEAD", hub.asked)
 
 
 if __name__ == "__main__":

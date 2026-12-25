@@ -44,6 +44,8 @@ class FakeGitHub:
 
     def api(self, path: str, use_cache: bool = True, **params) -> object:
         self.asked.append(path)
+        if path.endswith("/commits/HEAD") and use_cache:
+            raise AssertionError("a cached HEAD can be days old")
         if path not in self.responses:
             raise gh.NotFound(path)
         return copy.deepcopy(self.responses[path])

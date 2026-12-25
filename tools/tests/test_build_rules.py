@@ -1,12 +1,9 @@
 """build_cases.build(): the rules a case must meet (docs/CURATION.md) and what it becomes."""
 import contextlib
 import io
-import json
 import re
-import tempfile
 import unittest
 import urllib.error
-from pathlib import Path
 from unittest import mock
 
 import fakes
@@ -355,31 +352,61 @@ class BugCaseTests(BuildCase):
             with self.subTest(url=url):
                 self.rejects(bug(links=[good, {"label": "Issue", "url": url}]), "bad link")
 
-    # Bugs in the builder. Each states what should happen; the marker comes off with the fix.
-
-    @unittest.expectedFailure
     def test_more_than_eight_near_lines_are_rejected(self):
-        self.rejects(bug(near=bug()["near"] * 9), "near")
+        self.assertEqual(len(self.build(bug(near=bug()["near"] * 8))["near"]), 8)
+        self.rejects(bug(near=bug()["near"] * 9), "at most eight near lines")
 
-    @unittest.expectedFailure
     def test_a_quote_of_nothing_but_spaces_is_rejected(self):
         self.rejects(bug(quote=" " * 15), "quote")
+        self.rejects(bug(quote="Callers" + " " * 15), "quote")
 
-    @unittest.expectedFailure
     def test_a_diagnosis_without_a_question_is_rejected(self):
-        self.rejects(bug(diagnosis={"options": ["aaa", "bbb", "ccc"], "correct": 1}), "question")
+        for question in ({}, {"question": ""}, {"question": " "}, {"question": None}):
+            with self.subTest(question=question):
+                self.rejects(bug(diagnosis={**question, "options": ["aaa", "bbb", "ccc"], "correct": 1}), "needs a question")
 
-    @unittest.expectedFailure
     def test_true_is_not_a_difficulty(self):
         self.rejects(bug(difficulty=True), "difficulty")
 
-    @unittest.expectedFailure
     def test_true_is_not_the_index_of_the_correct_option(self):
-        self.rejects(self.diagnosis(["aaa", "bbb", "ccc"], correct=True), "correct")
+        self.rejects(self.diagnosis(["aaa", "bbb", "ccc"], correct=True), "correct index")
 
-    @unittest.expectedFailure
     def test_a_file_is_shown_only_once(self):
-        self.rejects(bug(show=[PATH, PATH]), "show")
+        self.rejects(bug(show=[PATH, PATH]), "names a file twice")
+
+    def two_branches(self, original, fix):
+        self.pulls(pr(77, base=original))
+        self.pulls(pr(78, base=fix, merged="2020-01-20T12:00:00Z"), of=FIX)
+
+    def test_a_change_and_a_fix_merged_into_different_branches_are_rejected(self):
+        self.two_branches("8.1.x", "main")
+        self.rejects(bug(), "merged into 8.1.x and the fix into main")
+        told = "It was merged into 8.1.x. The fix was merged into main."
+        self.rejects(bug(happened=told), "merged into 8.1.x and the fix into main")
+
+    def test_two_branches_are_accepted_when_the_annotation_means_it_and_the_story_names_both(self):
+        self.two_branches("8.1.x", "main")
+        case = self.build(bug(twoBranches=True, happened="It was merged into 8.1.x. The fix was merged into main."))
+        self.assertEqual((case["pr"]["base"], case["outcome"]["daysLive"]), ("8.1.x", 19))
+        self.assertNotIn("twoBranches", case)
+        for told in ("It broke.", "It was merged into 8.1.x.", "The fix was merged into main.",
+                     "It was merged into 8.1.x and remained broken.", "Merged into 18.1.x and main.",
+                     "Merged into 8.1.x-dev and main.", "Merged into 8.1.x and main-old.",
+                     "Shipped in 8.1.x.2 and fixed on main.", "Merged into stable/8.1.x and main.",
+                     "Merged into 8.1.x/next and main.", "Merged into 8.1.x and release/main.",
+                     "Merged into 8.1.x, with main.py edited.", "Merged into 8.1.x and main/next."):
+            with self.subTest(told=told):
+                self.rejects(bug(twoBranches=True, happened=told), "name both")
+        for told in ("Merged into 8.1.x, then fixed on main.", "Branches: (8.1.x) and `main`", "main got the fix; 8.1.x.",
+                     "It went into 8.1.x. Later main got the fix.", "On main. Never fixed on 8.1.x."):
+            with self.subTest(told=told):
+                self.assertEqual(self.build(bug(twoBranches=True, happened=told))["outcome"]["daysLive"], 19)
+
+    def test_a_branch_renamed_from_master_to_main_is_one_branch(self):
+        for original, fix in (("master", "main"), ("main", "master"), ("dev", "dev")):
+            with self.subTest(original=original, fix=fix):
+                self.two_branches(original, fix)
+                self.assertEqual(self.build(bug())["outcome"]["daysLive"], 19)
 
 
 class CleanCaseTests(BuildCase):
@@ -425,30 +452,18 @@ class CleanCaseTests(BuildCase):
         self.pulls(pr(77, merged="2020-01-02T12:00:00Z"))
         self.rejects(clean(), "survived two years")
 
-    @unittest.expectedFailure
     def test_a_clean_case_that_shows_no_file_is_rejected(self):
-        self.rejects(clean(show=[]), "show")
+        self.rejects(clean(show=[]), "show must name at least one file")
 
-    @unittest.expectedFailure
     def test_a_clean_case_with_a_bug_category_is_rejected(self):
-        self.rejects(clean(category="made-up"), "category")
+        for category in ("made-up", "edge-case", ""):
+            with self.subTest(category=category):
+                self.rejects(clean(category=category), "clean cases have no category")
 
 
 class LicenceTests(BuildCase):
-    def setUp(self):
-        super().setUp()
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        (root / "content").mkdir()
-        patch = mock.patch.object(build_cases, "ROOT", root)
-        patch.start()
-        self.addCleanup(patch.stop)
-        self.written = lambda: json.loads((root / "content" / "licenses.json").read_text(encoding="utf-8"))
-
     def test_each_repository_is_listed_once_with_its_licence_text(self):
-        build_cases.licences([REPO, REPO])
-        self.assertEqual(self.written(), {REPO: {
+        self.assertEqual(build_cases.licences([REPO, REPO]), {REPO: {
             "spdx": "BSD-3-Clause", "url": f"https://github.com/{REPO}/blob/main/LICENSE.txt",
             "text": "BSD licence\ntext\n", "notice": None}})
 
@@ -456,8 +471,7 @@ class LicenceTests(BuildCase):
         for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
             with self.subTest(name=name):
                 self.hub.files[(HEAD, name)] = f"from {name}\r\n"
-                build_cases.licences([REPO])
-                self.assertEqual(self.written()[REPO]["notice"], f"from {name}\n")
+                self.assertEqual(build_cases.licences([REPO])[REPO]["notice"], f"from {name}\n")
                 del self.hub.files[(HEAD, name)]
 
     def test_a_notice_that_exists_but_cannot_be_read_stops_the_build(self):
