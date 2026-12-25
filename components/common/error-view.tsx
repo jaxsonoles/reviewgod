@@ -153,7 +153,7 @@ export class PlainFallback extends React.Component<{ retry: ErrorBoundaryProps['
     return (
       <View style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: '#ffffff' }}>
         <PlainText role="button" style={{ color: '#111111', fontSize: 17, textAlign: 'center' }} onPress={() => void this.props.retry()}>
-          Something broke on our side. Tap here to try again.
+          Something broke on our side. Press here to try again.
         </PlainText>
       </View>
     );

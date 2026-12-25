@@ -24,10 +24,10 @@ export function hasNext(step: CoachStep): boolean {
 const TEXT: Record<Exclude<CoachStep, 'outcome'>, string> = {
   description: 'Start with the description. It says what the change is meant to do. Your job is to check that the code does it.',
   colours:
-    'Green lines were added. Red lines were removed, and you can tap those too: taking a line out can break things. This change has no red lines.',
-  pick: 'Tap the line you think is wrong. If nothing is wrong, Approve is the right answer. In a counted review, asking a teammate costs 30% of the points.',
+    'Green lines with a plus (+) were added. Red lines with a minus (-) were removed, and you can pick those too: taking a line out can break things. This change has no removed lines.',
+  pick: 'Pick the line you think is wrong. If nothing is wrong, Approve is the right answer. In a counted review, asking a teammate costs 30% of the points.',
   decide:
-    'Press Request changes to block the change on this line, or tap another line. If you now think nothing is wrong, press Approve.',
+    'Press Request changes to block the change on this line, or pick another line. If you now think nothing is wrong, press Approve.',
   diagnose:
     'Blocking the right line, or one close to it, leads to one more question. In a counted review the right answer adds 50 points.',
 };

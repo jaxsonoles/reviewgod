@@ -44,8 +44,8 @@ const BEATS: Beat[] = [
     icon: MessageSquare,
     title: 'Block the line, or approve',
     body: [
-      'The diff shows what changed: green lines were added, red lines were removed. You can tap either kind.',
-      'Spot a bug? Tap that line, then Request changes. Looks fine? Approve. Blocking good changes costs you too.',
+      'The diff shows what changed: green lines with a plus (+) were added, red lines with a minus (-) were removed. You can pick either kind.',
+      'Spot a bug? Pick that line, then Request changes. Looks fine? Approve. Blocking good changes costs you too.',
     ],
   },
   {
@@ -216,7 +216,7 @@ function LineSample() {
       </View>
       <View className="border-border flex-row items-center gap-2 border-t px-3 py-2.5">
         <Icon as={MessageSquare} className="text-primary size-3.5" />
-        <Text className="text-xs">Tapped line: your blocking comment goes here</Text>
+        <Text className="text-xs">Picked line: your blocking comment goes here</Text>
       </View>
     </View>
   );

@@ -19,7 +19,7 @@ interface ActionBarProps {
 export function ActionBar({ selected, onApprove, onRequestChanges, layout, bottomInset = 0 }: ActionBarProps) {
   const status = selected
     ? `Blocking on ${selected.side === 'old' ? 'removed ' : ''}line ${selected.line}`
-    : 'Found a bug? Tap its line. If not, approve.';
+    : 'Found a bug? Pick its line. If not, approve.';
   return (
     <View
       className={cn(
@@ -46,7 +46,7 @@ export function ActionBar({ selected, onApprove, onRequestChanges, layout, botto
               className={layout === 'bar' ? 'flex-1' : ''}
               disabled={!selected}
               onPress={onRequestChanges}
-              accessibilityHint={selected ? undefined : 'Select a line in the diff first'}>
+              accessibilityHint={selected ? undefined : 'Pick a line in the diff first'}>
               <Text>Request changes</Text>
             </Button>
           )

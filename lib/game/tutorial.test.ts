@@ -20,7 +20,7 @@ describe('the tutorial case', () => {
     expect(item.kind).toBe('bug');
     expect(item.difficulty).toBe(1);
     expect(item.diagnosis).not.toBeNull();
-    // "This change has no red lines."
+    // "This change has no removed lines."
     expect(item.files.reduce((n, f) => n + f.del, 0)).toBe(0);
   });
 

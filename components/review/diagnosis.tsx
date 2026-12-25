@@ -102,7 +102,7 @@ export function DiagnosisStep({
       {answered ? (
         <View className="gap-4" aria-live="polite">
           <Text className={cn('font-sans-medium text-sm', correct ? 'text-good' : 'text-bad')}>
-            {correct ? (counted ? 'Right. +50 points.' : 'Right.') : 'Not quite. The green one is what broke.'}
+            {correct ? (counted ? 'Right. +50 points.' : 'Right.') : `Not quite. The right answer is “${diagnosis.options[diagnosis.correct]}”.`}
           </Text>
           <Button size="lg" onPress={onDone}>
             <Text>See what happened</Text>
