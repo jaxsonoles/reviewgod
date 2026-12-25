@@ -1,4 +1,5 @@
 import { mock } from 'bun:test';
+import type { LucideIcon } from 'lucide-react-native';
 
 /** Shared mutable Platform state for unit tests of pure logic that imports `react-native`. */
 export const mockPlatform: { OS: string; Version: string | number } = {
@@ -27,10 +28,10 @@ export function mockReactNative(): void {
   }));
 }
 
-function makeIcon(name: string) {
+function makeIcon(name: string): LucideIcon {
   const fn = () => null;
   Object.defineProperty(fn, 'name', { value: name });
-  return fn;
+  return fn as unknown as LucideIcon;
 }
 
 /** Distinct stub icon components covering every `lucide-react-native` import used in pure component modules. */
