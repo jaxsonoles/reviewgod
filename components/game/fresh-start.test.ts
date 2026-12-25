@@ -13,6 +13,7 @@ import {
   saveOnLeave,
   syncTabs,
   useGame,
+  type GameStore,
   type KeyedStorage,
   type PersistedGameState,
 } from '@/lib/game/store';
@@ -170,6 +171,17 @@ describe('the notes a tab keeps outside the save', () => {
       return store;
     }
 
+    /** A tab with its notes watched that hears of nothing, and whose writes take longer than its first load. */
+    function openSlowTab() {
+      let finishLoad = () => {};
+      const firstLoad = new Promise<void>((resolve) => (finishLoad = resolve));
+      const setItem: KeyedStorage['setItem'] = (name, value) => firstLoad.then(() => shared.setItem(name, value));
+      const store = openTab({ raw: { ...shared, setItem }, away: true });
+      store.persist.onFinishHydration(finishLoad);
+      clearNotesOnReset(store);
+      return store;
+    }
+
     /** What an export of these reviews gives when it is read back. */
     function exported(reviews: Review[]): PersistedGameState {
       const file = readExport(exportSave({ ...useGame.getState(), reviews }));
@@ -287,6 +299,19 @@ describe('the notes a tab keeps outside the save', () => {
       expect(notes()).toEqual(NONE);
     });
 
+    it('go only once with a reset before the save has loaded, when an earlier reset is still what is stored', async () => {
+      openTab().getState().reset();
+      await settle();
+      const tab = openSlowTab();
+      const { count } = useFreshStarts.getState();
+      tab.getState().reset();
+      makeNotes();
+      await settle();
+      await tab.persist.rehydrate();
+      expect(notes()).toEqual(KEPT);
+      expect(useFreshStarts.getState().count).toBe(count + 1);
+    });
+
     it('go together with the save, never before it, when a tab reads in the middle of a reset', async () => {
       const other = openTab();
       await settle();
@@ -361,6 +386,32 @@ describe('the notes a tab keeps outside the save', () => {
       tab.getState().reset();
       expect(notes()).toEqual(NONE);
     });
+
+    // Neither tab has loaded a save by then, but it has to know of the reset before. It hears of the next one only once
+    // that is stored in full, or it would still find the mark of the one before.
+    for (const [what, start] of [
+      ['imported before its save had loaded', (tab: GameStore) => tab.getState().importSave(exported([review(NOON)]))],
+      ['took a new save in place of a damaged one', (tab: GameStore) => tab.getState().startNewSave()],
+    ] as const) {
+      it(`go when another tab resets after this one ${what}`, async () => {
+        openTab().getState().reset();
+        await settle();
+        const damaged = what.includes('damaged');
+        if (damaged) files.set('got-through-game', '{ damaged');
+        const tab = openSlowTab();
+        if (damaged) await settle();
+        start(tab);
+        await settle();
+        makeNotes();
+        const other = openTab();
+        await settle();
+        other.getState().reset();
+        await settle();
+        expect(notes()).toEqual(KEPT);
+        await tab.persist.rehydrate();
+        expect(notes()).toEqual(NONE);
+      });
+    }
 
     it('stay when the browser forgets the save and its mark, which is no reset', async () => {
       const tab = await openWatchedTab();
