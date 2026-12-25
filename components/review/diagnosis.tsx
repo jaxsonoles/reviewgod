@@ -14,18 +14,21 @@ type Diagnosis = NonNullable<GameCase['diagnosis']>;
 export function DiagnosisStep({
   diagnosis,
   line,
+  counted,
   onPick,
   onDone,
 }: {
   diagnosis: Diagnosis;
   /** the line the player blocked, shown for context */
   line: { number: number; text: string } | null;
+  /** whether this attempt earns points: the bonus is promised only then */
+  counted: boolean;
   /** called once, as soon as an option is picked: the review is saved then */
   onPick: (correct: boolean) => void;
   onDone: () => void;
 }) {
   // Shown above the question, and spoken by phones, as the focus skips it.
-  const praise = 'Good spot. One more question for 50 bonus points.';
+  const praise = counted ? 'Good spot. One more question for 50 bonus points.' : 'Good spot. One more question: what breaks?';
   const questionRef = useMoveFocus({ say: praise });
   const [picked, setPicked] = React.useState<number | null>(null);
   const pick = (i: number) => {
@@ -96,7 +99,7 @@ export function DiagnosisStep({
       {answered ? (
         <View className="gap-4" aria-live="polite">
           <Text className={cn('font-sans-medium text-sm', correct ? 'text-good' : 'text-bad')}>
-            {correct ? 'Right. +50 points.' : 'Not quite. The green one is what broke.'}
+            {correct ? (counted ? 'Right. +50 points.' : 'Right.') : 'Not quite. The green one is what broke.'}
           </Text>
           <Button size="lg" onPress={onDone}>
             <Text>See what happened</Text>

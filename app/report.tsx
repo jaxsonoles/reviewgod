@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { CASES, getCase } from '@/lib/game/cases';
-import { shiftNumber } from '@/lib/game/daily';
+import { linkedDay, shiftNumber } from '@/lib/game/daily';
 import { isGood } from '@/lib/game/scoring';
 import { shareText, shiftDays, stats } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
@@ -34,14 +34,15 @@ export default function ReportScreen() {
   const params = useLocalSearchParams<{ day?: string }>();
   const client = useIsClient();
   const today = useToday();
-  const day = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : today;
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const packs = useGame((s) => s.packs);
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
 
-  const played = React.useMemo(() => shiftDays(reviews, packs).get(day), [reviews, packs, day]);
+  const days = React.useMemo(() => shiftDays(reviews, packs), [reviews, packs]);
+  const day = linkedDay(params.day, today, days);
+  const played = days.get(day);
   const list = played?.reviews ?? [];
   const st = React.useMemo(() => stats(reviews, today, CASES, { packs }), [reviews, today, packs]);
   const shift = useShift();

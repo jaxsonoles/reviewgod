@@ -6,6 +6,7 @@ import {
   expectReviewing,
   expectSaved,
   heading,
+  HOME_ZONE,
   madeReview,
   openQueue,
   openTab,
@@ -72,6 +73,32 @@ for (const zone of ['Pacific/Kiritimati', 'America/Los_Angeles']) {
     });
   });
 }
+
+test('a shift finished after the date went back a day still leads to its own report', async ({ page }) => {
+  await seed(
+    page,
+    savedGame({
+      reviews: plan.slice(0, 4).map((p) => madeReview(p.item, p.verdict, { day })),
+      shift: packOf(day),
+      packs: [packOf(day)],
+    })
+  );
+  await openQueue(page);
+  await button(page, 'Continue with 5 of 5').click();
+  await expectReviewing(page, plan[4].item);
+  // A flight west over the date line, or a clock that was put right.
+  await page.clock.setSystemTime(zonedTime(addDays(day, -1), '10:00:00', HOME_ZONE));
+  await play(page, plan[4]);
+  await expectSaved(page, plan);
+
+  await button(page, 'Read shift report').click();
+  await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
+  await expect(text(page, 'Shift complete')).toBeVisible();
+  // The same address still works on a fresh page, once the save has been read.
+  await page.reload();
+  await expect(heading(page, `Shift ${shiftNumber(day)} report`, 1)).toBeVisible();
+  await expect(text(page, 'Shift complete')).toBeVisible();
+});
 
 test('the shift starts at local midnight, not at midnight UTC', async ({ browser, baseURL, errors }) => {
   // One moment, two players: it is already tomorrow in Kiritimati and still today in Los Angeles.

@@ -24,6 +24,7 @@ interface Resolved {
   total: number;
   shiftDay: string | null;
   run: string | null;
+  retry: boolean;
   existing: Review | null;
 }
 
@@ -34,15 +35,18 @@ export default function ReviewScreen() {
   const run = useGame((s) => s.onCall.run);
   const shift = useShift();
   const item = getCase(String(params.id ?? ''));
-  const retry = params.retry === '1';
+  const asked = params.retry === '1';
 
   // Decide the mode once per link. A shift link only stays a shift if the case is in today's shift;
-  // an on-call link only if it belongs to the current run. Anything else is practice.
-  const key = `${params.id}|${params.mode}|${retry}|${params.run ?? ''}`;
+  // an on-call link only if it belongs to the current run. Anything else is practice. A first attempt earns
+  // points whatever the link says, so a retry link is a retry only for a case that was reviewed before.
+  const key = `${params.id}|${params.mode}|${asked}|${params.run ?? ''}`;
   const [resolved, setResolved] = React.useState<Resolved | null>(null);
 
   React.useEffect(() => {
     if (!hydrated || !item || resolved?.key === key) return;
+    const first = firstReview(reviews, item.id);
+    const retry = asked && first !== null;
     const idx = shift.entries.findIndex((e) => e.case.id === item.id);
 
     if (params.mode === 'oncall' && run && params.run === run.id && !retry) {
@@ -51,18 +55,18 @@ export default function ReviewScreen() {
       const state = onCallState(run, reviews);
       if (doneAt >= 0 || (!state.over && run.order.includes(item.id))) {
         const pos = doneAt >= 0 ? doneAt + 1 : state.handled + 1;
-        setResolved({ key, mode: 'oncall', pos, total: 0, shiftDay: null, run: run.id, existing: doneAt >= 0 ? runReviews[doneAt] : null });
+        setResolved({ key, mode: 'oncall', pos, total: 0, shiftDay: null, run: run.id, retry, existing: doneAt >= 0 ? runReviews[doneAt] : null });
         return;
       }
     }
 
     if (params.mode === 'shift' && idx >= 0 && !retry) {
-      setResolved({ key, mode: 'shift', pos: idx + 1, total: shift.total, shiftDay: shift.day, run: null, existing: shiftReview(reviews, item.id, shift.day) });
+      setResolved({ key, mode: 'shift', pos: idx + 1, total: shift.total, shiftDay: shift.day, run: null, retry, existing: shiftReview(reviews, item.id, shift.day) });
       return;
     }
 
-    setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, existing: retry ? null : firstReview(reviews, item.id) });
-  }, [hydrated, item, reviews, resolved, params.mode, params.run, retry, key, shift, run]);
+    setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, retry, existing: retry ? null : first });
+  }, [hydrated, item, reviews, resolved, params.mode, params.run, asked, key, shift, run]);
 
   if (!item) {
     return (
@@ -93,7 +97,7 @@ export default function ReviewScreen() {
       total={resolved.total}
       shiftDay={resolved.shiftDay}
       run={resolved.run}
-      retry={retry}
+      retry={resolved.retry}
       existing={resolved.existing}
     />
   );

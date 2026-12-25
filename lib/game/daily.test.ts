@@ -7,6 +7,7 @@ import {
   dayIndex,
   dayKey,
   LAUNCH_DAY,
+  linkedDay,
   resolveShift,
   SEASON_DAYS,
   seasonNumber,
@@ -129,6 +130,44 @@ describe('a malformed day', () => {
     expect(dayIndex('2026-02-31')).toBe(dayIndex('2026-03-03'));
     expect(dayIndex('2027-13-01')).toBe(dayIndex('2028-01-01'));
     expect(dailyCases('2026-99-99', makePool(10, 5))).toHaveLength(5);
+  });
+});
+
+describe('linkedDay', () => {
+  const today = '2028-03-01';
+
+  it.each([LAUNCH_DAY, '2027-01-01', '2028-02-29', '2028-02-28', today])('opens %s, a day the game has had', (day) => {
+    expect(linkedDay(day, today)).toBe(day);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a word', 'yesterday'],
+    ['two dates', ['2027-01-01', '2027-01-02']],
+    ['a month and a day that do not exist', '2026-99-99'],
+    ['a leap day in another year', '2027-02-29'],
+    ['a day zero', '2027-01-00'],
+    ['the day before launch', addDays(LAUNCH_DAY, -1)],
+    ['long before launch', '1999-01-01'],
+    ['tomorrow', addDays(today, 1)],
+  ])('means today for %s', (_what, asked) => {
+    expect(linkedDay(asked, today)).toBe(today);
+  });
+
+  it('opens a day after today only if its shift was played, as when the date has gone back', () => {
+    const played = new Set([addDays(today, 1)]);
+    expect(linkedDay(addDays(today, 1), today, played)).toBe(addDays(today, 1));
+    expect(linkedDay(addDays(today, 2), today, played)).toBe(today);
+  });
+
+  it('opens a day before launch only if its shift was played, as when launch day was set later', () => {
+    const before = addDays(LAUNCH_DAY, -1);
+    expect(linkedDay(before, today, new Set([before]))).toBe(before);
+    expect(linkedDay(addDays(LAUNCH_DAY, -2), today, new Set([before]))).toBe(today);
+  });
+
+  it.each(['2026-99-99', '2028-02-30', '2027-01-00'])('means today for %s, even if a save has it', (asked) => {
+    expect(linkedDay(asked, today, new Set([asked]))).toBe(today);
   });
 });
 

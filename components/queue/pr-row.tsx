@@ -17,6 +17,8 @@ import { Platform, View } from 'react-native';
 interface PrRowProps {
   item: GameCase;
   review: Review | null;
+  /** false for a review that earned nothing because the case was reviewed before: the row then shows no number */
+  counted?: boolean;
   /** its review screen */
   href: Href;
   /** a quiet tag on the right for unreviewed rows, e.g. "Up next" */
@@ -27,7 +29,7 @@ interface PrRowProps {
 }
 
 /** One pull request in a list. Before review it shows only what a reviewer would see. */
-export function PrRow({ item, review, href, tag, extra, index }: PrRowProps) {
+export function PrRow({ item, review, counted = true, href, tag, extra, index }: PrRowProps) {
   const verdict = review ? VERDICT[review.verdict] : null;
   const number = changeNumber(item, review);
   const files = item.files.length;
@@ -89,7 +91,7 @@ export function PrRow({ item, review, href, tag, extra, index }: PrRowProps) {
           </Badge>
         ) : null}
         {review ? (
-          <Text className="text-muted-foreground font-mono text-xs">{review.points} pts</Text>
+          <Text className="text-muted-foreground font-mono text-xs">{counted ? `${review.points} pts` : 'No points'}</Text>
         ) : (
           <Icon as={ChevronRight} className="text-muted-foreground size-4" />
         )}

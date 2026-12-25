@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/common/empty-state';
 import { ScreenErrorBoundary } from '@/components/common/error-view';
 import { plural } from '@/components/game/dates';
-import { reviewHref } from '@/components/game/progress';
+import { firstReviewMap, reviewHref } from '@/components/game/progress';
 import { useCountUp } from '@/components/hooks/use-count-up';
 import { ErrorBudget } from '@/components/oncall/error-budget';
 import { continueRun, startRun } from '@/components/oncall/start-run';
@@ -29,7 +29,6 @@ import { CASES, getCase } from '@/lib/game/cases';
 import { ERROR_BUDGET, onCallShareText, onCallState, type OnCallState } from '@/lib/game/oncall';
 import { useGame } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
-import { router } from 'expo-router';
 import { ArrowRight, Hourglass, Inbox, Radio, Shuffle, Siren, Trophy } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
@@ -63,6 +62,11 @@ export default function OnCallScreen() {
     [run, reviews]
   );
 
+  const firsts = React.useMemo(() => firstReviewMap(reviews), [reviews]);
+  // A case removed by an update still counts for the run, but there is nothing left to show in a row.
+  const removed = runReviews.filter((r) => !getCase(r.caseId));
+  const removedPoints = removed.reduce((n, r) => n + (firsts.get(r.caseId) === r ? r.points : 0), 0);
+
   let body: React.ReactNode;
   if (!hydrated) {
     body = <Skeleton className="h-64 w-full" />;
@@ -91,11 +95,25 @@ export default function OnCallScreen() {
           <View className="border-border overflow-hidden rounded-lg border border-b-0">
             {runReviews.map((r) => {
               const c = getCase(r.caseId);
+              // A page earns points only on the first ever attempt, so the rows add up to the points of the run.
+              const counted = firsts.get(r.caseId) === r;
               return c ? (
-                <PrRow key={r.caseId} item={c} review={r} href={reviewHref(c.id, 'oncall', { run: r.run })} />
+                <PrRow
+                  key={r.caseId}
+                  item={c}
+                  review={r}
+                  counted={counted}
+                  extra={counted ? undefined : <Text className="text-muted-foreground text-xs">Seen before</Text>}
+                  href={reviewHref(c.id, 'oncall', { run: r.run })}
+                />
               ) : null;
             })}
           </View>
+          {removed.length ? (
+            <Text className="text-muted-foreground pt-2 text-xs">
+              {`${plural(removed.length, 'pull request')} from this run ${removed.length === 1 ? 'is' : 'are'} no longer in the game. ${removed.length === 1 ? 'It' : 'They'} earned ${removedPoints.toLocaleString('en-US')} pts.`}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </SubPage>

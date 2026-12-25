@@ -29,7 +29,7 @@ export function dayKey(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
-/** The shape of a day everywhere in the game. The save and the report link accept nothing else either. */
+/** The shape of a day everywhere in the game. The save accepts nothing else either. */
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -53,6 +53,17 @@ export function addDays(key: string, delta: number): string {
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(dt.getUTCDate()).padStart(2, '0');
   return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * The day a link asks for, or `today` if that is not a date on the calendar from launch day up to today.
+ * A day outside that range counts too if its shift is in `played`: the local date can go back after a shift,
+ * on a flight over the date line or when a clock is put right, and a shift can have been played before a
+ * launch day that was set later.
+ */
+export function linkedDay(asked: unknown, today: string, played?: { has(day: string): boolean }): string {
+  if (typeof asked !== 'string' || !DAY_KEY.test(asked) || addDays(asked, 0) !== asked) return today;
+  return (asked >= LAUNCH_DAY && asked <= today) || played?.has(asked) ? asked : today;
 }
 
 const LAUNCH_INDEX = dayIndex(LAUNCH_DAY);
