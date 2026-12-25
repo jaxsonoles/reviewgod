@@ -6,7 +6,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { gzipSync } from 'node:zlib';
-import { FOREVER, headersFor, inlineCode, inlineScriptHashes, parseHeaders } from './headers.mjs';
+import { FOREVER, hashOf, headersFor, inlineCode, parseHeaders } from './headers.mjs';
 import { extractHtmlAssets, extractRequiredAssets, toUrl } from './sw_manifest.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -71,14 +71,21 @@ const IMMUTABLE_PATHS = [
 ];
 
 /**
+ * The inline scripts every page has, once each. The build allows whatever inline scripts it finds, so this
+ * list is where someone decides that one may be there.
+ */
+export const INLINE_SCRIPTS = [
+  // Expo Router: tells the bundle that the page was rendered when the game was built.
+  'globalThis.__EXPO_ROUTER_HYDRATE__=true;',
+];
+
+/**
  * What every address must send besides Cache-Control. Written out here and not taken from headers.mjs, so
  * that a header made weaker or lost there fails the check. Changing one on purpose takes both files.
- * @param {string[]} scriptHashes
- * @returns {Record<string, string>}
  */
-const securityHeaders = (scriptHashes) => ({
+const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    `default-src 'self'; ${["script-src 'self'", ...scriptHashes].join(' ')}; style-src 'self' 'unsafe-inline'; ` +
+    `default-src 'self'; ${["script-src 'self'", ...INLINE_SCRIPTS.map(hashOf).sort()].join(' ')}; style-src 'self' 'unsafe-inline'; ` +
     "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
     "frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'",
   'Strict-Transport-Security': 'max-age=31536000',
@@ -87,7 +94,7 @@ const securityHeaders = (scriptHashes) => ({
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
-});
+};
 
 /** @param {string} dist */
 export function checkHeaders(dist) {
@@ -100,17 +107,26 @@ export function checkHeaders(dist) {
   for (const path of NO_CACHE_PATHS) needHeader(path, 'Cache-Control', 'no-cache');
   for (const path of IMMUTABLE_PATHS) needHeader(path, 'Cache-Control', FOREVER);
 
-  const pages = listFiles(dist).filter((f) => f.endsWith('.html'));
-  for (const page of pages) {
-    const [attribute] = inlineCode(readFileSync(join(dist, page), 'utf8')).attributes;
-    need(!attribute, `${page} has code in an attribute, which Content-Security-Policy blocks: ${attribute}`);
+  const files = listFiles(dist).filter((f) => f !== '_headers');
+  for (const page of files.filter((f) => f.endsWith('.html'))) {
+    const { scripts, attributes } = inlineCode(readFileSync(join(dist, page), 'utf8'));
+    need(attributes.length === 0, `${page} has code in an attribute, which Content-Security-Policy blocks: ${attributes[0]}`);
+    const missing = [...INLINE_SCRIPTS];
+    for (const script of scripts) {
+      const at = missing.indexOf(script);
+      need(
+        at !== -1,
+        `${page} has an inline script that is not expected: ${script.trim().slice(0, 100)} ` +
+          '(move it to a file in public/, or add it to INLINE_SCRIPTS in tools/check_dist.mjs on purpose)',
+      );
+      missing.splice(at, 1);
+    }
+    need(missing.length === 0, `${page} does not have the inline script that INLINE_SCRIPTS in tools/check_dist.mjs expects: ${missing[0]}`);
   }
-  // The policy must list the inline scripts that are in the pages now: one more and it allows what nobody
-  // uses, one less and the browser blocks a script. Each page answers with and without .html.
-  const wanted = Object.entries(securityHeaders(inlineScriptHashes(dist)));
-  const addresses = pages.map(toUrl).flatMap((url) => [url, url.replace(/\.html$/, '')]);
+  // Every file, and every page without its .html too.
+  const addresses = files.map(toUrl).flatMap((url) => [url, url.replace(/\.html$/, '')]);
   for (const path of new Set([...NO_CACHE_PATHS, ...IMMUTABLE_PATHS, ...addresses])) {
-    for (const [name, value] of wanted) needHeader(path, name, value);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) needHeader(path, name, value);
   }
   return rules;
 }

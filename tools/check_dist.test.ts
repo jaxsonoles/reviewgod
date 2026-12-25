@@ -7,17 +7,19 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
   BUNDLE_BUDGET, checkBundleSize, checkDist, checkFiles, checkHeaders, checkNoSourceMaps, checkNothingLocal,
-  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, listFiles,
+  checkReferences, checkServiceWorker, checkWebManifest, expectedPages, INLINE_SCRIPTS, listFiles,
 } from './check_dist.mjs';
 import { hashOf, headersFor, parseHeaders, renderHeaders } from './headers.mjs';
 import { writeServiceWorker } from './make_sw.mjs';
+import { prepareDist } from './prepare_dist.mjs';
 
 const ENTRY = '_expo/static/js/web/entry-abc123.js';
 const CSS = '_expo/static/css/global-def456.css';
 const FONT = 'assets/node_modules/@fonts/Mono_400.abc.ttf';
 const PAGES = ['index.html', 'practice.html', 'review/[id].html', 'review/some-case.html', '+not-found.html'];
+const INLINE = INLINE_SCRIPTS.map((s) => `<script type="module">${s}</script>`).join('');
 const page = (body: string) => `<html><head><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
-<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body>${body}<script src="/${ENTRY}" defer></script></body></html>`;
+<link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body>${body}${INLINE}<script src="/${ENTRY}" defer></script></body></html>`;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,7 +41,7 @@ function put(dir: string, files: Record<string, string>) {
   }
 }
 
-const HEADERS = renderHeaders();
+const HEADERS = renderHeaders(INLINE_SCRIPTS.map(hashOf));
 
 /** A small export with a real service worker, made after `changes` are applied. */
 function fakeExport(changes: Record<string, string> = {}): string {
@@ -239,16 +241,35 @@ describe('the Cloudflare Pages _headers file', () => {
     }
   });
 
-  it('must allow exactly the inline scripts that are in the pages', () => {
-    const start = 'globalThis.start=true;';
-    const inline = { 'index.html': '<p>Queue</p>', 'review/a.html': `<script type="module">${start}</script>` };
-    checkHeaders(withHeaders(renderHeaders([hashOf(start)]), inline));
-    expect(() => checkHeaders(withHeaders(HEADERS, inline))).toThrow(hashOf(start));
-    expect(() => checkHeaders(withHeaders(renderHeaders([hashOf('old();')]), inline))).toThrow(hashOf('old();'));
-    expect(() => checkHeaders(withHeaders(renderHeaders([hashOf(start)]), { 'index.html': '<p>Queue</p>' }))).toThrow(hashOf(start));
-    // A rule for one page only must not take its policy away.
-    const weaker = `${renderHeaders([hashOf(start)])}\n/review/*\n  ! Content-Security-Policy\n`;
-    expect(() => checkHeaders(withHeaders(weaker, inline))).toThrow(/^_headers must give \/review\/\S+ Content-Security-Policy: .* \(got none\)$/);
+  it('catches a policy that lists another inline script, or none', () => {
+    for (const hashes of [[], [hashOf('old();')], [...INLINE_SCRIPTS, 'old();'].map(hashOf)]) {
+      expect(() => checkHeaders(withHeaders(renderHeaders(hashes)))).toThrow(/^_headers must give \/ Content-Security-Policy: /);
+    }
+  });
+
+  it('checks every file and every page, with and without .html', () => {
+    const files = { 'favicon.ico': 'ICO', 'about.html': page('About'), [ENTRY]: '1', [FONT]: 'TTF', 'review/a.html': page('A') };
+    checkHeaders(withHeaders(HEADERS, files));
+    for (const path of ['/favicon.ico', '/about.html', '/about', '/review/a', `/${ENTRY}`, `/${FONT}`, '/sw.js', '/sw-register.js', '/manifest.json', '/404.html']) {
+      expect(() => checkHeaders(withHeaders(`${HEADERS}\n${path}\n  ! X-Content-Type-Options\n`, files))).toThrow(
+        `_headers must give ${path} X-Content-Type-Options: nosniff (got none)`,
+      );
+    }
+  });
+
+  it('catches an inline script nobody decided on, although the build allows it by its hash', () => {
+    for (const extra of ['track();', INLINE_SCRIPTS[0]]) {
+      const dir = folder({ '+not-found.html': page('Lost'), 'index.html': page('Queue'), 'about.html': page(`About<script>${extra}</script>`) });
+      prepareDist(dir);
+      expect(readFileSync(join(dir, '_headers'), 'utf8')).toContain(hashOf(extra));
+      expect(() => checkHeaders(dir)).toThrow(`about.html has an inline script that is not expected: ${extra} (move it to a file`);
+    }
+  });
+
+  it('catches a page without the inline script it should have', () => {
+    expect(() => checkHeaders(withHeaders(HEADERS, { 'about.html': '<p>About</p>' }))).toThrow(
+      `about.html does not have the inline script that INLINE_SCRIPTS in tools/check_dist.mjs expects: ${INLINE_SCRIPTS[0]}`,
+    );
   });
 
   it('catches code in an attribute, which no hash can allow', () => {
