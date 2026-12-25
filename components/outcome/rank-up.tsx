@@ -64,7 +64,7 @@ export function RankUp({ rank, open, onOpenChange }: RankUpProps) {
             <Text className="text-muted-foreground text-sm">Promotion</Text>
             <DialogTitle className="text-2xl leading-8 tracking-tight">{rank.title}</DialogTitle>
           </View>
-          <DialogDescription className="text-center text-[15px] leading-6 sm:text-left">{rank.blurb}</DialogDescription>
+          <DialogDescription className="text-center text-[0.9375rem] leading-6 sm:text-left">{rank.blurb}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>

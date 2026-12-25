@@ -46,7 +46,7 @@ function DialogOverlay({
             // On web the content is in a box of its own here, which would grow with the longest word in it. It is
             // as high as the dialog wants to be, so 85% of its height says nothing about the screen. It has to have the
             // limit of the screen itself.
-            web: 'animate-in fade-in-0 fixed cursor-default p-[8px] [&>*]:flex [&>*]:max-h-full [&>*]:max-w-full [&>*]:cursor-auto [&>*]:flex-col',
+            web: 'animate-in fade-in-0 fixed cursor-default px-[24px] py-[8px] [&>*]:flex [&>*]:max-h-full [&>*]:max-w-full [&>*]:cursor-auto [&>*]:flex-col',
           }),
           className
         )}
@@ -132,8 +132,9 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
       aria-level={2}
       className={cn(
         'text-foreground text-lg font-sans-semibold leading-none',
-        // Nothing at the normal text size. With larger text the cross grows over the end of the title.
-        Platform.select({ web: 'pr-[calc(2rem-32px)]' }),
+        // Room for the cross, which grows with the text: it ends 1rem and 16px from the edge of the dialog, and the
+        // title 24px from it. At the normal text size the title keeps the full width.
+        Platform.select({ web: 'pr-[clamp(0px,calc((1rem-16px)*99),calc(1rem-8px))]' }),
         className
       )}
       {...props}

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import licenses from '../content/licenses.json';
 import { rankFor } from '../lib/game/stats';
-import { button, caseWith, dayWith, expect, expectReviewing, growText, isFree, madeReview, savedGame, seed, test, type StoredSave } from './helpers';
+import { button, caseWith, dayWith, expect, expectReviewing, growText, isFree, madeReview, savedGame, seed, setBrowserText, test, type StoredSave } from './helpers';
 
 // Every dialog on low screens: 320×256 is a 1280×1024 window at 400% zoom (WCAG 1.4.10), 844×390 a phone on its side.
 
@@ -19,6 +19,8 @@ interface Kind {
   first: string;
   /** what opened it, and gets the focus back */
   opener: string | null;
+  /** the `sm:max-w-*` of it, in pixels */
+  widest: number;
   /** whether its text needs to scroll at 320×256 */
   long?: true;
   save?: StoredSave;
@@ -42,6 +44,7 @@ const KINDS: Kind[] = [
     what: 'a licence',
     role: 'dialog',
     title: longest,
+    widest: 672,
     buttons: ['Open the original', 'Close'],
     first: 'Licence text',
     opener: `View the ${longest} licence`,
@@ -51,6 +54,7 @@ const KINDS: Kind[] = [
     what: 'a promotion',
     role: 'dialog',
     title: next.title,
+    widest: 448,
     buttons: ['Back to work', 'Close'],
     first: 'Back to work',
     opener: 'See your new rank',
@@ -67,6 +71,7 @@ const KINDS: Kind[] = [
     what: 'the question before a reset',
     role: 'alertdialog',
     title: 'Reset all progress?',
+    widest: 512,
     long: true,
     buttons: ['Keep my progress', 'Reset everything'],
     first: 'Keep my progress',
@@ -77,6 +82,7 @@ const KINDS: Kind[] = [
     what: 'the question before an import',
     role: 'alertdialog',
     title: 'Replace your progress?',
+    widest: 512,
     long: true,
     buttons: ['Keep my progress', 'Replace it'],
     first: 'Keep my progress',
@@ -91,6 +97,7 @@ const KINDS: Kind[] = [
     what: 'the question before a new run',
     role: 'alertdialog',
     title: 'Start a new run?',
+    widest: 512,
     buttons: ['Keep this run', 'Start a new run'],
     first: 'Keep this run',
     opener: 'Start over',
@@ -177,13 +184,25 @@ for (const { width, height } of [{ width: 320, height: 256 }, { width: 844, heig
   }
 }
 
-for (const { width, height, percent } of [{ width: 320, height: 480, percent: 200 }, { width: 568, height: 320, percent: 200 }, { width: 844, height: 390, percent: 150 }]) {
-  test.describe(`with text of ${percent}% on a screen of ${width}×${height}`, () => {
+// `growText` only makes what is in rem larger. In the browser of a player the media queries change too, and a layout for
+// low screens then starts on higher ones, so each size is tried both ways.
+const [ON_PAGE, IN_BROWSER] = [{ how: 'on the page', set: growText }, { how: 'in the browser', set: setBrowserText }];
+for (const { width, height, percent, how, set } of [
+  { width: 320, height: 480, percent: 125, ...IN_BROWSER },
+  { width: 320, height: 480, percent: 200, ...ON_PAGE },
+  { width: 320, height: 480, percent: 200, ...IN_BROWSER },
+  { width: 390, height: 844, percent: 200, ...IN_BROWSER },
+  { width: 568, height: 320, percent: 200, ...ON_PAGE },
+  { width: 568, height: 320, percent: 200, ...IN_BROWSER },
+  { width: 844, height: 390, percent: 150, ...ON_PAGE },
+  { width: 844, height: 390, percent: 150, ...IN_BROWSER },
+]) {
+  test.describe(`with text of ${percent}%, set ${how}, on a screen of ${width}×${height}`, () => {
     test.use({ viewport: { width, height } });
 
     for (const kind of KINDS) {
       test(`${kind.what} can be read and answered`, async ({ page }) => {
-        await growText(page, percent);
+        await set(page, percent);
         const dialog = await opened(page, kind);
         const title = dialog.getByRole('heading', { name: kind.title, exact: true });
         expect(await title.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBe((16 * percent) / 100);
@@ -200,6 +219,12 @@ for (const { width, height, percent } of [{ width: 320, height: 480, percent: 20
         const under = (w: (typeof words)[number]) =>
           cross && w.right > cross.x && w.left < cross.x + cross.width && w.bottom > cross.y && w.top < cross.y + cross.height;
         expect(words.filter(under), 'the title does not run under the cross').toEqual([]);
+        // Nor would a longer one, whose lines are as long as they can be.
+        const lines = await title.evaluate((el) => {
+          const { left, top, right, bottom } = el.getBoundingClientRect();
+          return { left, top, right: right - parseFloat(getComputedStyle(el).paddingRight), bottom };
+        });
+        expect(under(lines), 'a full line of the title ends before the cross').toBeFalsy();
         const about = await dialog.getAttribute('aria-describedby');
         const body = kind.what === 'a licence' ? dialog.getByRole('region', { name: 'Licence text' }) : page.locator(`[id="${about}"]`);
         const seen = await body.evaluate((el) => {
@@ -245,6 +270,64 @@ for (const { width, height, percent } of [{ width: 320, height: 480, percent: 20
     }
   });
 }
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  test.describe(`on a screen of ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport });
+
+    for (const kind of KINDS) {
+      test(`${kind.what} is in the middle of the screen, and no wider than it says`, async ({ page }) => {
+        const dialog = await opened(page, kind);
+        // The box a player sees has a border. The one around it, if there is one, does not count.
+        const { x, y, width, height } = await dialog.evaluate((el) =>
+          [el, ...el.querySelectorAll('*')].find((e) => parseFloat(getComputedStyle(e).borderTopWidth) > 0)!.getBoundingClientRect().toJSON()
+        );
+        expect(width).toBeLessThanOrEqual(kind.widest);
+        // The space on both sides of it.
+        expect(width).toBeLessThanOrEqual(viewport.width - 48);
+        expect(height).toBeLessThanOrEqual(0.85 * viewport.height);
+        expect(Math.abs(x + width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
+        expect(Math.abs(y + height / 2 - viewport.height / 2)).toBeLessThanOrEqual(1);
+      });
+    }
+
+    test('the texts of the dialogs grow with the text size, and their lines stay apart', async ({ page }) => {
+      const styles = (part: Locator) =>
+        part.evaluate((el) => {
+          const { fontSize, lineHeight } = getComputedStyle(el);
+          return { size: parseFloat(fontSize), line: parseFloat(lineHeight) };
+        });
+      for (const [what, text] of [['a licence', licenses[longest as keyof typeof licenses].text.slice(0, 40)], ['a promotion', next.blurb]]) {
+        await setBrowserText(page, 100);
+        const dialog = await opened(page, KINDS.find((k) => k.what === what)!);
+        const body = dialog.getByText(text);
+        const { size, line } = await styles(body);
+        await setBrowserText(page, 200);
+        await expect.poll(() => styles(body), what).toEqual({ size: 2 * size, line: 2 * line });
+      }
+    });
+  });
+}
+
+test('a promotion has no empty strip in it after the screen got lower and its icon went away', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const dialog = await opened(page, KINDS.find((k) => k.what === 'a promotion')!);
+  const about = await dialog.getAttribute('aria-describedby');
+  /** What is left free under the text in the box of the title and the text, and what is needed to scroll. */
+  const waste = () =>
+    page.locator(`[id="${about}"]`).evaluate((el) => {
+      const box = el.parentElement!;
+      const free = box.parentElement!.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      return Math.max(free, el.closest('[role=dialog]')!.scrollHeight - el.closest('[role=dialog]')!.clientHeight);
+    });
+  expect(await waste()).toBeLessThanOrEqual(1);
+  // The icon goes away under 320 pixels.
+  for (const height of [310, 390, 310]) {
+    await page.setViewportSize({ width: 844, height });
+    await expect(dialog.locator('svg').first()).toBeVisible({ visible: height > 320 });
+    await expect.poll(waste, `on a screen ${height} high`).toBeLessThanOrEqual(1);
+  }
+});
 
 test.describe('on a screen with room', () => {
   for (const kind of KINDS) {

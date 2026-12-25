@@ -31,7 +31,7 @@ function AlertDialogOverlay({
         className={cn(
           'absolute bottom-0 left-0 right-0 top-0 z-50 flex items-center justify-center bg-black/50 p-2',
           Platform.select({
-            web: 'animate-in fade-in-0 fixed p-[8px]',
+            web: 'animate-in fade-in-0 fixed px-[24px] py-[8px]',
           }),
           className
         )}
