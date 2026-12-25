@@ -108,6 +108,6 @@ export function commendations(reviews: Review[], all?: GameCase[], o?: { packs?:
 export type EarnedDates = Record<string, number>; // id to the time it was first earned
 export function withEarned(earned: EarnedDates, reviews: Review[], packs: SavedShift[], all?: GameCase[]): EarnedDates;
 export function newlyEarned(before: Commendation[], after: Commendation[]): Commendation[];
-// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the packs of the last 90 days played); earned: EarnedDates (kept for good);
+// store.ts adds: shift: SavedShift | null; openShift(day): void (saves today's pack once); packs: SavedShift[] (the pack of every day opened, kept for good); earned: EarnedDates (kept for good);
 //   onCall: { run: OnCallRun | null; best: { good: number; points: number } | null }; startOnCall(): void; finishOnCall(): void (updates best, keeps run for the summary until the next start)
 ```

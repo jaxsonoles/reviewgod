@@ -63,9 +63,10 @@ export function shiftFor(reviews: readonly Review[], saved: SavedShift | null, d
 export function useShift(): Shift {
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
-  const saved = useGame((s) => s.shift);
   const openShift = useGame((s) => s.openShift);
   const today = useToday();
+  // A day that was opened before has its pack at once, not only after openShift has run.
+  const saved = useGame((s) => (s.shift?.day === today ? s.shift : (s.packs.find((p) => p.day === today) ?? null)));
   React.useEffect(() => {
     if (hydrated) openShift(today);
   }, [hydrated, openShift, today]);

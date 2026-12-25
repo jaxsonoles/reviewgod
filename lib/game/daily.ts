@@ -582,10 +582,12 @@ export function shiftIds(
   all: GameCase[] = CASES,
 ): string[] {
   const known = new Set(all.map((c) => c.id));
-  const ids = saved?.day === day ? saved.ids : [];
-  const kept = [...new Set(ids)].filter((id) => done.has(id) && !known.has(id)).slice(0, DAILY_PACK_SIZE);
+  const ids = saved?.day === day ? [...new Set(saved.ids)].slice(0, DAILY_PACK_SIZE) : [];
+  const kept = ids.filter((id) => done.has(id) && !known.has(id));
   const rest = saved && { ...saved, ids: ids.filter((id) => !kept.includes(id)) };
-  // Without the kept ones, resolveShift fills their slots at the end.
-  const live = resolveShift(day, kept.length > 0 ? rest : saved, all);
-  return [...kept, ...live.slice(0, Math.max(0, live.length - kept.length)).map((c) => c.id)];
+  const out = resolveShift(day, kept.length > 0 ? rest : saved, all)
+    .slice(0, DAILY_PACK_SIZE - kept.length)
+    .map((c) => c.id);
+  for (const id of kept) out.splice(ids.indexOf(id), 0, id);
+  return out;
 }

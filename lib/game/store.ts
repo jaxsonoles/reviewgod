@@ -62,8 +62,6 @@ export interface GameState extends PersistedGameState {
 
 const STORE_NAME = 'got-through-game';
 const STORE_VERSION = 3;
-/** As many days as the uptime strip can show. */
-const MAX_PACKS = 90;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -197,9 +195,23 @@ function sanitizeShift(raw: unknown): SavedShift | null {
 }
 
 function addPack(packs: readonly SavedShift[], pack: SavedShift): SavedShift[] {
-  return [...packs.filter((p) => p.day !== pack.day), pack]
-    .sort((a, b) => (a.day < b.day ? -1 : 1))
-    .slice(-MAX_PACKS);
+  // Kept for good, like the reviews: without its pack, an old unfinished day could count as finished.
+  return [...packs.filter((p) => p.day !== pack.day), pack].sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+
+/** How many of a pack's cases have been reviewed on its day. */
+function played(pack: SavedShift, reviews: Review[]): number {
+  const done = shiftDone(reviews, pack.day);
+  return pack.ids.filter((id) => done.has(id)).length;
+}
+
+/** Both sides' packs. For a day both have, the one with more of that day's reviews in it. */
+function mergePacks(stored: SavedShift[], mine: SavedShift[], reviews: Review[]): SavedShift[] {
+  return mine.reduce((packs, pack) => {
+    const other = packs.find((p) => p.day === pack.day);
+    if (other && (sameIds(other.ids, pack.ids) || played(other, reviews) >= played(pack, reviews))) return packs;
+    return addPack(packs, pack);
+  }, stored);
 }
 
 function sanitizePacks(raw: unknown): SavedShift[] {
@@ -371,10 +383,11 @@ function madeAfter(save: PersistedGameState, cutoff: number): Pick<PersistedGame
   const reviews = save.reviews.filter((r) => r.at > cutoff);
   return {
     reviews,
-    // Packs carry no time. Today's is saved again when the shift is next opened.
+    // Packs carry no time. The one of a shift opened since comes back with that shift.
     packs: [],
-    // Not by date: a new review may have completed one that rests on the replaced reviews.
-    earned: withEarned({}, reviews, []),
+    // Not by date: a new review may have completed one that rests on the replaced reviews. The merge works
+    // out what the reviews that are left have earned.
+    earned: {},
     onCall: { run: run && run.startedAt > cutoff ? run : null, best: null },
   };
 }
@@ -398,17 +411,28 @@ export function mergeSaves(stored: PersistedGameState, mine: PersistedGameState)
     const at = latest(key).editedAt[key];
     if (at !== undefined) editedAt[key] = at;
   }
+  const reviews = mergeReviews(a.reviews, b.reviews);
+  let { shift } = latest('shift');
+  let packs = mergePacks(a.packs, b.packs, reviews);
+  if (shift) {
+    // The shift and its day's pack are one thing: the one more reviews were made in, or else the newer shift.
+    // Only a save from version 2 has a shift without a pack, and stays that way until a day is opened.
+    const { day } = shift;
+    const pack = packs.find((p) => p.day === day);
+    if (pack && played(pack, reviews) > played(shift, reviews)) shift = pack;
+    else if (pack || latest('shift').packs.some((p) => p.day === day)) packs = addPack(packs, shift);
+  }
   return {
-    reviews: mergeReviews(a.reviews, b.reviews),
+    reviews,
     settings: {
       haptics: latest('haptics').settings.haptics,
       theme: latest('theme').settings.theme,
       onboarded: latest('onboarded').settings.onboarded,
     },
-    shift: latest('shift').shift,
-    // For a day both have, the pack from the side with the newer shift.
-    packs: latest('shift') === mine ? b.packs.reduce(addPack, a.packs) : a.packs.reduce(addPack, b.packs),
-    earned: mergeEarned(a.earned, b.earned),
+    shift,
+    packs,
+    // The two sides' reviews can earn one together that neither had.
+    earned: withEarned(mergeEarned(a.earned, b.earned), reviews, packs),
     onCall: {
       run: (b.onCall.run?.startedAt ?? 0) > (a.onCall.run?.startedAt ?? 0) ? b.onCall.run : a.onCall.run,
       best: betterBest(a.onCall.best, b.onCall.best),

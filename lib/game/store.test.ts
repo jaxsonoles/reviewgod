@@ -527,12 +527,87 @@ describe('the packs of past days', () => {
     expect(useGame.getState().packs).toEqual([{ day: first, ids }]);
   });
 
-  it('are kept for ninety days', () => {
-    for (let i = 0; i < 95; i++) useGame.getState().openShift(addDays(first, i));
-    const { packs } = useGame.getState();
-    expect(packs).toHaveLength(90);
-    expect(packs[0].day).toBe(addDays(first, 5));
-    expect(packs[89]).toEqual(useGame.getState().shift!);
+  it('are kept for good, so an unfinished day never turns into a finished one', () => {
+    const { openShift, addReview } = useGame.getState();
+    openShift(first);
+    for (const caseId of ['stray', ...packIds(first).slice(0, 4)]) addReview(makeReview({ caseId, day: first }));
+    for (let i = 1; i <= 100; i++) openShift(addDays(first, i));
+    const { reviews, packs, earned } = useGame.getState();
+    expect(packs).toHaveLength(101);
+    expect(stats(reviews, addDays(first, 100), CASES, { packs }).bestStreak).toBe(0);
+    expect(earned['clean-shift']).toBeUndefined();
+
+    // Nor is the day being opened ever the one left out, when the clock goes back past all the others.
+    openShift(addDays(first, -1));
+    expect(useGame.getState().packs[0]).toEqual(useGame.getState().shift!);
+  });
+
+  it('always include the shift that is kept, also when a stale tab opens one after a reset or import', async () => {
+    for (const imported of [false, true]) {
+      const { raw } = makeMemoryStorage();
+      const one = await openTab(raw);
+      const stale = await openTab(raw);
+      const other = { day: first, ids: CASES.slice(0, 5).map((c) => c.id) };
+      expect(other.ids).not.toEqual(packIds(first));
+      if (imported) {
+        const state = { reviews: [], shift: other, packs: [other], earned: {} };
+        one.getState().importSave(readExport(JSON.stringify({ version: 3, state })) as PersistedGameState);
+      } else {
+        one.getState().reset();
+      }
+      // The stale tab has not heard of it yet, and makes its change a moment later.
+      const at = one.getState().replacedAt + 1;
+      const shift = { day: first, ids: packIds(first) };
+      const merged = mergeSaves(one.getState(), { ...stale.getState(), shift, packs: [shift], editedAt: { shift: at }, replacedAt: 0 });
+      expect(merged.shift).toEqual(shift);
+      expect(merged.packs).toEqual([shift]);
+    }
+  });
+
+  it('of a version 2 shift stay unknown when saves are combined', () => {
+    const old = { ...useGame.getState(), shift: { day: first, ids: packIds(first) }, packs: [] };
+    expect(mergeSaves(old, old).packs).toEqual([]);
+  });
+
+  it('for the current day, are the ones it was played with, and so is the shift', () => {
+    const played = { day: first, ids: ['removed', ...packIds(first).slice(1)] };
+    const dealt = { day: first, ids: packIds(first) };
+    const reviews = played.ids.map((caseId, i) => makeReview({ caseId, day: first, at: 1000 + i }));
+    const base = useGame.getState();
+    const done = { ...base, reviews, shift: played, packs: [played], editedAt: { shift: 1000 } };
+    const newer = { ...base, shift: dealt, packs: [dealt], editedAt: { shift: 2000 } };
+    for (const merged of [mergeSaves(done, newer), mergeSaves(newer, done)]) {
+      expect(merged.shift).toEqual(played);
+      expect(merged.packs).toEqual([played]);
+      expect(mergeSaves(merged, newer)).toEqual(merged);
+    }
+  });
+
+  it('settle at once when only one of the two saves has a pack for its shift', () => {
+    const base = useGame.getState();
+    const old = { ...base, shift: { day: first, ids: ['a'] }, packs: [], editedAt: { shift: 2000 } };
+    const mine = { ...base, shift: { day: first, ids: ['b'] }, packs: [{ day: first, ids: ['b'] }], editedAt: { shift: 1000 } };
+    for (const merged of [mergeSaves(old, mine), mergeSaves(mine, old)]) {
+      expect(merged.packs).toEqual([merged.shift!]);
+      expect(mergeSaves(merged, mine)).toEqual(merged);
+      expect(mergeSaves(merged, old)).toEqual(merged);
+    }
+  });
+
+  it('for an earlier day, are the ones the day was played with', () => {
+    const old = { day: first, ids: [...packIds(first).slice(0, 4), 'gone'] };
+    const played = { day: first, ids: [...packIds(first).slice(0, 4), 'replacement'] };
+    const next = { day: second, ids: packIds(second) };
+    const reviews = played.ids.map((caseId, i) => makeReview({ caseId, day: first, at: 1000 + i }));
+    const base = useGame.getState();
+    const done = { ...base, reviews, shift: played, packs: [played], editedAt: { shift: 2000 } };
+    const stale = { ...base, shift: next, packs: [old, next], editedAt: { shift: 3000 } };
+    for (const merged of [mergeSaves(done, stale), mergeSaves(stale, done)]) {
+      expect(merged.shift).toEqual(next);
+      expect(merged.packs).toEqual([played, next]);
+      expect(mergeSaves(merged, stale)).toEqual(merged);
+      expect(stats(merged.reviews, second, CASES, { packs: merged.packs }).streak).toBe(1);
+    }
   });
 
   it('are combined from two tabs, and do not come back after a reset', async () => {
@@ -600,6 +675,18 @@ describe('earned commendations', () => {
     expect(two.getState().earned).toEqual(all);
   });
 
+  it('are saved when two tabs only earn one together', () => {
+    const tab = (...ids: number[]): PersistedGameState => ({
+      ...useGame.getState(),
+      reviews: ids.map((i) =>
+        makeReview({ caseId: `d${i}`, mode: 'practice', at: i, verdict: 'caught', diagnosisCorrect: true }),
+      ),
+    });
+    const merged = mergeSaves(tab(1, 2, 3), tab(4, 5));
+    expect(merged.earned['root-cause']).toBe(5);
+    expect(mergeSaves(merged, tab(4, 5))).toEqual(merged);
+  });
+
   it('do not come back from a stale tab after a reset, unless earned again', async () => {
     const { raw, map } = makeMemoryStorage();
     const first = await openTab(raw);
@@ -621,6 +708,15 @@ describe('earned commendations', () => {
     await settle();
     expect(savedState(map).earned).toEqual({ 'read-the-red': at });
     expect(stale.getState().earned).toEqual({ 'read-the-red': at });
+  });
+
+  it('are not given for an unfinished shift when a stale tab adds to it after a reset', () => {
+    const day = '2026-12-16';
+    const pack = { day, ids: ['a', 'b', 'c', 'd', 'e'] };
+    const base = useGame.getState();
+    const fresh = { ...base, shift: pack, packs: [pack], replacedAt: 2000, editedAt: { shift: 2100 } };
+    const reviews = ['a', 'b', 'c', 'd', 'stray'].map((caseId, i) => makeReview({ caseId, day, at: 3000 + i }));
+    expect(mergeSaves(fresh, { ...base, reviews }).earned['clean-shift']).toBeUndefined();
   });
 
   it('skip anything in a save that is not a date', () => {

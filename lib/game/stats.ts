@@ -171,7 +171,7 @@ export interface ShiftDay {
 
 /**
  * Every day's shift, and the single source of truth for whether it is finished. Only reviews of the day's
- * own pack count. A day without a saved pack (played before packs were kept, or older than the kept ones)
+ * own pack count. A day without a saved pack (played before packs were kept)
  * goes by number alone, as it did when it was played, so an upgrade never takes back a finished day.
  */
 export function shiftDays(
