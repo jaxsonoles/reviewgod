@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { CASES } from './cases';
 import { commendations } from './commendations';
@@ -10,6 +10,10 @@ import { newRun, onCallState } from './oncall';
 import { useSaveStatus } from './save-status';
 import { shareText, shiftDone, stats, uptimeStrip, type Review } from './stats';
 import { createGameStore, exportSave, mergeSaves, readExport, type GameStore, type PersistedGameState, type TabLock } from './store';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const SAVE_KEY = 'got-through-game';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

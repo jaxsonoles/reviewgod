@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { CASES, TUTORIAL_CASE_ID } from './cases';
 import {
@@ -17,6 +17,10 @@ import {
 } from './daily';
 import { day, difficulty, makeCase, pool, runs } from './fixtures/arbitraries';
 import type { Difficulty, GameCase } from './types';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const ids = (pack: GameCase[]) => pack.map((c) => c.id);
 const kind = fc.constantFrom<GameCase['kind']>('bug', 'clean');

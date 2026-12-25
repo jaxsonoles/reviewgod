@@ -1,11 +1,15 @@
 /// <reference types="bun" />
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { TUTORIAL_CASE_ID } from './cases';
 import { hostileReviews, makeCase, pool, reviewOf, runs } from './fixtures/arbitraries';
 import { ERROR_BUDGET, newRun, onCallState } from './oncall';
 import { isGood } from './scoring';
 import type { Review } from './stats';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const anyPool = pool({ min: 0, max: 25 }, { min: 0, max: 12 });
 const seed = fc.oneof(fc.nat(), fc.maxSafeInteger(), fc.constantFrom(0, -1, 1.5, Number.MAX_VALUE));

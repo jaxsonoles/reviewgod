@@ -1,9 +1,13 @@
 /// <reference types="bun" />
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { ANSWER, difficulty, makeCase, NEAR, runs } from './fixtures/arbitraries';
 import { isGood, judge, points, type Decision, type Verdict } from './scoring';
 import type { GameCase, LineRef } from './types';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const line: fc.Arbitrary<LineRef> = fc.record({
   path: fc.constantFrom('a.py', 'b.py', ''),

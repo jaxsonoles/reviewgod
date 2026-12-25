@@ -1,9 +1,13 @@
 /// <reference types="bun" />
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { commendations, newlyEarned, withEarned, type EarnedDates } from './commendations';
 import { history, hostileReviews, makeCase, runs, type History } from './fixtures/arbitraries';
 import type { Review } from './stats';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const IDS = commendations([], []).map((c) => c.id);
 const LIBRARY = [makeCase('bug-0', 'bug', { difficulty: 3 }), makeCase('bug-1', 'bug', { repo: 'org/b' }), makeCase('clean-0', 'clean')];

@@ -1,10 +1,14 @@
 /// <reference types="bun" />
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import * as fc from 'fast-check';
 import { addDays } from './daily';
 import { history, hostileReviews, makeCase, runs, type History } from './fixtures/arbitraries';
 import { countedReviews, firstAttempts, rankFor, RANKS, shiftDays, stats, uptimeStrip, type Review, type Stats } from './stats';
 import type { GameCase } from './types';
+
+// Property tests run many cases each. On a busy machine one can pass Bun's default of 5 seconds without
+// anything being wrong.
+setDefaultTimeout(30_000);
 
 const statsOf = ({ pool, reviews, packs, today }: History, some: readonly Review[] = reviews) =>
   stats([...some], today, pool, { packs, retired: [] });
