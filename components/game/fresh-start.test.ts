@@ -10,6 +10,7 @@ import {
   createSafePersistStorage,
   exportSave,
   readExport,
+  saveOnLeave,
   syncTabs,
   useGame,
   type KeyedStorage,
@@ -321,6 +322,21 @@ describe('the notes a tab keeps outside the save', () => {
         expect(seen, `reads at ${first} and ${second}`).not.toContain('1 null');
         expect(notes()).toEqual(NONE);
       }
+    });
+
+    it('go when a page comes back that the browser had frozen during the reset', async () => {
+      const page = new EventTarget();
+      const tab = await openWatchedTab({ away: true });
+      saveOnLeave(tab, page, new EventTarget());
+      const other = openTab();
+      await settle();
+      page.dispatchEvent(new Event('pagehide'));
+      other.getState().reset();
+      await settle();
+      expect(notes()).toEqual(KEPT);
+      page.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      await settle();
+      expect(notes()).toEqual(NONE);
     });
 
     it('stay when the save can be read only later on and was reset long ago', async () => {

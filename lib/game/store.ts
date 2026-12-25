@@ -988,8 +988,11 @@ export function saveOnLeave(
   doc: Pick<EventTarget, 'addEventListener'>,
 ): void {
   page.addEventListener('pagehide', () => storageOf(store).setClosing(true));
-  // The page can come back from the browser's back and forward cache.
-  page.addEventListener('pageshow', () => storageOf(store).setClosing(false));
+  // The page can come back from the browser's back and forward cache. In there it did not hear what other tabs stored.
+  page.addEventListener('pageshow', (event) => {
+    storageOf(store).setClosing(false);
+    if ((event as PageTransitionEvent).persisted) void store.persist.rehydrate();
+  });
   doc.addEventListener('visibilitychange', () => {
     if (useSaveStatus.getState().problem) store.setState({});
   });
