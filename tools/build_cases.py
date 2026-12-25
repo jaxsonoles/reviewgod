@@ -4,10 +4,14 @@ People (or models) only write the explanations and point at line numbers. All
 code, dates, messages and links are fetched here from the real commits, and a
 case is rejected if anything it claims does not match them.
 
+The bundle is written only when no files are named. Naming files checks them and
+writes nothing, whatever the other options are.
+
     python tools/build_cases.py                 # build everything
     python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
     python tools/build_cases.py --reshuffle     # build even if it changes shifts already dealt (before launch only)
-    python tools/build_cases.py --check a.json  # validate some annotations
+    python tools/build_cases.py a.json          # validate some annotations
+    python tools/build_cases.py --check a.json  # the same (with no files named: validate all of them)
     python tools/build_cases.py --show a.json   # print the diff with line numbers
     python tools/build_cases.py --blind a.json  # what the player sees, with no answer
     python tools/build_cases.py --split         # bug and clean counts of the bundle as it is, without building
@@ -296,7 +300,7 @@ def main() -> int:
             bad += 1
             print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
     print(f"{len(good)} ok, {bad} rejected")
-    if mode == "--skip-bad" or (mode == "--all" and not bad):
+    if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
         path = ROOT / "content" / "cases.json"
         old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
         season = current_season()

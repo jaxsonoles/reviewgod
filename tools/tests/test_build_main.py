@@ -1,0 +1,244 @@
+"""build_cases.main(): what each way of running the builder writes, prints and returns."""
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fakes
+import build_cases
+import gh
+
+DAILY_TS = "export const LAUNCH_DAY = '2026-12-16';\nexport const SEASON_DAYS = 28;\n"
+OLD_BUNDLE = {"builtAt": "2026-01-01", "cases": []}
+
+
+class MainTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.annotations = self.root / "content" / "annotations"
+        self.annotations.mkdir(parents=True)
+        (self.root / "lib" / "game").mkdir(parents=True)
+        (self.root / "lib" / "game" / "daily.ts").write_text(DAILY_TS, encoding="utf-8")
+        self.bundle = self.root / "content" / "cases.json"
+        self.licences = self.root / "content" / "licenses.json"
+        self.hub = fakes.github()
+        for target, name, value in (
+            (build_cases, "ROOT", self.root), (build_cases, "ANNOTATIONS", self.annotations),
+            (gh, "api", self.hub.api), (gh, "raw", self.hub.raw),
+            (build_cases, "diff_file", fakes.remembered_diffs(self.hub)),
+            (build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")),
+            # The day the season is worked out from. Tests that care set their own.
+            (build_cases, "current_season", lambda: 1),
+        ):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def annotate(self, a, name=None):
+        path = self.annotations / f"{name or a['id']}.json"
+        path.write_text(json.dumps(a), encoding="utf-8")
+        return str(path)
+
+    def keep_old_bundle(self, bundle=OLD_BUNDLE):
+        self.bundle.write_text(json.dumps(bundle), encoding="utf-8")
+        self.licences.write_text("old licences", encoding="utf-8")
+
+    def assert_nothing_written(self, bundle=OLD_BUNDLE):
+        self.assertEqual(json.loads(self.bundle.read_text(encoding="utf-8")), bundle)
+        self.assertEqual(self.licences.read_text(encoding="utf-8"), "old licences")
+
+    def run_main(self, *args):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["build_cases.py", *args]), contextlib.redirect_stdout(out):
+            code = build_cases.main()
+        out.flush()
+        return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+    # Naming files only ever checks them.
+
+    def test_naming_a_file_without_a_mode_checks_it_and_leaves_the_bundle_alone(self):
+        path = self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        code, out = self.run_main(path)
+        self.assertEqual(code, 0)
+        self.assertIn("1 ok, 0 rejected", out)
+        self.assertNotIn("wrote", out)
+        self.assert_nothing_written()
+
+    def test_no_mode_writes_the_bundle_when_files_are_named(self):
+        path = self.annotate(fakes.bug(since=2))
+        for flags in (["--skip-bad"], ["--reshuffle"], ["--reshuffle", "--skip-bad"], ["--check"], ["--show"], ["--blind"]):
+            with self.subTest(flags=flags):
+                self.keep_old_bundle()
+                code, _ = self.run_main(*flags, path)
+                self.assertEqual(code, 0)
+                self.assert_nothing_written()
+
+    def test_naming_a_bad_file_fails_the_same_way_with_or_without_check(self):
+        path = self.annotate(fakes.bug(hint=""))
+        self.keep_old_bundle()
+        self.assertEqual(self.run_main(path), self.run_main("--check", path))
+        code, out = self.run_main(path)
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED click-total-none.json: Bad: hint is missing", out)
+        self.assert_nothing_written()
+
+    # Running with no files builds the bundle.
+
+    def read_bundle(self):
+        return json.loads(self.bundle.read_text(encoding="utf-8"))
+
+    def test_with_no_files_every_annotation_is_built_and_written(self):
+        self.annotate(fakes.bug(since=2))
+        self.annotate(fakes.bug(id="another-case", since=2))
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("2 ok, 0 rejected\nwrote content/cases.json", out)
+        self.assertEqual([c["id"] for c in self.read_bundle()["cases"]], ["another-case", "click-total-none"])
+        self.assertEqual(self.read_bundle()["builtAt"], "2026-12-20")
+        self.assertEqual(list(json.loads(self.licences.read_text(encoding="utf-8"))), [fakes.REPO])
+
+    def test_one_bad_annotation_stops_the_whole_bundle(self):
+        self.annotate(fakes.bug(since=2))
+        self.annotate(fakes.bug(id="broken-case", why=""))
+        self.keep_old_bundle()
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("1 ok, 1 rejected", out)
+        self.assert_nothing_written()
+
+    def test_skip_bad_writes_the_good_ones_and_still_reports_failure(self):
+        self.annotate(fakes.bug(since=2))
+        self.annotate(fakes.bug(id="broken-case", why=""))
+        code, out = self.run_main("--skip-bad")
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED broken-case.json", out)
+        self.assertEqual([c["id"] for c in self.read_bundle()["cases"]], ["click-total-none"])
+
+    def test_check_show_and_blind_never_write_even_with_no_files_named(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        for mode in ("--check", "--show", "--blind"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.run_main(mode)[0], 0)
+                self.assert_nothing_written()
+
+    def test_show_prints_the_fix_and_blind_does_not(self):
+        path = self.annotate(fakes.bug())
+        self.assertIn("--- FIX", self.run_main("--show", path)[1])
+        blind = self.run_main("--blind", path)[1]
+        self.assertIn("--- CHANGE", blind)
+        self.assertNotIn("--- FIX", blind)
+
+    def test_split_reads_the_bundle_and_fetches_nothing(self):
+        self.keep_old_bundle({"cases": [{"repo": "a/b", "pr": None, "difficulty": 2, "files": [], "hiddenFiles": 0, "kind": "clean"}]})
+        code, out = self.run_main("--split")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"a/b +0 +1")
+        self.assertEqual(self.hub.asked, [])
+
+    def test_an_unknown_option_prints_the_usage_and_returns_2(self):
+        for option in ("--help", "--chekc"):
+            with self.subTest(option=option):
+                code, out = self.run_main(option)
+                self.assertEqual(code, 2)
+                self.assertIn("--skip-bad", out)
+                self.assertEqual(self.hub.asked, [])
+
+    # Ids.
+
+    def test_the_id_must_match_the_file_name(self):
+        code, out = self.run_main("--check", self.annotate(fakes.bug(), name="something-else"))
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED something-else.json: Bad: id must match the file name", out)
+
+    def test_an_id_may_be_used_once(self):
+        path = self.annotate(fakes.bug())
+        code, out = self.run_main("--check", path, path)
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED click-total-none.json: Bad: duplicate id", out)
+        self.assertIn("1 ok, 1 rejected", out)
+
+    def test_a_broken_annotation_is_rejected_by_name_and_the_rest_are_still_checked(self):
+        bad = {"not-json": "{", "a-list": "[]", "no-id": "{}", "no-repo": '{"id": "no-repo"}',
+               "bad-commit": json.dumps(fakes.bug(id="bad-commit", original="f" * 40))}
+        for name, text in bad.items():
+            (self.annotations / f"{name}.json").write_text(text, encoding="utf-8")
+        self.annotate(fakes.bug())
+        code, out = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"1 ok, {len(bad)} rejected", out)
+        for name in bad:
+            self.assertIn(f"REJECTED {name}.json", out)
+
+    # Shifts already dealt.
+
+    def test_a_new_case_in_the_current_season_is_refused_with_the_number_to_use(self):
+        self.annotate(fakes.bug(since=3))
+        self.keep_old_bundle()
+        with mock.patch.object(build_cases, "current_season", lambda: 3):
+            code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("NOT WRITTEN", out)
+        self.assertIn("click-total-none", out)
+        self.assertIn('"since": 4', out)
+        self.assert_nothing_written()
+
+    def test_reshuffle_writes_it_anyway(self):
+        self.annotate(fakes.bug(since=1))
+        self.keep_old_bundle()
+        code, _ = self.run_main("--reshuffle")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.read_bundle()["cases"][0]["since"], 1)
+
+    def test_rebuilding_an_unchanged_library_is_allowed_in_any_season(self):
+        self.annotate(fakes.bug(since=1))
+        self.run_main("--reshuffle")
+        with mock.patch.object(build_cases, "current_season", lambda: 9):
+            self.assertEqual(self.run_main()[0], 0)
+
+    def test_a_case_that_is_removed_leaves_its_facts_behind_for_old_saves(self):
+        self.annotate(fakes.bug(id="another-case", since=2))
+        gone = self.annotate(fakes.bug(since=2))
+        self.run_main()
+        Path(gone).unlink()
+        for _ in range(2):  # and they are still there after the next build
+            self.run_main()
+            self.assertEqual(self.read_bundle()["retired"], [
+                {"id": "click-total-none", "repo": fakes.REPO, "kind": "bug", "category": "none-handling",
+                 "difficulty": 1, "daysLive": 12}])
+
+    # Bugs in the builder. Each states what should happen; the marker comes off with the fix.
+
+    @unittest.expectedFailure
+    def test_a_field_that_is_null_is_rejected_and_the_rest_are_still_checked(self):
+        self.annotate(fakes.bug())
+        self.annotate(fakes.bug(id="null-hint", hint=None))
+        code, out = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED null-hint.json", out)
+
+    @unittest.expectedFailure
+    def test_a_file_that_does_not_exist_is_rejected_by_name(self):
+        code, out = self.run_main("--check", str(self.annotations / "typo.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("REJECTED typo.json", out)
+
+    @unittest.expectedFailure
+    def test_the_cases_are_not_replaced_when_their_licences_cannot_be_fetched(self):
+        self.annotate(fakes.bug(since=2))
+        self.keep_old_bundle()
+        del self.hub.responses[f"repos/{fakes.REPO}/license"]
+        with contextlib.suppress(gh.NotFound):
+            self.run_main()
+        self.assert_nothing_written()
+
+
+if __name__ == "__main__":
+    unittest.main()
