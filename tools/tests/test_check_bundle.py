@@ -632,6 +632,24 @@ class UpstreamLicenceTests(BundleCase):
         self.assertEqual(self.online(known=True), [])
         self.assertIn("LICENSE.md", self.online()[0])
 
+    def test_a_branch_with_a_slash_in_its_name_and_a_file_in_a_folder_are_both_found(self):
+        for branch, path in (("release/1.0", "LICENSE.txt"), ("main", "docs/LICENSE.txt"), ("release/1.0", "docs/LICENSE.txt")):
+            url = self.licence["url"] = f"https://github.com/{fakes.REPO}/blob/{branch}/{path}"
+            self.hub.responses[f"repos/{fakes.REPO}/license"] = {"path": path, "html_url": url}
+            self.hub.files = {(fakes.HEAD, path): self.licence["text"], (fakes.HEAD, "NOTICE"): self.licence["notice"]}
+            self.hub.touched = [("NOTICE", fakes.HEAD), (path, fakes.HEAD)]
+            self.hub.history = self.hub.history[-1:]
+            self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] = self.hub.history[0]
+            with self.subTest(branch=branch, path=path):
+                self.assertEqual(self.problems_offline() + self.online() + self.online(known=True), [])
+                with mock.patch.dict(self.licence, {"text": "Other"}):
+                    self.assertRegex(self.online(known=True)[0], "^pallets/click: text is not")
+                self.hub.changed(path, "2026-12-19T00:00:00Z", "Copyright 2027")
+                self.assertEqual(self.online() + self.online(known=True), [])
+
+    def problems_offline(self):
+        return check_bundle.licence_problems(self.licences, self.bundle)
+
     def test_a_project_without_a_licence_file_is_a_problem_and_not_a_crash(self):
         del self.hub.responses[f"repos/{fakes.REPO}/license"]
         self.assertIn("pallets/click: GitHub does not have", self.online()[0])

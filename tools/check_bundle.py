@@ -330,6 +330,13 @@ def online(cases: list[dict], annotations: dict[str, dict], today: dt.date, know
     return out
 
 
+def paths_of(url: str) -> tuple[str, ...]:
+    """The path of a file on GitHub, as its address has it. The name of a branch can have a slash in it, and the address does
+    not say where it ends, so these are all the paths it can be, the longest first."""
+    parts = url.split("/blob/", 1)[1].split("/")
+    return tuple("/".join(parts[i:]) for i in range(1, len(parts)))
+
+
 def was_there(repo: str, paths: tuple[str, ...], text: str, since: dt.datetime | None) -> bool:
     """Whether one of these files had this text on the main branch at some moment since then, or ever."""
     for path in paths:
@@ -349,18 +356,19 @@ def online_licences(licences: dict, today: dt.date, known: set[str] = frozenset(
     since = dt.datetime.combine(today - dt.timedelta(days=MOST_DAYS), dt.time(), dt.timezone.utc)
     out = []
     for repo, have in licences.items():
-        path = have["url"].split("/", 7)[7]
+        files = paths_of(have["url"])
         old = repo in known
         wrong = []
         try:
             if old:
-                now = {"text": build_cases.text_at(repo, "HEAD", path, use_cache=False),
+                texts = (build_cases.text_at(repo, "HEAD", path, use_cache=False) for path in files)
+                now = {"text": next((t for t in texts if t is not None), None),
                        "notice": build_cases.notice_at(repo, "HEAD", use_cache=False)}
             else:
                 now = build_cases.licences([repo])[repo]
                 if have["url"] != now["url"]:
                     wrong.append(f"url is {have['url']!r}, but should be {now['url']!r}")
-            for part, paths in (("text", (path,)), ("notice", build_cases.NOTICES)):
+            for part, paths in (("text", files), ("notice", build_cases.NOTICES)):
                 if have[part] == now[part]:
                     continue
                 # Without a notice there is nothing to look for. The project can have added its first one since.
