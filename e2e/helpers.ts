@@ -315,6 +315,10 @@ export const heading = (page: Page, name: string, level?: number): Locator =>
 
 export const button = (page: Page, name: string): Locator => page.getByRole('button', { name, exact: true });
 
+/** Text the player can see. Screens further back in the history stay in the page, out of sight. */
+export const text = (page: Page, value: string | RegExp, exact = false): Locator =>
+  page.getByText(value, { exact }).filter({ visible: true });
+
 /** A commit title as plain words, the way list rows are announced. */
 export const plainTitle = (title: string): string => (title.split('`').length % 2 === 1 ? title.replaceAll('`', '') : title);
 
@@ -329,11 +333,18 @@ export async function closePromotions(page: Page): Promise<void> {
   await page.addLocatorHandler(back, () => back.click());
 }
 
+/** One more tab of the same browser, sharing its storage with the others. */
+export async function openTab(context: BrowserContext): Promise<Page> {
+  const tab = await context.newPage();
+  await closePromotions(tab);
+  return tab;
+}
+
 /** Opens the queue and waits until the saved progress is on it. */
 export async function openQueue(page: Page): Promise<void> {
   await page.goto('/');
   await expect(heading(page, 'Today’s shift')).toBeVisible();
-  await expect(page.getByText(/^\d of \d reviewed$/)).toBeVisible();
+  await expect(text(page, /^\d of \d reviewed$/)).toBeVisible();
 }
 
 /** Opens one of the four main screens the way a player does, from the tabs or the sidebar. */
@@ -358,7 +369,7 @@ export async function decide(page: Page, item: GameCase, decision: Decision): Pr
   if (decision.type === 'approve') return button(page, 'Approve').click();
   await diffLine(page, item, decision.at).click();
   const { side, line } = decision.at;
-  await expect(page.getByText(`Blocking on ${side === 'old' ? 'removed ' : ''}line ${line}`)).toBeVisible();
+  await expect(text(page, `Blocking on ${side === 'old' ? 'removed ' : ''}line ${line}`)).toBeVisible();
   await button(page, 'Request changes').click();
 }
 
@@ -369,13 +380,13 @@ export async function diagnose(page: Page, item: GameCase, right: boolean): Prom
   await expect(heading(page, q.question)).toBeVisible();
   const pick = right ? q.correct : (q.correct + 1) % q.options.length;
   await page.getByRole('radio', { name: q.options[pick] }).click();
-  await expect(page.getByText(right ? 'Right. +50 points.' : 'Not quite. The green one is what broke.')).toBeVisible();
+  await expect(text(page, right ? 'Right. +50 points.' : 'Not quite. The green one is what broke.')).toBeVisible();
   await button(page, 'See what happened').click();
 }
 
 export async function expectVerdict(page: Page, verdict: Verdict, score: number): Promise<void> {
   await expect(heading(page, HEADLINE[verdict], 1)).toBeVisible();
-  await expect(page.getByText(score > 0 ? `+${score} points` : 'No points this time', { exact: true })).toBeVisible();
+  await expect(text(page, score > 0 ? `+${score} points` : 'No points this time', true)).toBeVisible();
 }
 
 export interface Played extends Planned {
@@ -394,7 +405,7 @@ export async function play(
   await expectReviewing(page, item);
   if (hint) {
     await button(page, 'Ask a teammate').click();
-    await expect(page.getByText(item.hint)).toBeVisible();
+    await expect(text(page, item.hint)).toBeVisible();
   }
   await decide(page, item, decision);
   const asked = (verdict === 'caught' || verdict === 'close') && item.diagnosis !== null;

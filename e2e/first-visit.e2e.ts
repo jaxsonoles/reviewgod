@@ -19,6 +19,7 @@ import {
   savedGame,
   seed,
   test,
+  text,
 } from './helpers';
 
 const tutorial = CASES.find((c) => c.id === TUTORIAL_CASE_ID)!;
@@ -32,15 +33,15 @@ async function startTutorial(page: Page): Promise<void> {
   }
   await expect(heading(page, 'Try one together', 1)).toBeVisible();
   await button(page, 'Start').click();
-  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  await expect(text(page, 'Step 1 of 6')).toBeVisible();
 }
 
 /** A queue nobody has played on: no reviews, no points, no streak, no uptime. */
 async function expectUntouched(page: Page): Promise<void> {
-  await expect(page.getByText('0 of 5 reviewed', { exact: true })).toBeVisible();
-  await expect(page.getByText('0 / 500 pts')).toBeVisible();
-  await expect(page.getByText('0 days', { exact: true })).toBeVisible();
-  await expect(page.getByText('No data yet')).toBeVisible();
+  await expect(text(page, '0 of 5 reviewed', true)).toBeVisible();
+  await expect(text(page, '0 / 500 pts')).toBeVisible();
+  await expect(text(page, '0 days', true)).toBeVisible();
+  await expect(text(page, 'No data yet')).toBeVisible();
   const { state } = await readSave(page);
   expect(state.reviews).toEqual([]);
   expect(state.earned).toEqual({});
@@ -51,19 +52,19 @@ test('a new player reads the introduction, plays the guided review and lands on 
   await startTutorial(page);
   await expectReviewing(page, tutorial);
   await button(page, 'Next').click();
-  await expect(page.getByText('Step 2 of 6')).toBeVisible();
+  await expect(text(page, 'Step 2 of 6')).toBeVisible();
   await button(page, 'Next').click();
-  await expect(page.getByText('Step 3 of 6')).toBeVisible();
+  await expect(text(page, 'Step 3 of 6')).toBeVisible();
 
   await diffLine(page, tutorial, lineFor(tutorial, 'caught')!).click();
-  await expect(page.getByText('Step 4 of 6')).toBeVisible();
+  await expect(text(page, 'Step 4 of 6')).toBeVisible();
   await button(page, 'Request changes').click();
-  await expect(page.getByText('Step 5 of 6')).toBeVisible();
+  await expect(text(page, 'Step 5 of 6')).toBeVisible();
   await diagnose(page, tutorial, true);
 
-  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(text(page, 'Step 6 of 6')).toBeVisible();
   await expect(heading(page, HEADLINE.caught, 1)).toBeVisible();
-  await expect(page.getByText('Tutorial, no points').first()).toBeVisible();
+  await expect(text(page, 'Tutorial, no points').first()).toBeVisible();
   await button(page, 'Open the queue').click();
   await expect(heading(page, 'Queue', 1)).toBeVisible();
   await expectUntouched(page);
@@ -75,10 +76,10 @@ test('a new player reads the introduction, plays the guided review and lands on 
 test('missing the bug in the guided review, with a hint, costs nothing either', async ({ page }) => {
   await startTutorial(page);
   await button(page, 'Ask a teammate').click();
-  await expect(page.getByText(tutorial.hint)).toBeVisible();
+  await expect(text(page, tutorial.hint)).toBeVisible();
   await button(page, 'Approve').click();
   await expect(heading(page, HEADLINE['got-through'], 1)).toBeVisible();
-  await expect(page.getByText('Nothing in this tutorial was saved.')).toBeVisible();
+  await expect(text(page, 'Nothing in this tutorial was saved.')).toBeVisible();
   await button(page, 'Open the queue').click();
   await expectUntouched(page);
 });
@@ -124,7 +125,7 @@ test('the introduction can be read backwards', async ({ page }) => {
   await page.goto('/');
   await expect(button(page, 'Back')).toBeHidden();
   await button(page, 'Next').click();
-  await expect(page.getByText('2 of 4', { exact: true })).toBeVisible();
+  await expect(text(page, '2 of 4', true)).toBeVisible();
   await button(page, 'Back').click();
   await expect(heading(page, 'First day on the team', 1)).toBeVisible();
 });
@@ -141,7 +142,7 @@ test('replaying the tutorial from the You page leaves the save as it was', async
   await openQueue(page);
   await goTo(page, 'You');
   const before = await rawSave(page);
-  await page.getByText('Replay the tutorial').click();
+  await text(page, 'Replay the tutorial').click();
   await expectReviewing(page, tutorial);
   await button(page, 'Approve').click();
   await expect(heading(page, HEADLINE['got-through'], 1)).toBeVisible();
