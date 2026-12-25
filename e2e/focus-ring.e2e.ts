@@ -35,6 +35,8 @@ interface Stop {
   name: string;
   /** false for a text that only a script can focus */
   tab: boolean;
+  /** false after a click, when browsers show no focus on purpose */
+  keyboard: boolean;
   outline: { style: string; width: number; offset: number; colour: Rgba };
   /** the colours under the ring, from the bottom up */
   under: Rgba[];
@@ -50,8 +52,9 @@ function look(page: Page): Promise<Stop | 'again' | null> {
     const seen = ((window as unknown as { seen?: WeakSet<Element> }).seen ??= new WeakSet());
     if (seen.has(el)) return 'again' as const;
     seen.add(el);
-    // Buttons fade between their states. What counts is where that ends.
-    for (let p: HTMLElement | null = el; p; p = p.parentElement) for (const a of p.getAnimations()) if (a instanceof CSSTransition) a.finish();
+    // Buttons and dialogs fade in. What counts is where that ends.
+    for (let p: HTMLElement | null = el; p; p = p.parentElement)
+      for (const a of p.getAnimations()) if (Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish();
 
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgba = (colour: string) => {
@@ -89,7 +92,7 @@ function look(page: Page): Promise<Stop | 'again' | null> {
       box = { left: Math.max(box.left, view.left), top: Math.max(box.top, view.top), right: Math.min(box.right, view.right), bottom: Math.min(box.bottom, view.bottom) };
     }
     const name = (el.getAttribute('aria-label') ?? (el.innerText.trim() || el.tagName)).replace(/\s+/g, ' ').slice(0, 60);
-    return { name, tab: el.tabIndex >= 0, outline: { style: style.outlineStyle, width, offset, colour }, under, cut };
+    return { name, tab: el.tabIndex >= 0, keyboard: el.matches(':focus-visible'), outline: { style: style.outlineStyle, width, offset, colour }, under, cut };
   });
 }
 
@@ -109,12 +112,17 @@ async function checkRings(page: Page): Promise<string[]> {
   const names: string[] = [];
   const problems: string[] = [];
   let nowhere = 0;
+  const startOver = () => page.evaluate(() => Object.assign(window, { seen: new WeakSet() }));
+  await startOver();
   for (let i = 0; i < 300; i++) {
     const stop = await look(page);
     if (stop === 'again') break;
     if (stop === null) {
       // The end of the page. Tab starts over from here.
       if (++nowhere > 2) break;
+    } else if (i === 0 && !stop.keyboard) {
+      // Still on what the test clicked last. Tab comes by here again at the end.
+      await startOver();
     } else if (stop.tab) {
       names.push(stop.name);
       const wrong = problem(stop);
@@ -157,7 +165,8 @@ for (const theme of THEMES) {
       expect(await checkRings(page)).toEqual(expect.arrayContaining(['Skip the tutorial', 'Next']));
     });
 
-    test('the focus shows on every stop of the main screens', async ({ page }) => {
+    test('the focus shows on every stop of the main screens', async ({ page, errors }) => {
+      errors.allow(/404 .*no-such-page/);
       await seed(page, save());
       await openQueue(page);
       await expectTheme(page);

@@ -299,7 +299,8 @@ export function ReviewFlow({ item, mode, pos, total, shiftDay, run, retry, exist
         {topBar}
         <View className="flex-1 flex-row">
           <View className="border-border w-[400px] border-r px-6 pb-5">
-            <ScrollView className="flex-1" contentContainerClassName="pb-6 pt-6">
+            {/* A scroll view cuts off what sticks out. This leaves room for the focus ring at the sides. */}
+            <ScrollView className="-mx-1 flex-1" contentContainerClassName="px-1 pb-6 pt-6">
               {info}
             </ScrollView>
             {actions('panel')}

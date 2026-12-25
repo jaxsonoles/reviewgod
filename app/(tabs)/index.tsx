@@ -37,7 +37,7 @@ export default function QueueScreen() {
 
   const strip = (
     <View className="border-border rounded-lg border px-4 pb-4 pt-3.5">
-      {hydrated ? <UptimeStrip reviews={reviews} packs={packs} today={today} uptime={st.uptime} celebrate={celebrate} /> : <View className="h-40" />}
+      {hydrated ? <UptimeStrip reviews={reviews} packs={packs} today={today} uptime={st.uptime} celebrate={celebrate} /> : <View className="h-48" />}
     </View>
   );
 
