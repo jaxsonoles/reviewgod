@@ -43,6 +43,10 @@ LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220
 # A season counts as dealt this many days before it starts: MARGIN_DAYS in tools/check_schedule.ts, which checks it in CI.
 SEASON_MARGIN_DAYS = 3
 NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
+# A clean case tells what was true on the day it was checked. lib/game/cases.test.ts has the same words.
+ABOUT_NOW = re.compile(r"\b(?:today|currently|to this day)\b|\b(?:is|are) still .*\bmain branch\b", re.I | re.A)
+NOT_THIS_PROJECT = ("Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the bundle "
+                    "can still be built again with --only")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
 
@@ -90,11 +94,21 @@ def parse_hunks(diff: str) -> list[dict]:
     return hunks
 
 
+def not_given(err: gh.NotFound) -> int:
+    """GitHub's answer for a file it did not give: 404 if it is not there, 451 if it is blocked, 422 if it cannot be asked for."""
+    return getattr(err.__cause__, "code", 404)
+
+
+def cannot_download(repo: str, path: str, err: gh.NotFound) -> str:
+    return f"{path} of {repo} cannot be downloaded, because GitHub blocks or refuses it (answer {not_given(err)} for {err})"
+
+
 def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
     try:
         old, new = gh.raw(repo, old_sha, path), gh.raw(repo, new_sha, path)
     except gh.NotFound as err:
-        raise Bad(f"{path} must exist before and after the change") from err
+        raise Bad(f"{path} must exist before and after the change" if not_given(err) == 404
+                  else cannot_download(repo, path, err)) from err
     # Line endings are not part of the change a player reviews, and lines that differ only in them would look the same.
     old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
     with tempfile.TemporaryDirectory() as tmp:
@@ -232,10 +246,52 @@ def names_commit(sha: str, c: dict) -> bool:
     return c["sha"].startswith(sha.lower())
 
 
+def others() -> Iterator[tuple[str, dict]]:
+    """Every annotation there is and every case that was turned down, each with its place. One that cannot be read is left
+    out: that is not the fault of the case that is looked at."""
+    for folder in (ANNOTATIONS, ANNOTATIONS.parent / "rejected"):
+        for p in sorted(folder.glob("*.json")):
+            try:
+                a = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(a, dict):
+                yield f"content/{folder.name}/{p.name}", a
+
+
+def same_change(a: dict) -> str | None:
+    """Why there can be no case about this commit, because there is one or there was, or None. Either hash can be cut short.
+    An annotation with the same id is this one, or a copy of it that someone is working on."""
+    sha = a["original"].lower()
+    for place, b in others():
+        turned_down = place.startswith("content/rejected/")
+        if b.get("repo") != a["repo"] or not is_hash(b.get("original")) or (b.get("id") == a.get("id") and not turned_down):
+            continue
+        other = b["original"].lower()
+        if sha.startswith(other) or other.startswith(sha):
+            return (f"original {a['original']} of {a['repo']} was looked at before and turned down. {place} says why" if turned_down
+                    else f"original {a['original']} of {a['repo']} already has a case: {place}")
+    return None
+
+
+def is_line(x: object) -> bool:
+    """Whether it can point at a line. In Python True == 1.0 == 1, but the bundle would have what the annotation has."""
+    return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("path", "side", "code")) and type(x.get("line")) is int
+
+
+def on_main_now(repo: str, head: str, path: str) -> str:
+    """The file as it is on the main branch."""
+    try:
+        return gh.raw(repo, head, path)
+    except gh.NotFound as err:
+        raise Bad(f"{path} is no longer on the main branch of {repo}" if not_given(err) == 404
+                  else cannot_download(repo, path, err)) from err
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
-    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
+    def check(self, rule: bool | Callable[[], bool], why: str) -> bool:
         need(rule() if callable(rule) else rule, why)
         return True
 
@@ -255,11 +311,10 @@ class ListAll:
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
 
-    def check(self, rule: bool | Callable[[], bool], why: str, shaped: bool | Callable[[], bool] = True) -> bool:
-        """A rule that cannot be looked at, because the field is missing or of another sort, is broken too. `shaped` is for
-        a field of a sort on which the rule means nothing, such as a text in place of a list."""
+    def check(self, rule: bool | Callable[[], bool], why: str) -> bool:
+        """A rule that cannot be looked at, because the field is missing or of another sort, is broken too."""
         try:
-            ok = all(x() if callable(x) else x for x in (shaped, rule))
+            ok = bool(rule() if callable(rule) else rule)
         except (AttributeError, KeyError, IndexError, TypeError):
             ok = False
         return self.shaped(ok, why)
@@ -316,9 +371,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     Only a draft can come back as None, or without its answer and outcome."""
     def links() -> None:
         listed = a.get("links", [])
-        if run.shaped(isinstance(listed, list), "links must be a list"):
+        if run.check(isinstance(listed, list), "links must be a list"):
             for link in listed:
-                run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}")
+                # A list of the two names has the same set of them as an object with the two keys.
+                if not run.check(isinstance(link, dict), f"a link has a label and a url, and nothing else: {link}"):
+                    continue
+                if run.check(lambda: set(link) == {"label", "url"}, f"a link has a label and a url, and nothing else: {link}"):
+                    run.check(isinstance(link["label"], str) and bool(link["label"].strip()), f"the label of a link must be a text that is not empty: {link}")
                 run.check(lambda: link["url"].startswith("https://"), f"bad link {link}")
 
     repo_ok = (run.shaped(isinstance(a.get("repo"), str) and bool(a["repo"].strip()), "repo is missing")
@@ -328,6 +387,11 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     for field, limit in LIMITS.items():
         if run.check(isinstance(a.get(field), str) and bool(a[field].strip()), f"{field} is missing"):
             run.check(len(a[field]) <= limit, f"{field} is {len(a[field])} chars, limit {limit}")
+            run.check("\u2014" not in a[field], f"{field} has an em dash")
+            run.check(a["kind"] != "clean" or not ABOUT_NOW.search(a[field]),
+                      f"{field} of a clean case says what is true now, and can only say what was when it was checked")
+    days_told = re.findall(r"([0-9]+) days", a["happened"]) if isinstance(a.get("happened"), str) else []
+    run.check(a["kind"] != "clean" or not days_told, f"happened of a clean case gives a number of days, and the game shows none: {days_told}")
     # In Python True == 1, so a plain "in" would take true for a number.
     run.check(type(a.get("difficulty")) is int and a["difficulty"] in (1, 2, 3), "difficulty must be 1, 2 or 3")
     since = a.get("since", 1)
@@ -344,20 +408,44 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     options_ok = a["kind"] != "bug" or not isinstance(asked, dict) or run.check(
         isinstance(asked.get("options"), list) and all(isinstance(x, str) for x in asked["options"]),
         f"diagnosis needs a list of three options, each a text: {asked.get('options')!r}")
+    if options_ok and a["kind"] == "bug" and isinstance(asked, dict):
+        options = [x.strip() for x in asked["options"]]
+        run.check(all(options), "diagnosis has an empty option")
+        run.check(len(set(options)) == len(options), f"diagnosis has a repeated option: {asked['options']}")
+    # A text or an object also has a length and can be gone through, so each list is asked to be one.
+    show_ok = run.check(isinstance(a.get("show"), list) and bool(a["show"]), "show must name at least one file")
+    near = a.get("near", [])
+    counted = {} if a["kind"] != "bug" else {
+        "answer": run.check(isinstance(a.get("answer"), list) and 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines"),
+        "near": run.check(isinstance(near, list) and len(near) <= 8, "a bug has at most eight near lines"),
+    }
+    if a["kind"] == "clean":
+        run.check(a.get("answer", []) == [], "clean cases have no answer line")
+        run.check(a.get("near", []) == [], "clean cases have no near lines")
+    lines: dict[str, list[dict]] = {"answer": [], "near": []}
+    for key in lines:
+        for x in a.get(key, []) if counted.get(key) else []:
+            if run.check(is_line(x), f"{key} needs a path, a side and code, each a text, and a line that is a whole number: {x}"):
+                lines[key].append(x)
+    answers = [(x["path"], x["side"], x["line"]) for x in lines["answer"]]
+    for x in lines["near"]:
+        run.check((x["path"], x["side"], x["line"]) not in answers, f"{x['path']}:{x['line']} ({x['side']}) is both an answer and a near line")
+    links()
     orig = None
     if repo_ok and named:
+        taken = same_change(a)
+        run.check(taken is None, taken)
         missing = no_licence_file(repo)
         run.check(missing is None, missing)
         with run.part():
             orig = gh.commit(repo, a["original"])
     if orig is None:
-        links()
         return None
     run.check(names_commit(a["original"], orig), f"original must be a commit hash: {a['original']!r} is the name of a branch or tag")
     one_parent = run.check(len(orig["parents"]) == 1, "original must have one parent")
     src = [f["filename"] for f in orig["files"] if is_source(f["filename"])]
     shown: list[str] = []
-    if run.check(lambda: bool(a["show"]), "show must name at least one file", shaped=isinstance(a["show"], list)):
+    if show_ok:
         if run.shaped(all(isinstance(p, str) for p in a["show"]), "show must name file paths"):
             run.check(len(set(a["show"])) == len(a["show"]), "show names a file twice")
             run.check(set(a["show"]) <= set(src), f"show must be a subset of {src}")
@@ -373,30 +461,29 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     left_out = sorted(set(src) - set(paths))
     if left_out:
         run.note(f"  note {a['id']}: source files not shown: {left_out}")
-    subject = orig["commit"]["message"].split("\n")[0]
+    title = re.sub(r"\s*\(#\d+\)\s*$", "", orig["commit"]["message"].split("\n")[0])
+    run.check(bool(title.strip()), "original has no title: the first line of its message is empty or only a number")
     pr = pull(repo, orig)
     stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
     run.check(stray is None, f"original {stray}")
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
-        "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
+        "title": title,
         "pr": {k: pr[k] for k in ("number", "url", "base")} if pr else None, "original": ref(repo, orig, pr),
         "files": files, "hiddenFiles": hidden, "prompt": a["prompt"], "hint": a["hint"],
         "category": a.get("category"), "difficulty": a["difficulty"], "answer": [], "near": [],
         "diagnosis": None, "happened": a["happened"], "why": a["why"], "lesson": a["lesson"],
         "links": a.get("links", []),
     }
-    links()
     start = moment(case["original"]["date"])
     if a["kind"] == "clean":
-        run.check(not a.get("answer"), "clean cases have no answer line")
         run.check(a.get("category") is None, "clean cases have no category")
         head = None
         if files:
             with run.part():
                 head = held[0] if held else gh.head(repo)
                 for f in files:
-                    now = {x.expandtabs(4).strip() for x in gh.raw(repo, head, f["path"]).split("\n")}
+                    now = {x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")}
                     for h in f["hunks"]:
                         for l in h["lines"]:
                             run.check(l["t"] != "add" or l["s"].strip() in now,
@@ -409,14 +496,8 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
     if a["kind"] != "bug":
         return case
     run.check(lambda: a.get("category") in CATEGORIES, f"category must be one of {sorted(CATEGORIES)}")
-    near = a.get("near", [])
-    counted = {
-        "answer": run.check(lambda: 1 <= len(a["answer"]) <= 4, "a bug needs one to four answer lines",
-                            shaped=isinstance(a.get("answer"), list)),
-        "near": run.check(lambda: len(near) <= 8, "a bug has at most eight near lines", shaped=isinstance(near, list)),
-    }
     for key in ("answer", "near"):
-        for x in a.get(key, []) if counted[key] and files else []:
+        for x in lines[key] if files else []:
             with run.part():
                 find(files, x)
                 case[key].append({"path": x["path"], "side": x["side"], "line": x["line"]})
@@ -442,8 +523,7 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
         if quoted:
             a = type(a)(a, quote=re.sub(r"\s+", " ", a["quote"]).strip())
             run.check(len(a["quote"]) >= 15 and a["quote"] in msg, "quote is not in the fix commit message")
-        has_parent = run.shaped(bool(fix["parents"]), "fix must have a parent")
-        fix_parent = fix["parents"][0]["sha"] if has_parent else None
+        fix_parent = fix["parents"][0]["sha"] if run.check(len(fix["parents"]) == 1, "fix must have one parent") else None
         fix_src = [f["filename"] for f in fix["files"] if is_source(f["filename"])]
         fix_shown = [p for p in fix_src if p in paths] or fix_src
         run.check(bool(fix_shown), "fix touches no source file")
@@ -456,9 +536,13 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
                       'how long either branch had the bug. Use commits of one branch, or set "twoBranches": true and name both '
                       "branches in happened")
         fixed = ref(repo, fix, fix_pr)
+        run.check(bool(fixed["subject"].strip()), "fix has no title: the first line of its message is empty")
         end = moment(fixed["date"])
         run.check(end >= start, "fix is older than the original")
-        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": (end - start).days,
+        days = (end - start).days
+        run.check(all(int(told) == days for told in days_told),
+                  f"happened gives another number of days than the {days} between the change and its fix: {days_told}")
+        case["outcome"] = {"type": a["outcome"], "fix": fixed, "daysLive": days,
                            "quote": a["quote"], "files": []}
         for p in fix_shown if fix_parent else []:
             with run.part():
@@ -484,24 +568,18 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
-def licence_text(repo: str, sha: str, path: str, use_cache: bool = True) -> str:
-    """A licence or notice file with plain line endings. The game shows it word for word, so its encoding is not guessed."""
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """A licence or notice file with plain line endings, or None if there was no such file. One that is there but blocked is
+    refused. The game shows it word for word, so its encoding is not guessed."""
     try:
         return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
     except UnicodeDecodeError as err:
         raise Bad(f"{path} of {repo} is not UTF-8 text (byte 0x{err.object[err.start]:02x} at position {err.start}), and the tools do not "
-                  "guess how to read it. Add no case of this project, and ask in an issue. Cases of the projects that have a licence "
-                  "in the bundle can still be built again with --only") from err
-
-
-def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
-    """The same, or None if there was no such file. One that is there but blocked is an error."""
-    try:
-        return licence_text(repo, sha, path, use_cache)
+                  f"guess how to read it. {NOT_THIS_PROJECT}") from err
     except gh.NotFound as err:
-        if getattr(err.__cause__, "code", 404) != 404:
-            raise
-        return None
+        if not_given(err) == 404:
+            return None
+        raise Bad(f"{cannot_download(repo, path, err)}. {NOT_THIS_PROJECT}") from err
 
 
 def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
@@ -516,8 +594,7 @@ def licence_file(repo: str, use_cache: bool = False) -> dict:
         return gh.api(f"repos/{repo}/license", use_cache=use_cache, trust=lambda found: True)
     except gh.NotFound as err:
         raise Bad(f"GitHub does not have a licence file for {repo}, or does not show it, and the game may not show code without its "
-                  "licence. Add no case of this project, and ask in an issue. Cases of the projects that have a licence in the "
-                  "bundle can still be built again with --only") from err
+                  f"licence. {NOT_THIS_PROJECT}") from err
 
 
 def licensed() -> set[str]:
@@ -542,11 +619,18 @@ def no_licence_file(repo: str) -> str | None:
 
 
 def licence(repo: str, file: dict) -> dict:
-    sha = gh.head(repo)
+    try:
+        sha = gh.head(repo)
+    except gh.NotFound as err:
+        raise Bad(f"GitHub does not give the newest commit of {repo}, so its licence file {file['path']} cannot be downloaded. "
+                  f"{NOT_THIS_PROJECT}") from err
+    text = text_at(repo, sha, file["path"])
+    need(text is not None, f"GitHub names {file['path']} as the licence file of {repo}, but it cannot be downloaded: it is not in "
+         f"the newest commit, {sha}. {NOT_THIS_PROJECT}")
     return {
         "spdx": REPOS[repo],
         "url": file["html_url"],
-        "text": licence_text(repo, sha, file["path"]),
+        "text": text,
         "notice": notice_at(repo, sha),
     }
 
@@ -665,7 +749,7 @@ def replace_only(good: list[dict]) -> int:
         new_texts = dict(sorted({**kept, **added}.items()))
         problems = check_bundle.licence_problems(new_texts, bundle)
     if problems:
-        print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
+        not_written(problems)
         print("If you changed the annotation of another case too, name it as well: --only ID ID")
         return 1
     path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -676,6 +760,10 @@ def replace_only(good: list[dict]) -> int:
         licence_path.write_text(written, encoding="utf-8")
         print("wrote content/licenses.json, because the list of projects or their order changed")
     return 0
+
+
+def not_written(problems: list[str]) -> None:
+    print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
 
 
 def main() -> int:
@@ -705,7 +793,11 @@ def main() -> int:
         for p in paths:
             try:
                 need(p.is_file(), "there is no such file")
-                a = json.loads(p.read_text(encoding="utf-8"))
+                try:
+                    text = p.read_text(encoding="utf-8")
+                except OSError as err:
+                    raise Bad(f"the file cannot be read: {err.strerror}") from err
+                a = json.loads(text)
                 if mode in ("--show", "--blind"):
                     need(isinstance(a, dict), "annotation must be a JSON object")
                     id_ok = isinstance(a.get("id"), str) and a["id"] == p.stem and a["id"] not in ids
@@ -772,6 +864,11 @@ def main() -> int:
                 texts = licences([c["repo"] for c in good])
             except Bad as err:
                 print(f"NOT WRITTEN: {err}")
+                return 1
+            import check_bundle  # here, because it imports this module
+            problems = check_bundle.licence_problems(texts, bundle)
+            if problems:
+                not_written(problems)
                 return 1
             path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
             (ROOT / "content" / "licenses.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False), encoding="utf-8")
