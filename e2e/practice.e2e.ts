@@ -100,21 +100,15 @@ test('every repository in the filter can be reached, down to the last one', asyn
   await trigger.click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitemradio')).toHaveText(['All repositories', ...repos]);
-  // The menu stays on the screen, and each option scrolls into it.
-  const screen = page.viewportSize()!;
-  const box = (await menu.boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
-  const list = (await menu.getByRole('menuitemradio').first().locator('xpath=ancestor::*[contains(@style, "max-height")]').boundingBox())!;
-  for (const repo of repos) {
-    const option = menu.getByRole('menuitemradio', { name: repo, exact: true });
-    await option.scrollIntoViewIfNeeded();
-    const at = (await option.boundingBox())!;
-    expect(at.y, `${repo} can be scrolled into the menu`).toBeGreaterThanOrEqual(list.y - 1);
-    expect(at.y + at.height, `${repo} can be scrolled into the menu`).toBeLessThanOrEqual(list.y + list.height + 1);
-  }
-
+  // Scrolled by hand, since a script can also scroll a box that a player cannot.
   const last = repos.at(-1)!;
+  await menu.getByRole('menuitemradio').first().hover();
+  await page.mouse.wheel(0, 5000);
+  await expect(menu.getByRole('menuitemradio', { name: last, exact: true })).toBeInViewport({ ratio: 0.9 });
+  await page.mouse.wheel(0, -5000);
+  await expect(menu.getByRole('menuitemradio').first()).toBeInViewport({ ratio: 0.9 });
+  await expect(menu).toBeInViewport({ ratio: 0.99 });
+
   await menu.getByRole('menuitemradio', { name: last, exact: true }).click();
   await expect(rows(page)).toHaveCount(CASES.filter((c) => c.repo === last).length);
 });
