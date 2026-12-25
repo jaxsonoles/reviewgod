@@ -115,6 +115,26 @@ test('a page reviewed before the run earns nothing, and the rows add up to the p
   await expect(row(page, fresh).getByText('Seen before')).toBeHidden();
 });
 
+test('a page of the run that is no longer in the game is named under the rows, with its points', async ({ page }) => {
+  const seen = caseWith(['caught', 'got-through']);
+  const fresh = caseWith(['clean-approve']);
+  const onCall = { day: TODAY, mode: 'oncall', run: 'run-1' } as const;
+  const kept = madeReview(fresh, 'clean-approve', onCall);
+  const gone = { ...kept, caseId: 'case-from-an-older-version' };
+  await seed(
+    page,
+    savedGame({
+      reviews: [madeReview(seen, 'got-through', { day: TODAY, mode: 'practice' }), madeReview(seen, 'caught', onCall), kept, gone],
+      onCall: { run: { id: 'run-1', startedAt: 1, order: [seen.id, fresh.id, gone.caseId, ...CASES.map((c) => c.id)] }, best: null },
+    })
+  );
+  await page.goto('/oncall');
+  await expect(text(page, `3 pages handled, 3 went well, ${kept.points + gone.points} points from first attempts.`)).toBeVisible();
+  await expect(row(page, seen).getByText('0 pts', { exact: true })).toBeVisible();
+  await expect(row(page, fresh).getByText(`${kept.points} pts`, { exact: true })).toBeVisible();
+  await expect(text(page, `1 pull request from this run is no longer in the game. It earned ${gone.points} pts.`)).toBeVisible();
+});
+
 test('a run can be left and picked up at the same page, with the same budget', async ({ page }) => {
   await seed(page, savedGame());
   await page.goto('/oncall');

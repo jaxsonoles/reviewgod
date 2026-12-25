@@ -64,6 +64,9 @@ export default function OnCallScreen() {
   );
 
   const firsts = React.useMemo(() => firstReviewMap(reviews), [reviews]);
+  // A case removed by an update still counts for the run, but there is nothing left to show in a row.
+  const removed = runReviews.filter((r) => !getCase(r.caseId));
+  const removedPoints = removed.reduce((n, r) => n + (firsts.get(r.caseId) === r ? r.points : 0), 0);
 
   let body: React.ReactNode;
   if (!hydrated) {
@@ -106,6 +109,11 @@ export default function OnCallScreen() {
               ) : null;
             })}
           </View>
+          {removed.length ? (
+            <Text className="text-muted-foreground pt-2 text-xs">
+              {`${plural(removed.length, 'pull request')} from this run ${removed.length === 1 ? 'is' : 'are'} no longer in the game. ${removed.length === 1 ? 'It' : 'They'} earned ${removedPoints.toLocaleString('en-US')} pts.`}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </SubPage>
