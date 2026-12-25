@@ -458,6 +458,29 @@ class BugCaseTests(BuildCase):
                 self.rejects(a, why)
                 self.assertEqual(self.hub.asked, [])
 
+    def test_a_known_key_is_only_suggested_when_it_is_close_and_can_be_used_there(self):
+        for a, key, meant in (
+            *((bug(), k, m) for k, m in (("nears", "near"), ("link", "links"), ("twobranches", "twoBranches"), ("twoBranch", "twoBranches"),
+                                         ("answers", "answer"), ("qoute", "quote"), ("Hint", "hint"), ("prompts", "prompt"),
+                                         ("note", None), ("season", None), ("lines", None), ("reason", None), ("source", None),
+                                         ("licence", None), ("number", None), ("sides", None), ("", None))),
+            # Without a kind it can be any of them.
+            ({k: v for k, v in bug().items() if k != "kind"}, "answers", "answer"),
+            *((clean(), k, m) for k, m in (("answers", None), ("nears", None), ("quotes", None), ("diagnosys", None), ("fixs", None),
+                                           ("outcomes", None), ("categorys", None), ("link", "links"), ("prompts", "prompt"))),
+        ):
+            with self.subTest(kind=a.get("kind"), key=key):
+                self.assertEqual(build_cases.unknown_keys({**a, key: "x"}), [f"unknown key {key!r}" + (f" (did you mean {meant!r}?)" if meant else "")])
+        line = bug()["answer"][0]
+        for key, hint in (("sides", " (did you mean 'side'?)"), ("lines", " (did you mean 'line'?)"), ("near", ""), ("answer", "")):
+            with self.subTest(key=key, where="answer"):
+                self.assertEqual(build_cases.unknown_keys(bug(answer=[{**line, key: "x"}])), [f"unknown key {key!r} in answer{hint}"])
+
+    def test_the_fields_a_clean_case_omits_are_the_ones_in_the_curation_guide(self):
+        guide = (build_cases.ROOT / "docs" / "CURATION.md").read_text(encoding="utf-8")
+        listed = re.search(r"^- Clean cases: omit (.+?)\. ", guide, re.M)[1]
+        self.assertEqual(sorted(re.findall(r"`(\w+)`", listed)), sorted(build_cases.NOT_IN_CLEAN))
+
     def test_a_link_has_a_label_and_nothing_is_asked_for_before_that_is_known(self):
         for label in ("", " \n", None, 5, ["Issue"]):
             with self.subTest(label=label):

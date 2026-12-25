@@ -57,6 +57,8 @@ ANNOTATION_KEYS = {
 LINE_KEYS = {"path", "side", "line", "code"}
 LINK_KEYS = {"label", "url"}
 DIAGNOSIS_KEYS = {"question", "options", "correct"}
+# What a clean case omits, as docs/CURATION.md says. Such a key is known, but it is never the one that was meant.
+NOT_IN_CLEAN = {"fix", "outcome", "answer", "near", "quote", "category", "diagnosis"}
 
 
 class Bad(Exception):
@@ -289,9 +291,13 @@ def is_line(x: object) -> bool:
 
 
 def unknown_key(key: str, known: set[str], where: str = "") -> str:
-    """Message for a key the builder does not know, with the closest known key if one is close."""
+    """Message for a key the builder does not know, with the one of the known keys that was probably meant, if there is one.
+    Capitals do not count. A known key is close when it has the same letters in another order (qoute), or when more than four in
+    five of the letters of both are the same and in the same order: difflib gives nears and near 0.89, twoBranch and twoBranches
+    0.9. A wrong hint is worse than none, so lines and links, which are 0.8, are not close, and note and quote are not at 0.67."""
     by_lower = {k.lower(): k for k in sorted(known)}
-    close = difflib.get_close_matches(key.lower(), list(by_lower), n=1, cutoff=0.6)
+    close = [k for k in by_lower if sorted(k) == sorted(key.lower())] \
+        or difflib.get_close_matches(key.lower(), list(by_lower), n=1, cutoff=0.81)
     place = f" in {where}" if where else ""
     hint = f" (did you mean {by_lower[close[0]]!r}?)" if close else ""
     return f"unknown key {key!r}{place}{hint}"
@@ -300,7 +306,8 @@ def unknown_key(key: str, known: set[str], where: str = "") -> str:
 def unknown_keys(a: dict) -> list[str]:
     """Every key in an annotation, or in its lines, links or diagnosis, that the builder does not know. The only place that looks
     for them: examine() refuses what is found here, and so does check_bundle.py for an annotation that is in the bundle."""
-    out = [unknown_key(k, ANNOTATION_KEYS) for k in sorted(set(a) - ANNOTATION_KEYS)]
+    usable = ANNOTATION_KEYS - NOT_IN_CLEAN if a.get("kind") == "clean" else ANNOTATION_KEYS
+    out = [unknown_key(k, usable) for k in sorted(set(a) - ANNOTATION_KEYS)]
     if a.get("kind") == "bug":
         for key in ("answer", "near"):
             if isinstance(a.get(key), list):
