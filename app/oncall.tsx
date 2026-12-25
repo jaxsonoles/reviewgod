@@ -104,7 +104,7 @@ export default function OnCallScreen() {
                   review={r}
                   counted={counted}
                   extra={counted ? undefined : <Text className="text-muted-foreground text-xs">Seen before</Text>}
-                  href={reviewHref(c.id, 'oncall', { run: r.run })}
+                  href={reviewHref(c.id, 'oncall')}
                 />
               ) : null;
             })}

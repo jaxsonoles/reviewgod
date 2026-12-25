@@ -4,10 +4,11 @@ People (or models) only write the explanations and point at line numbers. All
 code, dates, messages and links are fetched here from the real commits, and a
 case is rejected if anything it claims does not match them.
 
-The bundle is written only when no files are named. Naming files checks them and
-writes nothing, whatever the other options are.
+The bundle is written only when no files are named, or by --only, which takes ids.
+Naming files checks them and writes nothing, whatever the other options are.
 
     python tools/build_cases.py                 # build everything
+    python tools/build_cases.py --only ID ID    # build only these cases again and leave the others as they are in the bundle
     python tools/build_cases.py --skip-bad      # same, leaving rejected cases out (work in progress)
     python tools/build_cases.py --reshuffle     # build even if it changes shifts already dealt (before launch only)
     python tools/build_cases.py a.json          # validate some annotations
@@ -25,6 +26,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 import gh
@@ -36,6 +38,9 @@ CATEGORIES = {"none-handling", "edge-case", "wrong-condition", "type-mismatch", 
               "error-handling", "api-contract", "concurrency", "performance", "encoding-parsing"}
 CONTEXT = 12
 LIMITS = {"prompt": 420, "hint": 180, "happened": 520, "why": 620, "lesson": 220}
+# A season counts as dealt this many days before it starts: MARGIN_DAYS in tools/check_schedule.ts, which checks it in CI.
+SEASON_MARGIN_DAYS = 3
+NOTICES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 
 
@@ -140,6 +145,11 @@ def pull(repo: str, c: dict) -> dict | None:
     def merged_here(p: dict) -> bool:
         return bool(p.get("merged_at")) and p["base"]["repo"]["full_name"].lower() == repo.lower()
 
+    def on_main(p: dict) -> bool:
+        """Whether it put this very commit on the main branch. The name must be exact: some projects have a master next to
+        their main, and one that renamed the branch is asked with one request more."""
+        return p.get("merge_commit_sha") == c["sha"] and p["base"]["ref"] == p["base"]["repo"].get("default_branch")
+
     try:
         listed = [p for p in gh.api(f"repos/{repo}/commits/{c['sha']}/pulls") if merged_here(p)]
     except gh.NotFound:
@@ -164,7 +174,7 @@ def pull(repo: str, c: dict) -> dict | None:
     if not found:
         found = next((p for p in listed if p.get("merge_commit_sha") == c["sha"]), listed[0] if listed else None)
     return {"number": found["number"], "url": found["html_url"], "base": found["base"]["ref"],
-            "merged_at": found["merged_at"]} if found else None
+            "merged_at": found["merged_at"], "on_main": on_main(found)} if found else None
 
 
 def branch(pr: dict) -> str:
@@ -176,6 +186,34 @@ def names(text: str, branch_name: str) -> bool:
     """Whether the text has the branch as a name of its own: "remained", main.py and release/main do not name main,
     and 3.1.2 does not name 3.1. A full stop that ends the sentence may follow."""
     return re.search(rf"(?<![\w./-]){re.escape(branch_name)}(?![\w/-]|\.\w)", text) is not None
+
+
+def not_merged(repo: str, c: dict, pr: dict | None, two_branches: bool) -> str | None:
+    """Why the project may never have accepted this commit, or None if it did.
+
+    GitHub shows the commits of forks and of pull requests that were never merged under the address of the project too,
+    so that a commit is found there proves nothing. It must be in the history of the main branch, or for a case marked
+    twoBranches in that of the branch its pull request was merged into. That a pull request lists the commit is not
+    enough: when it was squashed, its own commits are on no branch.
+    """
+    if pr and pr["on_main"]:
+        return None
+    branches = ["HEAD"] + ([pr["base"]] if pr and two_branches else [])
+
+    def has_it(found: dict) -> bool:
+        return found.get("status") in ("ahead", "identical")
+
+    for name in branches:
+        try:
+            # A commit that is in a branch stays there, so that answer can come from the cache. One that is not may be merged
+            # later. The first page also has the diff of up to 300 files, which can be megabytes. The status is on every page.
+            found = gh.api(f"repos/{repo}/compare/{c['sha']}...{urllib.parse.quote(name, safe='')}", trust=has_it, per_page=1, page=2)
+        except gh.NotFound:  # the branch was deleted, or the two have no commit in common
+            continue
+        if has_it(found):
+            return None
+    return (f"{c['sha']} was never merged into {' or '.join(['the main branch', *branches[1:]])} of {repo}. GitHub also shows "
+            "commits of forks and of pull requests that were not merged. Use the commit that is in the history of the branch")
 
 
 def moment(date: str) -> dt.datetime:
@@ -210,6 +248,8 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
         print(f"  note {a['id']}: source files not shown: {left_out}")
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
+    stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
+    need(stray is None, f"original {stray}")
     case = {
         "id": a["id"], "kind": a["kind"], "since": since, "repo": repo, "license": REPOS[repo],
         "title": re.sub(r"\s*\(#\d+\)\s*$", "", subject),
@@ -261,6 +301,8 @@ def build(a: dict, held: tuple[str, dt.datetime] | None = None) -> dict:
     shown = [p for p in fix_src if p in a["show"]] or fix_src
     need(bool(shown), "fix touches no source file")
     fix_pr = pull(repo, fix)
+    stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
+    need(stray is None, f"fix {stray}")
     if pr and fix_pr and branch(pr) != branch(fix_pr):
         need(a.get("twoBranches") is True and all(names(a["happened"], p["base"]) for p in (pr, fix_pr)),
              f"the change was merged into {pr['base']} and the fix into {fix_pr['base']}, so the days between them are not "
@@ -340,6 +382,8 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
     hidden = len(orig.get("files", [])) - len(files)
     subject = orig["commit"]["message"].split("\n")[0]
     pr = pull(repo, orig)
+    stray = not_merged(repo, orig, pr, a.get("twoBranches") is True)
+    check(stray is None, f"original {stray}")
     case_id = a.get("id") if isinstance(a.get("id"), str) and a["id"] else fallback_id
     prompt = a["prompt"] if isinstance(a.get("prompt"), str) and a["prompt"].strip() else "(no prompt yet)"
     case = {
@@ -416,6 +460,8 @@ def draft(a: dict, fallback_id: str, errors: list[str]) -> dict | None:
         shown = [p for p in fix_src if p in shown_paths] or fix_src
         has_fix_src = check(bool(shown), "fix touches no source file")
         fix_pr = pull(repo, fix)
+        stray = not_merged(repo, fix, fix_pr, a.get("twoBranches") is True)
+        check(stray is None, f"fix {stray}")
         if pr and fix_pr and branch(pr) != branch(fix_pr):
             happened = a.get("happened") if isinstance(a.get("happened"), str) else ""
             check(a.get("twoBranches") is True and all(names(happened, p["base"]) for p in (pr, fix_pr)),
@@ -455,25 +501,32 @@ def show(case: dict, blind: bool = False) -> None:
                     print(f"{l['o'] or '':>6} {l['n'] or '':>6} {dict(ctx=' ', add='+', **{'del': '-'})[l['t']]} {l['s']}")
 
 
+def text_at(repo: str, sha: str, path: str, use_cache: bool = True) -> str | None:
+    """The file with plain line endings, or None if there was none. One that is there but blocked is an error."""
+    try:
+        return gh.raw(repo, sha, path, use_cache=use_cache).replace("\r\n", "\n")
+    except gh.NotFound as err:
+        if getattr(err.__cause__, "code", 404) != 404:
+            raise
+        return None
+
+
+def notice_at(repo: str, sha: str, use_cache: bool = True) -> str | None:
+    texts = (text_at(repo, sha, name, use_cache) for name in NOTICES)
+    return next((t for t in texts if t is not None), None)
+
+
 def licences(repos: list[str]) -> dict:
     out = {}
     for repo in sorted(set(repos)):
-        res = gh.api(f"repos/{repo}/license")
+        # Not from the cache: the file can have been moved, or the branch in its address renamed, since the last build.
+        res = gh.api(f"repos/{repo}/license", use_cache=False)
         sha = gh.head(repo)
-        text = gh.raw(repo, sha, res["path"])
-        notice = None
-        for name in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
-            try:
-                notice = gh.raw(repo, sha, name).replace("\r\n", "\n")
-                break
-            except gh.NotFound as err:
-                if getattr(err.__cause__, "code", 404) != 404:
-                    raise
         out[repo] = {
             "spdx": REPOS[repo],
             "url": res["html_url"],
-            "text": text.replace("\r\n", "\n"),
-            "notice": notice,
+            "text": gh.raw(repo, sha, res["path"]).replace("\r\n", "\n"),
+            "notice": notice_at(repo, sha),
         }
     return out
 
@@ -503,7 +556,8 @@ def split(cases: list[dict]) -> list[str]:
 
 
 def current_season() -> int:
-    """The newest season any player is in right now, worked out as in lib/game/daily.ts."""
+    """The newest season that counts as dealt: the one any player is in, or will be in SEASON_MARGIN_DAYS days, worked out
+    as in lib/game/daily.ts. A new case needs a later one."""
     source = (ROOT / "lib" / "game" / "daily.ts").read_text(encoding="utf-8")
     launch = re.search(r"LAUNCH_DAY = '(\d{4}-\d\d-\d\d)'", source)
     length = re.search(r"SEASON_DAYS = (\d+)", source)
@@ -511,15 +565,8 @@ def current_season() -> int:
     # A day starts first at UTC+14. Players there are dealt a new season while the build machine
     # may still be on the day before, so the season is taken from their date.
     earliest = dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date()
-    days = (earliest - dt.date.fromisoformat(launch[1])).days
+    days = (earliest - dt.date.fromisoformat(launch[1])).days + SEASON_MARGIN_DAYS
     return days // int(length[1]) + 1
-
-
-def reshuffled(old: list[dict], new: list[dict], season: int) -> list[str]:
-    """Cases whose `since` would change shifts that players have already been dealt."""
-    before = {c["id"]: c.get("since", 1) for c in old}
-    return [c["id"] for c in new
-            if before.get(c["id"], season + 1) != c["since"] and min(c["since"], before.get(c["id"], c["since"])) <= season]
 
 
 def retired(old: dict, cases: list[dict]) -> list[dict]:
@@ -532,15 +579,87 @@ def retired(old: dict, cases: list[dict]) -> list[dict]:
     return [c for i, c in sorted(facts.items()) if i not in active]
 
 
+def dealt_otherwise(old: list[dict], new: list[dict], season: int, only: bool = False) -> list[str]:
+    """Which of these cases would change shifts that players may already have, up to this season, and why. A case built by
+    --only may not go to another season at all. lib/game/daily.ts deals a season from the id, `since`, `kind` and
+    `difficulty` of its cases."""
+    before = {c["id"]: c for c in old}
+    out = []
+    for c in new:
+        was = before.get(c["id"])
+        if was is None:
+            if c["since"] <= season:
+                out.append(f'{c["id"]} is new and would join a season already dealt. Give it "since": {season + 1} or later')
+            continue
+        for key in ("since", "kind", "difficulty"):
+            have = was.get(key, 1) if key == "since" else was[key]
+            if have == c[key]:
+                continue
+            if min(c["since"], was.get("since", 1)) <= season:
+                out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. That changes shifts "
+                           "players may already have. Put it back, or ask in an issue")
+            elif only and key == "since":
+                out.append(f"{c['id']} had {key} {have} and now has {c[key]}, which decides when it is dealt. "
+                           "Ask in an issue first. If it must change, build everything: python tools/build_cases.py")
+    return out
+
+
+def replace_only(good: list[dict]) -> int:
+    """Write the bundle with these cases in it and every other case as it was. The other annotations are read, to see
+    that the result is what they make, but their projects are not asked for anything."""
+    # Here, because check_bundle imports this module.
+    import check_bundle
+    path, licence_path = ROOT / "content" / "cases.json", ROOT / "content" / "licenses.json"
+    try:
+        old, texts = (json.loads(p.read_text(encoding="utf-8")) for p in (path, licence_path))
+    except (OSError, ValueError) as err:
+        print(f"NOT WRITTEN: --only needs the two files as they are on master, and one cannot be read ({err}). "
+              f"Take content/{path.name} and content/{licence_path.name} from the newest master, and run this again.")
+        return 1
+    ids = {c["id"] for c in good}
+    # The order of a full build, which reads the annotations by file name.
+    cases = sorted([*(c for c in old["cases"] if c["id"] not in ids), *good], key=lambda c: f"{c['id']}.json")
+    bundle = {"builtAt": dt.date.today().isoformat(), "cases": cases, "retired": retired(old, cases)}
+    problems = dealt_otherwise(old["cases"], good, current_season(), only=True)
+    problems += check_bundle.offline(bundle, check_bundle.read_annotations(ANNOTATIONS))[0]
+    if not problems:
+        repos = {c["repo"] for c in cases}
+        added = licences(sorted(repos - set(texts)))
+        kept = {r: t for r, t in texts.items() if r in repos}
+        new_texts = dict(sorted({**kept, **added}.items()))
+        problems = check_bundle.licence_problems(new_texts, bundle)
+    if problems:
+        print("\n".join(["NOT WRITTEN: the bundle would not be right:", *(f"  - {p}" for p in problems)]))
+        print("If you changed the annotation of another case too, name it as well: --only ID ID")
+        return 1
+    path.write_text(json.dumps(bundle, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"wrote content/cases.json: {len(good)} of {len(cases)} cases built again, the others are as they were")
+    # The text and not the values: two objects with the same keys in another order are equal in Python.
+    written = json.dumps(new_texts, indent=1, ensure_ascii=False)
+    if licence_path.read_text(encoding="utf-8") != written:
+        licence_path.write_text(written, encoding="utf-8")
+        print("wrote content/licenses.json, because the list of projects or their order changed")
+    return 0
+
+
 def main() -> int:
     args = sys.argv[1:]
     reshuffle = "--reshuffle" in args
     args = [a for a in args if a != "--reshuffle"]
     sys.stdout.reconfigure(encoding="utf-8")
     mode = args.pop(0) if args and args[0].startswith("--") else "--all"
-    if mode not in ("--all", "--skip-bad", "--check", "--show", "--blind", "--split"):
+    if mode == "--only":
+        args = [a for a in args if a != "--only"]
+    if mode not in ("--all", "--only", "--skip-bad", "--check", "--show", "--blind", "--split") \
+            or (mode == "--only" and (reshuffle or not args or any(a.startswith("-") for a in args))):
         print(__doc__)
         return 2
+    if mode == "--only":
+        named = [a for a in args if not re.fullmatch(r"[A-Za-z0-9_-]+", a)]
+        if named:
+            print(f"--only takes the id of a case, which is the name of its file without .json. This is not one: {', '.join(named)}")
+            return 2
+        args = [str(ANNOTATIONS / f"{a}.json") for a in dict.fromkeys(args)]
     if mode == "--split":
         print("\n".join(split(json.loads((ROOT / "content" / "cases.json").read_text(encoding="utf-8"))["cases"])))
         return 0
@@ -601,14 +720,15 @@ def main() -> int:
                 bad += 1
                 print(f"REJECTED {p.name}: {type(err).__name__}: {err}")
         print(f"{len(good)} ok, {bad} rejected")
+        if mode == "--only" and not bad:
+            return replace_only(good)
         if not args and (mode == "--skip-bad" or (mode == "--all" and not bad)):
             path = ROOT / "content" / "cases.json"
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
-            season = current_season()
-            changed = reshuffled(old["cases"], good, season)
+            changed = dealt_otherwise(old["cases"], good, current_season())
             if changed and not reshuffle:
-                print(f"NOT WRITTEN: this would change shifts already dealt: {', '.join(changed)}")
-                print(f'Give new cases "since": {season + 1} or later. Before launch, pass --reshuffle instead.')
+                print("\n".join(["NOT WRITTEN: this would change shifts already dealt:", *(f"  - {c}" for c in changed)]))
+                print("Before launch, pass --reshuffle instead.")
                 return 1
             bundle = {"builtAt": dt.date.today().isoformat(), "cases": good, "retired": retired(old, good)}
             # Everything is fetched before anything is written, so new cases never ship with old licences.

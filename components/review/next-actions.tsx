@@ -1,5 +1,6 @@
 import { nextUnreviewed, pendingShiftIds } from '@/components/game/practice';
 import { reviewHref, useShift, type ReviewMode } from '@/components/game/progress';
+import { rememberRun } from '@/components/oncall/run-page';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -49,7 +50,13 @@ function OnCallNext({ run, defer }: { run: string | null; defer: ReadonlySet<str
         <Text>{over ? 'On call' : 'Take a break'}</Text>
       </Button>
       {nextId && current ? (
-        <NextButton label="Next page" onPress={() => router.replace(reviewHref(nextId, 'oncall', { run: current.id }))} />
+        <NextButton
+          label="Next page"
+          onPress={() => {
+            rememberRun(nextId, current.id);
+            router.replace(reviewHref(nextId, 'oncall'));
+          }}
+        />
       ) : (
         <NextButton label={state?.cleared ? 'See the win' : 'See how the run went'} onPress={() => router.dismissTo('/oncall')} />
       )}

@@ -1,14 +1,15 @@
 import { ReviewErrorBoundary } from '@/components/common/error-view';
 import { NotFoundView } from '@/components/common/not-found-view';
+import { pendingShiftIds } from '@/components/game/practice';
 import { firstReview, shiftReview, useShift, type ReviewMode } from '@/components/game/progress';
+import { openedRun, rememberRun, runPage } from '@/components/oncall/run-page';
 import { ReviewFlow } from '@/components/review/review-flow';
 import { Main } from '@/components/shell/main';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CASES, getCase } from '@/lib/game/cases';
-import { onCallState } from '@/lib/game/oncall';
 import type { Review } from '@/lib/game/stats';
 import { useGame } from '@/lib/game/store';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
 import * as React from 'react';
 
 export { ReviewErrorBoundary as ErrorBoundary };
@@ -30,6 +31,7 @@ interface Resolved {
 
 export default function ReviewScreen() {
   const params = useLocalSearchParams<{ id: string; mode?: string; pos?: string; retry?: string; run?: string }>();
+  const navigation = useNavigation();
   const hydrated = useGame((s) => s.hydrated);
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
@@ -38,24 +40,36 @@ export default function ReviewScreen() {
   const asked = params.retry === '1';
 
   // Decide the mode once per link. A shift link only stays a shift if the case is in today's shift;
-  // an on-call link only if it belongs to the current run. Anything else is practice. A first attempt earns
+  // an on-call link only if it is a page of the current run. Anything else is practice. A first attempt earns
   // points whatever the link says, so a retry link is a retry only for a case that was reviewed before.
-  const key = `${params.id}|${params.mode}|${asked}|${params.run ?? ''}`;
+  const key = `${params.id}|${params.mode}|${asked}`;
   const [resolved, setResolved] = React.useState<Resolved | null>(null);
 
+  // Older versions put the number of the run in the address, and it is still in histories and bookmarks. The entry in
+  // the history is replaced by one without it. A page of the current run stays one, because the tab remembers it. Any
+  // other is practice, and its new address says so: what the tab remembers belongs to the page of the current run,
+  // which may be one step back.
+  const oldRun = params.run === undefined ? null : String(params.run);
   React.useEffect(() => {
-    if (!hydrated || !item || resolved?.key === key) return;
+    if (!hydrated || oldRun === null) return;
+    const current = oldRun === run?.id;
+    if (item && current && params.mode === 'oncall') rememberRun(item.id, oldRun);
+    const mode = params.mode === 'oncall' && !current ? 'practice' : params.mode;
+    navigation.setParams({ mode, run: undefined } as never);
+  }, [hydrated, item, params.mode, oldRun, run, navigation]);
+
+  React.useEffect(() => {
+    // An old address is decided once it has been replaced.
+    if (!hydrated || !item || oldRun !== null || resolved?.key === key) return;
     const first = firstReview(reviews, item.id);
     const retry = asked && first !== null;
     const idx = shift.entries.findIndex((e) => e.case.id === item.id);
 
-    if (params.mode === 'oncall' && run && params.run === run.id && !retry) {
-      const runReviews = reviews.filter((r) => r.mode === 'oncall' && r.run === run.id);
-      const doneAt = runReviews.findIndex((r) => r.caseId === item.id);
-      const state = onCallState(run, reviews);
-      if (doneAt >= 0 || (!state.over && run.order.includes(item.id))) {
-        const pos = doneAt >= 0 ? doneAt + 1 : state.handled + 1;
-        setResolved({ key, mode: 'oncall', pos, total: 0, shiftDay: null, run: run.id, retry, existing: doneAt >= 0 ? runReviews[doneAt] : null });
+    if (params.mode === 'oncall' && run && !retry) {
+      const page = runPage(item.id, run, reviews, openedRun(item.id), pendingShiftIds(shift));
+      if (page) {
+        rememberRun(item.id, run.id);
+        setResolved({ key, mode: 'oncall', pos: page.pos, total: 0, shiftDay: null, run: run.id, retry, existing: page.existing });
         return;
       }
     }
@@ -66,7 +80,7 @@ export default function ReviewScreen() {
     }
 
     setResolved({ key, mode: 'practice', pos: null, total: 0, shiftDay: null, run: null, retry, existing: retry ? null : first });
-  }, [hydrated, item, reviews, resolved, params.mode, params.run, asked, key, shift, run]);
+  }, [hydrated, item, reviews, resolved, params.mode, oldRun, asked, key, shift, run]);
 
   if (!item) {
     return (

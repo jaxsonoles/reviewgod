@@ -1,7 +1,9 @@
 """build_cases.main(): what each way of running the builder writes, prints and returns."""
 import contextlib
+import datetime as dt
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,11 +14,13 @@ from unittest import mock
 
 import fakes
 import build_cases
+import check_bundle
 import gh
 
 DAILY_TS = "export const LAUNCH_DAY = '2026-12-16';\nexport const SEASON_DAYS = 28;\n"
 OLD_BUNDLE = {"builtAt": "2026-01-01", "cases": []}
 _REAL_API = gh.api
+_REAL_SEASON = build_cases.current_season
 
 
 class MainTests(unittest.TestCase):
@@ -184,6 +188,235 @@ class MainTests(unittest.TestCase):
         for name in bad:
             self.assertIn(f"REJECTED {name}.json", out)
 
+    # --only builds one case again and leaves the others alone.
+
+    def library(self, *more):
+        """A written bundle of a bug case and a clean case. Upstream, the clean case then stops building."""
+        for a in (fakes.bug(since=2), fakes.clean(since=2, original=fakes.FIX), *more):
+            self.annotate(a)
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = "nothing is left of it\n"
+        for target in (build_cases, check_bundle):
+            patch = mock.patch.object(target, "dt", fakes.frozen("2026-12-25T09:00:00"))
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.hub.asked.clear()
+        self.before = self.read_bundle()
+        self.texts = self.licences.read_bytes()
+        return self.bundle.read_bytes()
+
+    def only(self, *ids, refused=None):
+        """Run --only. It must be refused with this reason and write nothing, or be accepted by both checks of the bundle."""
+        files = self.bundle.read_bytes(), self.licences.read_bytes()
+        code, out = self.run_main("--only", *ids)
+        self.assertNotIn("Traceback", out + self.stderr)
+        if refused is not None:
+            self.assertIn(refused, out)
+            self.assertNotEqual(code, 0)
+            self.assertEqual((self.bundle.read_bytes(), self.licences.read_bytes()), files)
+            return
+        self.assertEqual(code, 0, out)
+        after, annotations = self.read_bundle(), check_bundle.read_annotations(self.annotations)
+        licences = json.loads(self.licences.read_text(encoding="utf-8"))
+        today = dt.date(2026, 12, 25)
+        self.assertEqual(check_bundle.offline(after, annotations)[0] + check_bundle.licence_problems(licences, after), [])
+        problems, changed = check_bundle.against_base(after, self.before, annotations, today)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(problems + check_bundle.online(changed, annotations, today), [])
+        self.assertLessEqual({c["id"] for c in changed}, set(ids))
+        return after
+
+    def test_a_correction_is_built_while_a_clean_case_of_another_kind_no_longer_builds(self):
+        old = self.library(fakes.bug(id="another-case", since=2))
+        self.annotate(fakes.bug(since=2, why="sum(None) raises a TypeError, always."))
+        self.assertEqual(self.run_main()[0], 1)  # the full build is stuck
+        self.assertEqual(self.bundle.read_bytes(), old)
+        self.hub.asked.clear()
+        after = self.only("click-total-none")
+        self.assertNotIn(f"repos/{fakes.REPO}/commits/HEAD", self.hub.asked)
+        self.assertNotIn(f"repos/{fakes.REPO}/license", self.hub.asked)
+        self.assertEqual([c["id"] for c in after["cases"]], ["another-case", "click-total-none", "click-total-simplify"])
+        self.assertEqual([after["cases"][0], after["cases"][2]], [self.before["cases"][0], self.before["cases"][2]])
+        self.assertEqual(after["cases"][1], {**self.before["cases"][1], "why": "sum(None) raises a TypeError, always."})
+        self.assertEqual((after["builtAt"], after["retired"]), ("2026-12-25", []))
+        self.assertEqual(self.licences.read_bytes(), self.texts)
+
+    def test_one_clean_case_can_be_built_again_too(self):
+        self.library({**fakes.clean(since=2, original=fakes.FIX), "id": "also-clean"})
+        self.hub.responses[f"repos/{fakes.REPO}/commits/HEAD"] |= fakes.commit(fakes.HEAD, "x", "2026-12-01T00:00:00Z", [], [])
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        after = self.only("also-clean")
+        self.assertEqual([c["outcome"].get("checked") for c in after["cases"]], ["2026-12-25", None, "2026-12-20"])
+
+    def test_the_result_is_what_a_full_build_makes(self):
+        old = self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        with mock.patch.object(build_cases, "dt", fakes.frozen("2026-12-20T09:00:00")):
+            for args in (["click-total-none"], ["click-total-simplify"], ["click-total-none", "--only", "click-total-simplify"],
+                         ["click-total-none", "click-total-none"]):
+                with self.subTest(args=args):
+                    self.assertEqual(self.run_main("--only", *args)[0], 0)
+                    self.assertEqual(self.bundle.read_bytes(), old)
+                    self.assertEqual(self.licences.read_bytes(), self.texts)
+
+    def test_a_case_that_is_rejected_writes_nothing(self):
+        self.library()
+        self.only("click-total-simplify", refused="REJECTED click-total-simplify.json: Bad: no longer on the main branch")
+        self.annotate(fakes.bug(since=2, why=""))
+        self.only("click-total-none", refused="why is missing")
+        self.only("typo", refused="REJECTED typo.json: Bad: there is no such file")
+
+    def test_a_change_to_another_annotation_is_not_left_behind(self):
+        self.library(fakes.bug(id="another-case", since=2))
+        for name in ("another-case", "click-total-none"):
+            self.annotate(fakes.bug(id=name, since=2, hint="Which items?"))
+        self.only("click-total-none", refused='another-case: hint is "What can items be?", but should be "Which items?"')
+        self.only("click-total-none", "another-case")
+
+    def test_a_correction_does_not_change_when_a_case_is_dealt(self):
+        self.library()
+        for changes in ({"since": 1}, {"since": 3}):
+            self.annotate(fakes.bug(**{"since": 2, **changes}))
+            with self.subTest(changes=changes):
+                self.only("click-total-none", refused=f"click-total-none had since 2 and now has {changes['since']}")
+        self.annotate(fakes.bug(since=2, difficulty=3))
+        with mock.patch.object(build_cases, "current_season", lambda: 2):
+            self.only("click-total-none", refused="click-total-none had difficulty 1 and now has 3")
+        self.only("click-total-none")  # nobody has been dealt season 2 yet
+
+    def test_a_season_that_begins_in_three_days_counts_as_dealt(self):
+        self.library()
+        self.annotate(fakes.bug(id="a-new-case", since=2))
+        # Season 2 begins on 2027-01-13, first at UTC+14, where that day begins at 10:00 on the 12th in UTC.
+        for moment, refused in (("2027-01-09T10:00:00", True), ("2027-01-09T09:59:59", False)):
+            with self.subTest(moment=moment), mock.patch.object(build_cases, "current_season", _REAL_SEASON), \
+                    mock.patch.object(build_cases, "dt", fakes.frozen(moment)):
+                code, out = self.run_main("--only", "a-new-case")
+                self.assertEqual(code, int(refused), out)
+                self.assertEqual('a-new-case is new and would join a season already dealt. Give it "since": 3 or later' in out, refused)
+
+    def test_the_margin_is_the_one_of_the_schedule_check(self):
+        source = (Path(build_cases.__file__).parent / "check_schedule.ts").read_text(encoding="utf-8")
+        self.assertIn(f"export const MARGIN_DAYS = {build_cases.SEASON_MARGIN_DAYS};", source)
+
+    def test_retired_cases_stay_retired_until_they_come_back(self):
+        gone = self.annotate(fakes.bug(id="gone", since=2))
+        self.library()
+        text = Path(gone).read_text(encoding="utf-8")
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        Path(gone).unlink()
+        self.only("click-total-none", refused="gone: content/annotations/gone.json does not exist")
+        self.assertEqual(self.run_main()[0], 0)
+        self.before = self.read_bundle()
+        self.assertEqual([c["id"] for c in self.before["retired"]], ["gone"])
+        self.annotate(fakes.bug(since=2, hint="Which items?"))
+        self.assertEqual(self.only("click-total-none")["retired"], self.before["retired"])
+        self.before = self.read_bundle()
+        Path(gone).write_text(text, encoding="utf-8")
+        after = self.only("gone")
+        self.assertEqual(([c["id"] for c in after["cases"]], after["retired"]),
+                         (["click-total-none", "click-total-simplify", "gone"], []))
+
+    def test_licences_are_fetched_only_for_a_project_that_is_new_and_dropped_with_its_last_case(self):
+        flask = "pallets/flask"
+        self.library()
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.hub.asked.clear()
+        self.annotate(fakes.bug(id="flask-case", repo=flask, since=2))
+        self.only("flask-case")
+        self.assertEqual([a for a in self.hub.asked if a.endswith("/license")], [f"repos/{flask}/license"])
+        texts = json.loads(self.licences.read_text(encoding="utf-8"))
+        self.assertEqual(list(texts), [fakes.REPO, flask])
+        self.assertEqual(texts[fakes.REPO], json.loads(self.texts)[fakes.REPO])
+        self.before = self.read_bundle()
+        self.annotate(fakes.bug(id="flask-case", since=2))
+        self.only("flask-case")
+        self.assertEqual(self.licences.read_bytes(), self.texts)
+
+    def check_against(self, base):
+        """check_bundle.py --base, where the base has these two files. GitHub answers as before."""
+        cases, licences = (json.loads(b.decode("utf-8")) for b in base)
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        self.hub.responses[f"repos/{fakes.REPO}/commits"] = []  # the licence files have no older version
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(check_bundle, "ROOT", self.root), mock.patch.object(check_bundle, "bundle_of", lambda _: cases), \
+                mock.patch.object(check_bundle, "licences_of", lambda _: licences), \
+                mock.patch.object(sys, "argv", ["check_bundle.py", "--base", "x"]), contextlib.redirect_stdout(out), \
+                mock.patch.dict("os.environ"):
+            code = check_bundle.main()
+        out.flush()
+        return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+    def both(self):
+        return self.bundle.read_bytes(), self.licences.read_bytes()
+
+    def test_a_revert_is_refused_until_its_case_is_built_again_as_the_message_says(self):
+        self.library()
+        old = self.both()
+        self.annotate(fakes.bug(since=2, hint="Which items?"))
+        self.only("click-total-none")
+        merged = self.both()
+        # git revert puts all three files back.
+        self.annotate(fakes.bug(since=2))
+        self.bundle.write_bytes(old[0])
+        code, out = self.check_against(merged)
+        self.assertEqual(code, 1)
+        self.assertIn("builtAt is 2026-12-20, but it was 2026-12-25", out)
+        command = re.search(r"take back an earlier change.*: python tools/build_cases\.py (--only) ID$", out, re.M)
+        self.assertIsNotNone(command, out)
+        self.assertEqual(self.run_main(command[1], "click-total-none")[0], 0)
+        self.assertEqual(self.check_against(merged)[0], 0)
+        self.assertEqual(self.read_bundle()["cases"], json.loads(old[0])["cases"])
+
+    def test_the_printed_steps_repair_a_wrong_licence_and_a_wrong_case(self):
+        self.library()
+        master = self.both()
+        self.annotate(fakes.bug(since=2, hint="Which items?"))
+        self.bundle.write_text(self.bundle.read_text(encoding="utf-8").replace("What can items be?", "Edited by hand."), encoding="utf-8")
+        self.licences.write_text(self.licences.read_text(encoding="utf-8").replace("BSD licence", "Do what you like"), encoding="utf-8")
+        for problem in ("Edited by hand.", "Do what you like"):
+            code, out = self.check_against(master)
+            self.assertEqual(code, 1)
+            self.assertIn(problem, out)
+            steps = dict(re.findall(r"^  (\d)\. (.*)$", out, re.M))
+            for name in re.findall(r"content/(\w+\.json)", steps["2"]):
+                (self.root / "content" / name).write_bytes(master[name == "licenses.json"])
+            args = re.search(r"python tools/build_cases\.py (--only ID)", steps["3"])[1].replace("ID", "click-total-none")
+            self.assertEqual(self.run_main(*args.split())[0], 0)
+            if problem == "Edited by hand.":  # the licence again, now with nothing else wrong
+                self.assertEqual(self.check_against(master)[0], 0)
+                self.licences.write_text(self.licences.read_text(encoding="utf-8").replace("BSD licence", "Do what you like"), encoding="utf-8")
+        self.assertEqual(self.check_against(master)[0], 0)
+        self.assertEqual(self.licences.read_bytes(), master[1])
+
+    def test_licences_in_another_order_are_put_back_in_order(self):
+        flask = "pallets/flask"
+        for path in list(self.hub.responses):
+            self.hub.responses[path.replace(fakes.REPO, flask)] = self.hub.responses[path]
+        self.hub.responses[f"repos/{flask}/license"] = {"path": "LICENSE.txt", "html_url": f"https://github.com/{flask}/blob/main/LICENSE.txt"}
+        self.library(fakes.bug(id="flask-case", repo=flask, since=2))
+        texts = json.loads(self.texts)
+        self.licences.write_text(json.dumps(dict(reversed(texts.items())), indent=1, ensure_ascii=False), encoding="utf-8")
+        self.only("click-total-none")
+        self.assertEqual(self.licences.read_bytes(), self.texts)
+
+    def test_only_needs_a_bundle_that_can_be_read(self):
+        self.library()
+        self.bundle.write_text("<<<<<<< HEAD\n", encoding="utf-8")
+        self.only("click-total-none", refused="Take content/cases.json and content/licenses.json from the newest master")
+
+    def test_only_takes_ids_and_no_other_options(self):
+        self.library()
+        self.only("content/annotations/click-total-none.json", refused="--only takes the id of a case")
+        for args in ([], ["--reshuffle", "click-total-none"], ["--skip-bad", "click-total-none"]):
+            with self.subTest(args=args):
+                self.only(*args, refused="--only ID ID")
+        self.assertEqual(self.hub.asked, [])
+
     # Shifts already dealt.
 
     def test_a_new_case_in_the_current_season_is_refused_with_the_number_to_use(self):
@@ -196,6 +429,48 @@ class MainTests(unittest.TestCase):
         self.assertIn("click-total-none", out)
         self.assertIn('"since": 4', out)
         self.assert_nothing_written()
+
+    def at(self, moment):
+        """The real season at a moment in UTC. Season 2 begins on 2027-01-13."""
+        for name, value in (("current_season", _REAL_SEASON), ("dt", fakes.frozen(moment))):
+            patch = mock.patch.object(build_cases, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_three_days_before_a_season_a_new_case_needs_the_one_after_it(self):
+        self.at("2027-01-10T09:00:00")
+        self.keep_old_bundle()
+        for since, ok in ((2, False), (3, True)):
+            self.annotate(fakes.bug(since=since))
+            with self.subTest(since=since):
+                code, out = self.run_main()
+                self.assertEqual(code, 0 if ok else 1, out)
+                self.assertEqual('click-total-none is new and would join a season already dealt. Give it "since": 3 or later' in out, not ok)
+                if not ok:
+                    self.assert_nothing_written()
+
+    def test_the_command_in_the_guide_prints_the_season_the_builder_asks_for(self):
+        guide = (Path(build_cases.__file__).parent.parent / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        (command,) = re.findall(r'^python -c "(import sys; .*)"$', guide, re.M)
+        self.at("2027-01-10T09:00:00")
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(sys, "path", list(sys.path)):
+            exec(command, {})
+        self.assertEqual(out.getvalue(), "3\n")
+
+    def test_a_full_build_does_not_change_the_kind_or_difficulty_of_a_case_that_was_dealt(self):
+        self.annotate(fakes.bug(since=2))
+        self.run_main()
+        before = self.bundle.read_bytes()
+        clean = {**fakes.clean(since=2), "id": "click-total-none"}
+        for a, why in ((fakes.bug(since=2, difficulty=3), "had difficulty 1 and now has 3"), (clean, "had kind bug and now has clean")):
+            self.annotate(a)
+            with self.subTest(why=why):
+                with mock.patch.object(build_cases, "current_season", lambda: 2):
+                    code, out = self.run_main()
+                self.assertEqual((code, self.bundle.read_bytes()), (1, before))
+                self.assertIn(f"click-total-none {why}, which decides when it is dealt", out)
+                self.assertIn("Put it back, or ask in an issue", out)
+        self.assertEqual(self.run_main()[0], 0)  # in season 1 nobody has been dealt it yet
 
     def test_reshuffle_writes_it_anyway(self):
         self.annotate(fakes.bug(since=1))
@@ -270,6 +545,22 @@ class MainTests(unittest.TestCase):
         self.assertLess(out.index("--- FIX"), out.index("hint is missing"))
         self.assertIn("0 ok, 1 rejected", out)
         self.assert_nothing_written()
+
+    def test_show_lists_a_commit_that_was_never_merged_and_blind_only_counts_it(self):
+        for name, sha in (("original", fakes.ORIGINAL), ("fix", fakes.FIX)):
+            self.hub.compare(sha, "HEAD", "diverged")
+            for complete in (True, False):
+                path = self.annotate(fakes.bug(**({} if complete else {"hint": ""})))
+                with self.subTest(name=name, complete=complete):
+                    code, out = self.run_main("--show", path)
+                    self.assertEqual(code, 1)
+                    self.assertIn("--- CHANGE", out)
+                    self.assertIn(f"  - {name} {sha} was never merged into the main branch of {fakes.REPO}", out)
+                    self.assertEqual("hint is missing" in out, not complete)
+                    blind = self.run_main("--blind", path)[1]
+                    self.assertIn("--- CHANGE", blind)
+                    self.assertNotIn("never merged", blind)
+            self.hub.compare(sha, "HEAD", "ahead")
 
     def test_blind_prints_the_change_without_the_fix_or_spoilers_for_a_draft(self):
         draft = {

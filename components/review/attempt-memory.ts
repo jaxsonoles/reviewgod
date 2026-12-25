@@ -13,7 +13,8 @@ export const NEW_ATTEMPT: Attempt = { ms: 0, hintUsed: false };
 const PREFIX = 'got-through-attempt:';
 const memory = new Map<string, Attempt>();
 
-function session(): Storage | null {
+/** The storage of this browser tab, or null on a phone and where the browser refuses it. */
+export function session(): Storage | null {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
   try {
     return window.sessionStorage;

@@ -23,6 +23,7 @@ Aim for variety in repository, category and difficulty.
 ## Fields
 - `id`: `<project>-<short-slug>`, same as the file name. The slug must not describe the bug any more than the PR title does.
 - `show`: source files to display. Show all changed source files unless one is irrelevant.
+- `original` and `fix`: the hashes of the two commits, as they are in the history of the main branch. When a pull request was squashed, that is the commit it was merged as, not one from its list of commits. GitHub also shows commits of forks and of pull requests that were never merged, and the builder rejects those. With `twoBranches`, a commit may also be in the release branch its pull request was merged into.
 - `prompt` (max 420 chars): what this code does and what the change is meant to do. Explain the domain terms a student needs. Neutral: never hint that something is wrong. A clean case's prompt must sound exactly like a bug case's.
 - `hint` (max 180): what a helpful teammate would ask. Narrows it without naming the line. Clean cases need a hint of the same style that does not say "this is fine".
 - `answer` (1 to 4 lines): tapping any is a full hit. `code` must be the exact line. `side: "new"` uses the new line number (added and unchanged lines), `side: "old"` the old number (removed lines only). Prefer the line the fix changed. If a removed guard is the bug, the removed line is the answer.
