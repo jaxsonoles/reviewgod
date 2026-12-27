@@ -1,6 +1,7 @@
 import { WebHint } from '@/components/common/hint';
 import { FOCUS_RING } from '@/components/ui/focus-ring';
 import { TextClassContext } from '@/components/ui/text';
+import { CONTROL_TEXT_MAX, MaxTextScale } from '@/components/ui/text-scale';
 import { cn } from '@/lib/utils';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
@@ -8,9 +9,9 @@ import { Platform, Pressable } from 'react-native';
 
 const buttonVariants = cva(
   cn(
-    'group shrink-0 flex-row items-center justify-center gap-2 rounded-md shadow-none',
+    'group max-w-full shrink-0 flex-row items-center justify-center gap-2 rounded-md shadow-none',
     Platform.select({
-      web: "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive whitespace-nowrap transition-all disabled:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+      web: "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-all disabled:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
     }),
     FOCUS_RING
   ),
@@ -44,9 +45,9 @@ const buttonVariants = cva(
         link: '',
       },
       size: {
-        default: cn('h-11 px-4 py-2', Platform.select({ web: 'has-[>svg]:px-3' })),
-        sm: cn('h-11 gap-1.5 rounded-md px-3', Platform.select({ web: 'has-[>svg]:px-2.5' })),
-        lg: cn('h-12 rounded-md px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
+        default: cn('min-h-11 px-4 py-2', Platform.select({ web: 'has-[>svg]:px-3' })),
+        sm: cn('min-h-11 gap-1.5 rounded-md px-3 py-2', Platform.select({ web: 'has-[>svg]:px-2.5' })),
+        lg: cn('min-h-12 rounded-md px-6 py-2', Platform.select({ web: 'has-[>svg]:px-4' })),
         icon: 'h-11 w-11',
       },
     },
@@ -59,7 +60,8 @@ const buttonVariants = cva(
 
 const buttonTextVariants = cva(
   cn(
-    'text-foreground text-sm font-sans-medium',
+    // A label with too little room goes on in a second line, and the button grows with it.
+    'text-foreground shrink text-center text-sm font-sans-medium',
     Platform.select({ web: 'pointer-events-none transition-colors' })
   ),
   {
@@ -106,12 +108,14 @@ function Button({ className, variant, size, ...props }: ButtonProps) {
   const describedBy = [props['aria-describedby'], hint && hintId].filter(Boolean).join(' ');
   return (
     <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
-      <Pressable
-        className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
-        role="button"
-        {...props}
-        aria-describedby={describedBy || undefined}
-      />
+      <MaxTextScale.Provider value={CONTROL_TEXT_MAX}>
+        <Pressable
+          className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
+          role="button"
+          {...props}
+          aria-describedby={describedBy || undefined}
+        />
+      </MaxTextScale.Provider>
       {hint ? <WebHint id={hintId}>{hint}</WebHint> : null}
     </TextClassContext.Provider>
   );

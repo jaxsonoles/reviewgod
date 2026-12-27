@@ -9,10 +9,11 @@ import { Platform, View, type ViewProps } from 'react-native';
  * large text on a small screen, the whole dialog scrolls. A low screen is used in full, whatever limit of its own a
  * dialog has, and on a very low one, such as a window at 400% zoom, less room is left empty. The space around things is
  * in pixels, so that it does not grow with the text and take the room for it. Only above and below on a very low screen
- * it still grows: with 16 pixels there, the cross lies over the box of the title at 200% text.
+ * it still grows: with 16 pixels there, the cross lies over the box of the title at 200% text. How wide a dialog gets is
+ * up to its own `sm:max-w-*`. What is left free beside it is the padding of the overlay, or it would undo that.
  */
 export const FIT_SCREEN = Platform.select({
-  web: 'max-h-full web:max-w-[calc(100%-32px)] shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-4',
+  web: 'max-h-full max-w-full shrink overflow-y-auto p-[24px] [@media(max-height:30rem)]:max-h-full [@media(max-height:20rem)]:gap-3 [@media(max-height:20rem)]:py-4',
 });
 
 const SetLeast = React.createContext<(height: number) => void>(() => {});
@@ -54,7 +55,8 @@ function WebDialogScroll({ children }: { children: React.ReactNode }) {
       setLeastOfHeader(box.offsetTop + lines - 1);
     };
     const sizes = new ResizeObserver(() => measure.current());
-    for (const el of [box, ...box.children]) sizes.observe(el);
+    // What is above the box too: it can go when the screen gets lower, and then the box starts higher up.
+    for (const el of [box, ...box.children, ...box.parentElement!.children]) sizes.observe(el);
     return () => sizes.disconnect();
   }, [setLeastOfHeader]);
   // There is nothing to press in the text, so the box takes the focus itself. The arrow keys then scroll it.

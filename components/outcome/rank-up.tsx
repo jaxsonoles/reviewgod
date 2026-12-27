@@ -44,8 +44,8 @@ export function RankUp({ rank, open, onOpenChange }: RankUpProps) {
           </View>
         </View>
         <DialogTrigger asChild>
-          <Button variant="outline" className="h-auto min-h-11 max-w-full">
-            <Text className="shrink text-center">See your new rank</Text>
+          <Button variant="outline">
+            <Text>See your new rank</Text>
           </Button>
         </DialogTrigger>
       </Animated.View>
@@ -64,7 +64,7 @@ export function RankUp({ rank, open, onOpenChange }: RankUpProps) {
             <Text className="text-muted-foreground text-sm">Promotion</Text>
             <DialogTitle className="text-2xl leading-8 tracking-tight">{rank.title}</DialogTitle>
           </View>
-          <DialogDescription className="text-center text-[15px] leading-6 sm:text-left">{rank.blurb}</DialogDescription>
+          <DialogDescription className="text-center text-[0.9375rem] leading-6 sm:text-left">{rank.blurb}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>

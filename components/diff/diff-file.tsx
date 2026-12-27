@@ -74,13 +74,16 @@ export function DiffFile(props: DiffFileProps) {
         aria-expanded={open}
         accessibilityLabel={`${file.path}, ${plural(file.add, 'addition')}, ${plural(file.del, 'deletion')}`}
         className={cn(
-          'bg-muted min-h-11 flex-row items-center gap-2 px-3 py-2',
+          'web:@container bg-muted min-h-11 flex-row items-center gap-2 px-3 py-2',
           open && 'border-border border-b',
           Platform.select({ web: 'hover:bg-secondary' }),
           FOCUS_RING_INSET
         )}>
         <Icon as={open ? ChevronDown : ChevronRight} className="text-muted-foreground size-4" />
-        <Text className="min-w-0 flex-1 font-mono text-[13px] leading-5" numberOfLines={1}>
+        {/* A long path is cut at its end, where the name of the file is. A narrow screen on web shows all of it. */}
+        <Text
+          className="web:@max-[22rem]:whitespace-normal! min-w-0 flex-1 font-mono text-[13px] leading-5"
+          numberOfLines={1}>
           <Text className="text-muted-foreground font-mono text-[13px]">{dir}</Text>
           <Text className="font-mono-semibold text-[13px]">{name}</Text>
         </Text>

@@ -52,7 +52,8 @@ export default function LicensesScreen() {
                     <Text>View</Text>
                   </Button>
                 </DialogTrigger>
-                <DialogContent className="max-h-[85%] sm:max-w-2xl">
+                {/* On web the dialog is in a box as high as itself, so there it is a part of the screen. */}
+                <DialogContent className="web:max-h-[85vh] max-h-[85%] sm:max-w-2xl">
                   <DialogHeader>
                     <DialogTitle>{repo}</DialogTitle>
                     <Text className="text-muted-foreground text-sm">{lic.spdx}</Text>
@@ -66,12 +67,12 @@ export default function LicensesScreen() {
                         <Text className="text-muted-foreground font-mono-medium text-[11px] uppercase tracking-wider">
                           Notice
                         </Text>
-                        <Text className="font-mono text-xs leading-[18px]" selectable>
+                        <Text className="font-mono text-xs leading-4.5" selectable>
                           {lic.notice.trimEnd()}
                         </Text>
                       </View>
                     )}
-                    <Text className="font-mono text-xs leading-[18px]" selectable>
+                    <Text className="font-mono text-xs leading-4.5" selectable>
                       {lic.text}
                     </Text>
                   </ScrollView>

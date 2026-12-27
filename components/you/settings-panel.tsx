@@ -1,3 +1,4 @@
+import { useLargeText } from '@/components/hooks/use-large-text';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +15,7 @@ import { FOCUS_RING_INSET } from '@/components/ui/focus-ring';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { CONTROL_TEXT_MAX } from '@/components/ui/text-scale';
 import { useSaveStatus } from '@/lib/game/save-status';
 import { exportSave, readExport, useGame, type PersistedGameState, type ThemePreference } from '@/lib/game/store';
 import { cn } from '@/lib/utils';
@@ -40,8 +42,8 @@ interface RowProps {
 
 function Row({ title, note, label, children }: RowProps) {
   return (
-    <View className="border-border min-h-16 flex-row flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
-      <View className="min-w-40 flex-1 gap-0.5">
+    <View className="border-border min-h-16 flex-row flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0 web:@container">
+      <View className="web:min-w-[min(10rem,100%)] min-w-40 flex-1 gap-0.5">
         {label ? (
           // Plain Text: the Label primitive loses its colour class on web and vanished in dark mode.
           <Text nativeID={label.id} onPress={label.onPress} className="font-sans-medium web:cursor-default web:select-none text-sm">
@@ -209,11 +211,16 @@ function TransferRows() {
 /**
  * Three-way theme choice as one segmented control. Built on Pressable: the toggle-group primitive
  * loses its classes on web, which stacked the options and left the middle one unstyled. The fill of the chosen
- * one is hard to tell from the others, so a check mark takes the place of its icon.
+ * one is hard to tell from the others, so a check mark takes the place of its icon. With large text the three do not
+ * fit next to each other. Then they go one under the other: on web once the row of settings is narrower than them.
  */
 function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v: ThemePreference) => void }) {
+  const large = useLargeText();
   return (
-    <View role="radiogroup" aria-label="Theme" className="border-input-strong flex-row overflow-hidden rounded-md border">
+    <View
+      role="radiogroup"
+      aria-label="Theme"
+      className={cn('border-input-strong flex-row flex-wrap overflow-hidden rounded-md border', large && 'w-full', Platform.select({ web: '@max-[15.75rem]:w-full' }))}>
       {THEMES.map((t, i) => {
         const on = t.value === value;
         return (
@@ -224,14 +231,21 @@ function ThemePicker({ value, onChange }: { value: ThemePreference; onChange: (v
             accessibilityLabel={`${t.label} theme`}
             onPress={() => onChange(t.value)}
             className={cn(
-              'h-11 flex-row items-center justify-center gap-1.5 px-3',
-              i > 0 && 'border-input-strong border-l',
+              'min-h-11 flex-row items-center justify-center gap-1.5 px-3 py-2',
+              i > 0 && 'border-input-strong',
+              i > 0 && (large ? 'border-t' : 'border-l'),
+              large && 'w-full',
+              Platform.select({ web: cn('@max-[15.75rem]:w-full', i > 0 && '@max-[15.75rem]:border-l-0 @max-[15.75rem]:border-t') }),
               on ? 'bg-accent' : 'active:bg-muted',
               Platform.select({ web: on ? '' : 'hover:bg-muted' }),
               FOCUS_RING_INSET
             )}>
             <Icon as={on ? Check : t.icon} className={cn('size-4', on ? 'text-accent-foreground' : 'text-muted-foreground')} />
-            <Text className={cn('font-sans-medium text-sm', on ? 'text-accent-foreground' : 'text-foreground')}>{t.label}</Text>
+            <Text
+              maxFontSizeMultiplier={CONTROL_TEXT_MAX}
+              className={cn('font-sans-medium text-sm', on ? 'text-accent-foreground' : 'text-foreground')}>
+              {t.label}
+            </Text>
           </Pressable>
         );
       })}

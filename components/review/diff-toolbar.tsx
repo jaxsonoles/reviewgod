@@ -16,7 +16,7 @@ export function DiffToolbar({
 }) {
   const n = item.files.length;
   return (
-    <View className="flex-row items-center justify-between gap-3">
+    <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <Text role="heading" aria-level={2} className="font-sans-semibold text-sm">
         Files changed <Text className="text-muted-foreground font-mono text-xs">{n}</Text>
       </Text>

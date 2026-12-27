@@ -1,4 +1,5 @@
 import { plural } from '@/components/game/dates';
+import { usePairedButton } from '@/components/hooks/use-large-text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -41,6 +42,7 @@ export function OnCallCard({ inviting }: { inviting: boolean }) {
   const reviews = useGame((s) => s.reviews);
   const run = useGame((s) => s.onCall.run);
   const best = useGame((s) => s.onCall.best);
+  const paired = usePairedButton();
   const state = React.useMemo(() => (run ? onCallState(run, reviews) : null), [run, reviews]);
   const live = state !== null && !state.over && state.handled > 0;
 
@@ -74,7 +76,7 @@ export function OnCallCard({ inviting }: { inviting: boolean }) {
       <View className="flex-row flex-wrap gap-2">
         <Button
           variant={inviting || live ? 'default' : 'outline'}
-          className="flex-1"
+          className={cn('flex-1', paired)}
           onPress={() => (live ? continueRun() : startRun())}>
           <Text>{live ? 'Continue the run' : 'Take the pager'}</Text>
           <Icon as={ArrowRight} className={cn('size-4', inviting || live ? 'text-primary-foreground' : '')} />

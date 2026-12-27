@@ -60,7 +60,7 @@ export function TeammateHint({ caseId, hint, used, selected, onAsk }: TeammateHi
           <Icon as={MessagesSquare} className="size-4" />
           <Text>Ask a teammate</Text>
         </Button>
-        <View className="flex-row items-center gap-2">
+        <View className="max-w-full flex-row items-center gap-2">
           <View className="flex-row" aria-hidden>
             {TEAM_ORDER.map((id, i) => (
               <View key={id} className={i > 0 ? '-ml-2' : ''}>
@@ -70,7 +70,7 @@ export function TeammateHint({ caseId, hint, used, selected, onAsk }: TeammateHi
               </View>
             ))}
           </View>
-          <Text className="text-muted-foreground text-xs">Costs 30% of this review’s points</Text>
+          <Text className="text-muted-foreground shrink text-xs">Costs 30% of this review’s points</Text>
         </View>
       </View>
     );

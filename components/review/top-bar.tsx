@@ -2,6 +2,7 @@ import { useLayout } from '@/components/hooks/use-layout';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { CONTROL_TEXT_MAX } from '@/components/ui/text-scale';
 import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import * as React from 'react';
@@ -33,7 +34,7 @@ export function TopBar({ backLabel, backHref, title, aside, status }: TopBarProp
           <Icon as={ArrowLeft} className="size-[18px]" />
           {compact ? null : <Text>{backLabel}</Text>}
         </Button>
-        <Text className="font-sans-medium min-w-0 flex-1 text-sm" numberOfLines={1}>
+        <Text className="font-sans-medium min-w-0 flex-1 text-sm" numberOfLines={1} maxFontSizeMultiplier={CONTROL_TEXT_MAX}>
           {title}
         </Text>
         {Platform.OS === 'web' ? aside : null}

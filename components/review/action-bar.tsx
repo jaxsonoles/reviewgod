@@ -1,3 +1,4 @@
+import { usePairedButton } from '@/components/hooks/use-large-text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -20,6 +21,8 @@ export function ActionBar({ selected, onApprove, onRequestChanges, layout, botto
   const status = selected
     ? `Blocking on ${selected.side === 'old' ? 'removed ' : ''}line ${selected.line}`
     : 'Found a bug? Pick its line. If not, approve.';
+  const paired = usePairedButton();
+  const shape = layout === 'bar' ? cn('flex-1', paired) : '';
   return (
     <View
       className={cn(
@@ -33,17 +36,17 @@ export function ActionBar({ selected, onApprove, onRequestChanges, layout, botto
           {status}
         </Text>
       </View>
-      <View className={cn('gap-2', layout === 'bar' ? 'flex-row' : 'flex-col')}>
+      <View className={cn('gap-2', layout === 'bar' ? 'flex-row flex-wrap' : 'flex-col')}>
         {actionButtonOrder(layout).map((id) =>
           id === 'approve' ? (
-            <Button key={id} variant="outline" className={layout === 'bar' ? 'flex-1' : ''} onPress={onApprove}>
+            <Button key={id} variant="outline" className={shape} onPress={onApprove}>
               <Icon as={Check} className="size-4" />
               <Text>Approve</Text>
             </Button>
           ) : (
             <Button
               key={id}
-              className={layout === 'bar' ? 'flex-1' : ''}
+              className={shape}
               disabled={!selected}
               onPress={onRequestChanges}
               accessibilityHint={selected ? undefined : 'Pick a line in the diff first'}>

@@ -33,10 +33,10 @@ const StyledIcon = withUniwind(IconImpl, {
  */
 function Icon({ as: IconComponent, className, ...props }: IconProps) {
   const textClass = React.useContext(TextClassContext);
-  const classes = cn('text-foreground size-5', textClass, className);
+  const classes = cn('text-foreground size-5', textClass, className, 'shrink-0');
   if (Platform.OS === 'web') {
     return (
-      <View className={cn('shrink-0', classes)} pointerEvents="none" aria-hidden>
+      <View className={classes} pointerEvents="none" aria-hidden>
         <IconComponent size="100%" color="currentColor" {...props} />
       </View>
     );
