@@ -1204,6 +1204,30 @@ class MainTests(unittest.TestCase):
                                                   "from GitHub once more. Nothing was written.\n")
                     self.assertEqual(self.content(), before)
 
+    def test_a_full_temp_folder_is_told_on_one_line_and_nothing_is_written(self):
+        self.library()
+        self.hub.files[(fakes.HEAD, fakes.PATH)] = fakes.BEFORE
+        before = self.content()
+        bug, clean = (str(self.annotations / f"{name}.json") for name in ("click-total-none", "click-total-simplify"))
+        said = {0: r"the temp folder \(\[Errno 2\] No usable temporary directory found in \['/tmp'\]\)",
+                1: r"\S.* \(\[Errno 28\] No space left on device\)"}
+        # A bug case writes four files for its change and then four for its fix, so the sixth is one of the fix.
+        for nth, runs in ((0, ([], [bug], [clean])), (1, ([], [bug], [clean])), (2, ([bug],)), (3, ([bug],)), (6, ([bug],))):
+            for files in runs:
+                for args in ([], ["--skip-bad"], ["--check"], ["--show"], ["--blind"], ["--later-fixes"]):
+                    if args == ["--later-fixes"] and files == [bug]:
+                        continue  # only clean cases are looked at
+                    with self.subTest(nth=nth, args=args, files=files), fakes.full_temp_folder(nth):
+                        self.assertEqual(self.run_main(*args, *files), (1, ""))
+                        self.assertRegex(self.stderr, r"\AThe two versions of a file, for git to compare, cannot be written to "
+                                                      + said[min(nth, 1)] + r"\. Nothing was written\.\n\Z")
+                        for secret in (fakes.FIX, fakes.ORIGINAL, fakes.PATH, fakes.REPO, "click-total"):
+                            self.assertNotIn(secret, self.stderr)
+                        self.assertEqual(self.content(), before)
+            with self.subTest(nth=nth, args="--only"), fakes.full_temp_folder(nth):
+                self.assertEqual(self.run_main("--only", "click-total-none"), (1, ""))
+                self.assertEqual(self.content(), before)
+
     # The later commits of a clean case, for a curator to read.
 
     LISTED = f"repos/{fakes.REPO}/commits"

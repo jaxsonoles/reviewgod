@@ -77,6 +77,14 @@ class CannotWrite(Exception):
     """The files of the bundle could not be written. The text says what became of them."""
 
 
+class CannotCompare(Exception):
+    """The files that git compares could not be written. The text names no commit and no file of the project, and does not say whether
+    it was the change or its fix, so it is safe to print under --blind."""
+
+    def __init__(self, folder: str, err: OSError) -> None:
+        super().__init__(f"The two versions of a file, for git to compare, cannot be written to {folder} ({err}).")
+
+
 def need(ok: bool, why: str) -> None:
     if not ok:
         raise Bad(why)
@@ -134,14 +142,21 @@ def diff_file(repo: str, old_sha: str, new_sha: str, path: str) -> dict:
                   else cannot_download(repo, path, err)) from err
     # Line endings are not part of the change a player reviews, and lines that differ only in them would look the same.
     old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
-    with tempfile.TemporaryDirectory() as tmp:
+    try:
+        folder = tempfile.TemporaryDirectory()
+    except OSError as err:  # on a full disk Python finds no folder that it can use
+        raise CannotCompare("the temp folder", err) from err
+    with folder as tmp:
         a, b, rules, config = (Path(tmp, name) for name in ("a.py", "b.py", "attributes", "config"))
-        a.write_text(old, encoding="utf-8", newline="\n")
-        b.write_text(new, encoding="utf-8", newline="\n")
-        # The Python rules make a hunk name its method and not only its class. Git ignores a .gitattributes file
-        # outside a repository, so the rules are passed by name.
-        rules.write_text("*.py diff=python\n", encoding="utf-8")
-        config.write_text("", encoding="utf-8")
+        try:
+            a.write_text(old, encoding="utf-8", newline="\n")
+            b.write_text(new, encoding="utf-8", newline="\n")
+            # The Python rules make a hunk name its method and not only its class. Git ignores a .gitattributes file
+            # outside a repository, so the rules are passed by name.
+            rules.write_text("*.py diff=python\n", encoding="utf-8")
+            config.write_text("", encoding="utf-8")
+        except OSError as err:
+            raise CannotCompare(tmp, err) from err
         # The settings of whoever runs this must not change what players see.
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
         env.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_SYSTEM=str(config))
@@ -1219,7 +1234,7 @@ def main() -> int:
     except (gh.BadToken, gh.RateLimited, CannotWrite) as err:
         print(err, file=sys.stderr)
         return 1
-    except gh.DamagedCache as err:
+    except (gh.DamagedCache, CannotCompare) as err:
         print(f"{err} Nothing was written.", file=sys.stderr)
         return 1
     except gh.Unreachable as err:
