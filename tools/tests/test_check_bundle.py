@@ -940,6 +940,15 @@ class MainTests(BundleCase):
         self.assertEqual(self.stderr, f"{damaged} is damaged or cannot be read. Delete it and run this again: it is then asked from GitHub "
                                       "once more. The bundle could not be checked and nothing was written.\n")
 
+    def test_a_full_temp_folder_is_told_on_one_line_and_is_no_verdict_on_the_cases(self):
+        for nth, why in ((0, "No usable temporary directory found"), (1, "No space left on device"), (6, "No space left on device")):
+            with self.subTest(nth=nth), fakes.full_temp_folder(nth):
+                code, out = self.run_main("--all")
+                self.assertEqual(code, 2)
+                self.assertNotIn("not what the annotations build", out)
+                self.assertRegex(self.stderr, rf"\AThe two versions of a file, for git to compare, cannot be written to .*{why}.*\)\. "
+                                              r"The bundle could not be checked and nothing was written\.\n\Z")
+
     def test_a_problem_with_a_broken_character_can_be_printed(self):
         self.annotations["click-total-none"]["prompt"] = "\ud83d"
         code, out = self.run_main()

@@ -151,6 +151,27 @@ NO_ANSWER = {
 
 
 @contextlib.contextmanager
+def full_temp_folder(nth: int = 0) -> Iterator[None]:
+    """The real diff_file on a full disk: this write of the files for git ends half way, counted from 1. With 0 there is no room for
+    their folder, which Python tells as a temp folder that is not there."""
+    real, writes = Path.write_text, []
+
+    def write_text(path: Path, text: str, **options) -> int:
+        if path.name not in ("a.py", "b.py", "attributes", "config"):
+            return real(path, text, **options)
+        writes.append(path)
+        if len(writes) == nth:
+            real(path, text[:5], **options)
+            raise OSError(28, "No space left on device")
+        return real(path, text, **options)
+
+    no_folder = FileNotFoundError(2, "No usable temporary directory found in ['/tmp']")
+    with mock.patch.object(build_cases, "diff_file", _diff_file), mock.patch.object(Path, "write_text", write_text), \
+            mock.patch.object(tempfile, "TemporaryDirectory", side_effect=no_folder) if not nth else contextlib.nullcontext():
+        yield
+
+
+@contextlib.contextmanager
 def no_answer(failure: object) -> Iterator[None]:
     """The real client on a network where every request fails in one of the ways above. It does not wait between its tries."""
     def urlopen(req, timeout=None):
