@@ -287,8 +287,11 @@ def bugs() -> int:
         if searches["answered"]:
             write()
     if searches["answered"]:
+        before = len(earlier)
         earlier = {k: c for k, c in earlier.items() if (c["repo"] in lost if "repo" in c else lost)}
         write()
+        if before > len(earlier):  # the file is not kept by git, so say what left it
+            print(f"pairs of an earlier run that were not found again and are no longer in {path.name}: {before - len(earlier)}")
     refused, denied, unanswered = searches["refused"] + searches["refused before"], searches["not allowed"], searches["unanswered"]
     if refused or denied or unanswered:
         said = (f"Of {searches.total()} searches, GitHub refused {refused}{f', did not allow {denied}' if denied else ''} "
@@ -311,6 +314,8 @@ def survives(repo: str, head: str, src: list[dict]) -> bool:
     """Whether the builder would find what this change added on the main branch still, by its own check."""
     import build_cases  # here, because it imports this module
     for f in src:
+        if not f["additions"]:  # nothing of this file to look for: the change only took lines out of it, or deleted it
+            continue
         added = [line[1:].expandtabs(4).strip() for line in (f.get("patch") or "").split("\n") if line.startswith("+")]
         if f["additions"] and not added:  # GitHub leaves out a patch that is too long, so there is nothing to look for
             return False

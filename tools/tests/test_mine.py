@@ -268,6 +268,7 @@ class StopTests(unittest.TestCase):
             path.write_text(earlier if isinstance(earlier, str) else json.dumps([pair(sha) for sha in earlier]), encoding="utf-8")
             code = mine.main(["bugs"])
             text = path.read_text(encoding="utf-8")
+            self.told = told.getvalue()
             total = re.search(r"^total (\d+)$", told.getvalue(), re.M)
             return (code, said.getvalue().replace(str(path), path.name), total and int(total[1]),
                     text if isinstance(earlier, str) else sorted(c["original"]["sha"] for c in json.loads(text)))
@@ -323,6 +324,9 @@ class StopTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.run_bugs(answers, ["a", "b"], ["b", "c"]),
                                  (code, said, total, file))
+                # The file is not kept by git: a pair that leaves it is told.
+                self.assertEqual("pairs of an earlier run that were not found again and are no longer in bugs.json: 1\n" in self.told,
+                                 file == ["b", "c"])
 
     def test_a_403_that_is_not_about_a_limit_is_told_apart_from_no_answer(self):
         n, none = 2 * len(mine.PHRASES), {"items": []}
@@ -346,6 +350,8 @@ class StopTests(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertEqual(self.run_bugs(answers), (code, said, None if code else 0, []))
+        # A search that was not allowed is a lost one: what an earlier run found for its project stays.
+        self.assertEqual(self.run_bugs([denied] + [none] * (n - 1), ["a", "b"], ["b", "c"])[3], ["a", "b", "c"])
 
     def test_a_token_that_may_not_search_ends_the_run_with_an_error_that_does_not_show_it(self):
         n, err = len(mine.PHRASES), io.StringIO()
@@ -676,14 +682,17 @@ class CleanTests(unittest.TestCase):
 
     GUARDS = ["    if items is None:", "        return 0", "    if not items:", "        x = [", "        ]", "    for item in items:"]
 
-    def mined(self, now, *more):
-        """How many candidates there are when a change added the guards, and `more` files, and the file is like this today."""
+    def mined(self, now, *more, also=()):
+        """How many candidates there are when a change added the guards, and `more` files, and the file is like this today.
+        The files named in `also` are on the main branch too."""
         hub = fakes.github()
         patch = "\n".join(["@@ -0,0 +1,6 @@", *("+" + line for line in self.GUARDS)])
         c = fakes.commit(fakes.ORIGINAL, "Add guards", "2021-01-01T00:00:00Z", [], [fakes.PARENT])
         c["files"] = [file(fakes.PATH, patch, additions=len(self.GUARDS)), *more]
         hub.add_commit(c)
         hub.files[(fakes.HEAD, fakes.PATH)] = "\n".join(now) + "\n"
+        for path in also:
+            hub.files[(fakes.HEAD, path)] = "x = compute_total(items)\n"
         listed = iter([[{"sha": fakes.ORIGINAL}]])
 
         def api(path, use_cache=True, **params):
@@ -708,11 +717,17 @@ class CleanTests(unittest.TestCase):
                 self.assertEqual(self.mined(now), count)
 
     def test_clean_does_not_suggest_a_change_with_a_file_it_cannot_look_at(self):
-        other = "src/click/types.py"
-        # GitHub leaves out the patch of a file when it is too long, and types.py is not on the main branch.
-        for more in (file(other, None, additions=1), file(other, "@@ -1 +0,0 @@\n-x = 1", additions=0, deletions=1)):
-            with self.subTest(more):
-                self.assertEqual(self.mined(self.GUARDS, more), 0)
+        other, new_line = "src/click/types.py", "@@ -0,0 +1 @@\n+x = compute_total(items)"
+        for name, more, also, count in (
+            ("all of it is on the main branch", file(other, new_line), [other], 1),
+            # GitHub leaves out the patch of a file when it is too long.
+            ("a patch that was left out, of a file that is on the main branch", file(other, None), [other], 0),
+            ("a file with new lines that is gone from the main branch", file(other, new_line), [], 0),
+            # The builder accepts such a case when it shows the other file only.
+            ("a file that the change deleted has nothing to look for", file(other, "@@ -1 +0,0 @@\n-x = 1", 0, 1, "removed"), [], 1),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.mined(self.GUARDS, more, also=also), count)
 
     def test_clean_asks_the_check_of_the_builder(self):
         import build_cases
