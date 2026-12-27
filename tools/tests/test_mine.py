@@ -324,6 +324,70 @@ class StopTests(unittest.TestCase):
                 self.assertEqual(self.run_bugs(answers, ["a", "b"], ["b", "c"]),
                                  (code, said, total, file))
 
+    def test_a_403_that_is_not_about_a_limit_is_told_apart_from_no_answer(self):
+        n, none = 2 * len(mine.PHRASES), {"items": []}
+        limit = Message()
+        limit["Retry-After"] = "1"
+        url = gh.API + "search/commits"
+        denied, limited = (gh.Unreachable(url, tries, urllib.error.HTTPError(url, 403, "no", headers, io.BytesIO(b"")))
+                           for tries, headers in ((1, Message()), (6, limit)))
+        why = (" A search that is not allowed was answered with status 403, which was not about the request limit: "
+               "GitHub may not accept the token for this.")
+        for name, answers, code, said in (
+            ("one not allowed", [denied] + [none] * (n - 1), 0,
+             f"Of {n} searches, GitHub refused 0, did not allow 1 and gave no answer to 0, so there can be more to find.{why}\n"),
+            ("one of each", [denied, self.REFUSED, self.UNREACHED, limited] + [none] * (n - 4), 0,
+             f"Of {n} searches, GitHub refused 1, did not allow 1 and gave no answer to 2, so there can be more to find."
+             f" A refusal is kept in the-cache, so a later run does not ask again.{why}\n"),
+            ("only the limit", [limited] * n, 1,
+             f"Of {n} searches, GitHub refused 0 and gave no answer to {n}, so it answered none. Nothing was written.\n"),
+            ("none allowed", [denied] * n, 1,
+             f"Of {n} searches, GitHub refused 0, did not allow {n} and gave no answer to 0, so it answered none. Nothing was written.{why}\n"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.run_bugs(answers), (code, said, None if code else 0, []))
+
+    def test_a_token_that_may_not_search_ends_the_run_with_an_error_that_does_not_show_it(self):
+        n, err = len(mine.PHRASES), io.StringIO()
+        with fakes.no_answer(403), tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "REPOS", {"a/b": "MIT"}), \
+                mock.patch.object(mine, "OUT", Path(tmp, "out")), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mine.main(["bugs"]), 1)
+            self.assertFalse(Path(tmp, "out", "bugs.json").exists())
+        self.assertIn(f"did not allow {n} and gave no answer to 0", err.getvalue())
+        self.assertNotIn("ghp_pretend", err.getvalue())
+        self.assertEqual(err.getvalue().count("\n"), 1)
+
+    def test_earlier_pairs_are_kept_only_for_the_projects_that_lost_a_search_in_this_run(self):
+        """The real client and its cache: a search that was refused once is not lost again in the next run."""
+        def pair(sha, **project):
+            return {**project, "original": {"sha": sha}, "fix": {"sha": FULL, "message": "x"}, "overlap": [], "restored": [], "size": 1,
+                    "isRevert": False}
+
+        earlier = [pair("1", repo="a/answered"), pair("2", repo="a/lost"), pair("3", repo="a/no-longer-listed"), pair("4")]
+        lost_one = urllib.error.HTTPError("x", 422, "no", Message(), None), TimeoutError()
+        asked = []
+        for failure, runs in zip(lost_one, ((["2", "4"], []), (["2", "4"], ["2", "4"])), strict=True):
+            def urlopen(req, timeout=None):
+                asked.append(req.full_url)
+                if "lost" in req.full_url:
+                    raise failure
+                return io.BytesIO(b'{"items": []}')
+
+            with self.subTest(failure=repr(failure)), tempfile.TemporaryDirectory() as tmp, mock.patch.object(gh, "CACHE", Path(tmp, "cache")), \
+                    mock.patch.object(gh, "_token", "ghp_pretend"), mock.patch.object(gh, "_requests", 0), mock.patch("time.sleep"), \
+                    mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(mine, "OUT", Path(tmp)), \
+                    mock.patch.object(mine, "REPOS", {"a/lost": "MIT", "a/answered": "MIT"}):
+                for left in runs:
+                    asked.clear()
+                    Path(tmp, "bugs.json").write_text(json.dumps(earlier), encoding="utf-8")
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(mine.main(["bugs"]), 0)
+                    found = json.loads(Path(tmp, "bugs.json").read_text(encoding="utf-8"))
+                    self.assertEqual(sorted(c["original"]["sha"] for c in found), left)
+                    self.assertEqual("keeps the pairs of an earlier run" in err.getvalue(), bool(left))
+                self.assertEqual(asked != [], isinstance(failure, TimeoutError))
+
     def test_a_disk_that_fills_up_while_the_file_is_written_costs_nothing_found_earlier(self):
         write, real, left = Path.write_text, mine.bugs, []
 
@@ -609,6 +673,58 @@ class CleanTests(unittest.TestCase):
             mine.clean()
             saved = json.loads((Path(tmp) / "clean.json").read_text(encoding="utf-8"))
             self.assertEqual(len(saved), 1)
+
+    GUARDS = ["    if items is None:", "        return 0", "    if not items:", "        x = [", "        ]", "    for item in items:"]
+
+    def mined(self, now, *more):
+        """How many candidates there are when a change added the guards, and `more` files, and the file is like this today."""
+        hub = fakes.github()
+        patch = "\n".join(["@@ -0,0 +1,6 @@", *("+" + line for line in self.GUARDS)])
+        c = fakes.commit(fakes.ORIGINAL, "Add guards", "2021-01-01T00:00:00Z", [], [fakes.PARENT])
+        c["files"] = [file(fakes.PATH, patch, additions=len(self.GUARDS)), *more]
+        hub.add_commit(c)
+        hub.files[(fakes.HEAD, fakes.PATH)] = "\n".join(now) + "\n"
+        listed = iter([[{"sha": fakes.ORIGINAL}]])
+
+        def api(path, use_cache=True, **params):
+            return next(listed, []) if path == f"repos/{fakes.REPO}/commits" else hub.api(path, use_cache=use_cache, **params)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(mine, "OUT", Path(tmp)), \
+                mock.patch.object(mine, "REPOS", {fakes.REPO: "BSD-3-Clause"}), mock.patch.object(gh, "api", api), \
+                mock.patch.object(gh, "raw", hub.raw), contextlib.redirect_stdout(io.StringIO()):
+            mine.clean()
+            return len(json.loads(Path(tmp, "clean.json").read_text(encoding="utf-8")))
+
+    def test_clean_suggests_only_what_the_builder_would_not_refuse(self):
+        a, b, c, d, e, f = self.GUARDS
+        for name, now, count in (
+            ("as it was", [a, b, c, d, e, f], 1),
+            ("other lines came between", [a, "x = 1", b, c, "", d, e, "y = 1", f], 1),
+            ("a short line is somewhere else", [e, a, b, c, d, f], 1),
+            ("a line was moved", [f, a, b, c, d, e], 0),
+            ("a very short line is gone", [a, b, c, d, f], 0),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.mined(now), count)
+
+    def test_clean_does_not_suggest_a_change_with_a_file_it_cannot_look_at(self):
+        other = "src/click/types.py"
+        # GitHub leaves out the patch of a file when it is too long, and types.py is not on the main branch.
+        for more in (file(other, None, additions=1), file(other, "@@ -1 +0,0 @@\n-x = 1", additions=0, deletions=1)):
+            with self.subTest(more):
+                self.assertEqual(self.mined(self.GUARDS, more), 0)
+
+    def test_clean_asks_the_check_of_the_builder(self):
+        import build_cases
+        self.assertEqual(self.mined(self.GUARDS), 1)
+        hub = fakes.github()
+        for lost, words in (((["x = 1"], None), "no longer on the main branch: 'x = 1'"), (([], "x = 1"), "in the same order: 'x = 1'")):
+            with self.subTest(words), mock.patch.object(build_cases, "lost_lines", return_value=lost), \
+                    mock.patch.object(build_cases, "licensed", lambda: {fakes.REPO}), mock.patch.object(build_cases, "others", list):
+                self.assertEqual(self.mined(self.GUARDS), 0)
+                with mock.patch.object(gh, "api", hub.api), mock.patch.object(gh, "raw", hub.raw), \
+                        self.assertRaisesRegex(build_cases.Bad, words):
+                    build_cases.build(fakes.clean())
 
     def test_clean_creates_the_candidates_folder_if_it_does_not_exist(self):
         hub = fakes.github()

@@ -440,6 +440,14 @@ def out_of_order(added: list[str], now: list[str]) -> str | None:
     return next((s for s in added if len(s) > SHORT_LINE and s not in rest), None)
 
 
+def lost_lines(added: list[str], text: str) -> tuple[list[str], str | None]:
+    """What a clean case may not have: the added lines of a file that are not in it as it is now, and then the first of the others
+    that is not in the same order there, or None. The lines are without the spaces around them. mine.py asks this too, so that it
+    does not suggest a change that is refused here."""
+    now = [x.expandtabs(4).strip() for x in text.split("\n")]
+    return [s for s in added if s not in now], out_of_order([s for s in added if s in now], now)
+
+
 class StopAtFirst:
     """How build() runs the rules in examine(): the first one that is broken ends it."""
 
@@ -677,11 +685,10 @@ def examine(a: dict, run: StopAtFirst | ListAll, held: tuple[str, dt.datetime] |
             with run.part():
                 head = held[0] if held else gh.head(repo)
                 for f in files:
-                    now = [x.expandtabs(4).strip() for x in on_main_now(repo, head, f["path"]).split("\n")]
                     added = [l["s"].strip() for h in f["hunks"] for l in h["lines"] if l["t"] == "add"]
-                    for s in added:
-                        run.check(s in now, f"no longer on the main branch: {s!r}")
-                    moved = out_of_order([s for s in added if s in now], now)
+                    gone, moved = lost_lines(added, on_main_now(repo, head, f["path"]))
+                    for s in gone:
+                        run.check(False, f"no longer on the main branch: {s!r}")
                     run.check(moved is None, f"no longer on the main branch in the same order: {moved!r} does not come after the "
                               f"added lines above it in {f['path']}")
         checked = held[1] if held else dt.datetime.now(dt.timezone.utc)

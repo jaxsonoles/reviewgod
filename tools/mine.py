@@ -196,15 +196,19 @@ def pair(repo: str, fix_sha: str, ref: str, is_pr: bool) -> dict | None:
 
 
 def mine_repo(repo: str, searches: Counter | None = None) -> list[dict]:
-    """The pairs of one project. What became of each search is counted in `searches`: answered, refused or unanswered."""
+    """The pairs of one project. What became of each search is counted in `searches`: answered, refused, refused before (that comes
+    from the cache), not allowed (a 403 that is not about a limit) or unanswered."""
     searches = Counter() if searches is None else searches
     jobs = {}
     for phrase in PHRASES:
         for page in (1, 2, 3):
             try:
                 res = gh.search_commits(f"repo:{repo} {phrase}", page)
-            except (gh.NotFound, gh.Unreachable) as err:
-                searches["refused" if isinstance(err, gh.NotFound) else "unanswered"] += 1
+            except gh.NotFound as err:
+                searches["refused before" if err.cached else "refused"] += 1
+                break
+            except gh.Unreachable as err:
+                searches["not allowed" if err.not_allowed else "unanswered"] += 1
                 break
             searches["answered"] += 1
             for item in res["items"]:
@@ -251,13 +255,16 @@ def found_earlier(path: Path) -> dict[tuple[str, str], dict]:
 
 
 def bugs() -> int:
-    """Until every search was answered, the file keeps the pairs of an earlier run that this one did not find: they can be what the
-    missing answers would have had. So a run that loses searches, or is stopped half way, never makes it poorer."""
+    """The file keeps the pairs of an earlier run that this one did not find until the end, so a run that is stopped half way never
+    makes it poorer. After that it keeps only those of the projects that lost a search in this run: they can be what the missing
+    answers would have had. A refusal that comes from the cache is no lost search. It comes again in every later run, so the pairs
+    would stay for good. A pair that does not say its project can be of any, and stays if one of them lost a search."""
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "bugs.json"
     earlier = found_earlier(path)
     allc: list[dict] = []
     searches: Counter = Counter()
+    lost: list[str] = []
 
     def write() -> None:
         # Next to the file first, and then moved into its place: a disk that fills up half way must not cost what was there.
@@ -269,31 +276,55 @@ def bugs() -> int:
             new.unlink(missing_ok=True)
 
     for repo in REPOS:
-        new = mine_repo(repo, searches)
+        here: Counter = Counter()
+        new = mine_repo(repo, here)
+        searches += here
+        if here.total() > here["answered"] + here["refused before"]:
+            lost.append(repo)
         allc += new
         for c in new:
             earlier.pop((c["original"]["sha"], c["fix"]["sha"]), None)
         if searches["answered"]:
             write()
-    refused, unanswered = searches["refused"], searches["unanswered"]
-    if refused or unanswered:
-        said = f"Of {searches.total()} searches, GitHub refused {refused} and gave no answer to {unanswered}"
+    if searches["answered"]:
+        earlier = {k: c for k, c in earlier.items() if (c["repo"] in lost if "repo" in c else lost)}
+        write()
+    refused, denied, unanswered = searches["refused"] + searches["refused before"], searches["not allowed"], searches["unanswered"]
+    if refused or denied or unanswered:
+        said = (f"Of {searches.total()} searches, GitHub refused {refused}{f', did not allow {denied}' if denied else ''} "
+                f"and gave no answer to {unanswered}")
         kept = f" A refusal is kept in {gh.CACHE}, so a later run does not ask again." if refused else ""
+        if denied:
+            kept += (" A search that is not allowed was answered with status 403, which was not about the request limit: "
+                     "GitHub may not accept the token for this.")
         # The same for a refusal that comes from the cache: this run has nothing to show either way.
         if not searches["answered"]:
             print(f"{said}, so it answered none. Nothing was written.{kept}", file=sys.stderr)
             return 1
         old = f" {path.name} keeps the pairs of an earlier run that this one did not find: {len(earlier)}." if earlier else ""
         print(f"{said}, so there can be more to find.{old}{kept}", file=sys.stderr)
-    else:
-        earlier.clear()
-        write()
     print("total", len(allc) + len(earlier))
     return 0
 
 
+def survives(repo: str, head: str, src: list[dict]) -> bool:
+    """Whether the builder would find what this change added on the main branch still, by its own check."""
+    import build_cases  # here, because it imports this module
+    for f in src:
+        added = [line[1:].expandtabs(4).strip() for line in (f.get("patch") or "").split("\n") if line.startswith("+")]
+        if f["additions"] and not added:  # GitHub leaves out a patch that is too long, so there is nothing to look for
+            return False
+        try:
+            gone, moved = build_cases.lost_lines(added, gh.raw(repo, head, f["filename"]))
+        except (gh.NotFound, UnicodeDecodeError):
+            return False
+        if gone or moved is not None:
+            return False
+    return True
+
+
 def clean() -> None:
-    """Small logic changes, at least two years old, whose added lines all survive today."""
+    """Small logic changes, at least two years old, whose added lines all survive today, in the same order."""
     OUT.mkdir(parents=True, exist_ok=True)
     out = []
     names = [r for r in REPOS if r not in ("apache/airflow", "huggingface/transformers")]
@@ -312,15 +343,7 @@ def clean() -> None:
                 logic = [a for a in adds if re.search(r"\b(if|for|while|return|except|with|and|or|not|lambda)\b|==|\[", a[1])]
                 if len(logic) < 3:
                     continue
-                try:
-                    current = {
-                        path: {line.expandtabs(4).strip() for line in gh.raw(repo, head, path).splitlines()}
-                        for path in {path for path, _ in adds}
-                    }
-                    alive = all(text in current[path] for path, text in adds)
-                except (gh.NotFound, UnicodeDecodeError):
-                    continue
-                if alive:
+                if survives(repo, head, src):
                     out.append({"repo": repo, "license": REPOS[repo], "head": head,
                                 "checked": dt.date.today().isoformat(), "size": changed(src),
                                 "original": slim(c, repo)})

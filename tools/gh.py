@@ -37,7 +37,11 @@ _REFUSED = re.compile(rb"__(404|422|451)__")
 
 
 class NotFound(Exception):
-    pass
+    """GitHub refused to give this. `cached` is whether it did so in an earlier run, and was not asked again."""
+
+    def __init__(self, url: str, cached: bool = False) -> None:
+        super().__init__(url)
+        self.cached = cached
 
 
 class BadToken(Exception):
@@ -55,14 +59,16 @@ class TooManyRequests(RateLimited):
 class Unreachable(RuntimeError):
     """The network or GitHub gave no answer to use. The miner takes that for one failed search and goes on to the next repository.
     The tools catch only this class: a RuntimeError of another kind is a fault in the code and stays loud.
-    `what` is safe to print under --blind. The whole text also has the address, which can name the commit."""
+    `what` is safe to print under --blind. The whole text also has the address, which can name the commit.
+    `not_allowed` is whether GitHub did answer, with a 403 that is about who asks and not about a limit."""
 
     def __init__(self, url: str, tries: int, err: Exception) -> None:
         after = f"after {tries} {'try' if tries == 1 else 'tries'}"
+        # Files are asked for without the token, and a used up limit has another cause.
+        self.not_allowed = isinstance(err, urllib.error.HTTPError) and err.code == 403 and url.startswith(API) and not _limited(err)
         if isinstance(err, urllib.error.HTTPError):
             self.what = f"GitHub answered with status {err.code} {after}"
-            # Files are asked for without the token, and a used up limit has another cause.
-            if err.code == 403 and url.startswith(API) and not _limited(err):
+            if self.not_allowed:
                 self.what += ", so it may not accept the token for this"
             detail = f"asked for {url}"
         else:
@@ -205,7 +211,7 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
         elif refused:
             # Raised from the same kind of error as the first time, so callers can still tell a
             # missing file (404) from one that is blocked (451) or refused (422).
-            raise NotFound(url) from urllib.error.HTTPError(url, int(refused[1]), "cached", None, None)
+            raise NotFound(url, cached=True) from urllib.error.HTTPError(url, int(refused[1]), "cached", None, None)
         else:
             return data
     req = urllib.request.Request(
