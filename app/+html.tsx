@@ -24,11 +24,11 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="description" content={DESCRIPTION} />
-        <meta name="application-name" content="Got Through" />
-        <meta name="apple-mobile-web-app-title" content="Got Through" />
+        <meta name="application-name" content="reviewgod" />
+        <meta name="apple-mobile-web-app-title" content="reviewgod" />
         <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#0e1115" media="(prefers-color-scheme: dark)" />
-        <meta property="og:title" content="Got Through" />
+        <meta property="og:title" content="reviewgod" />
         <meta property="og:description" content={DESCRIPTION} />
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/icon-192.png" />

@@ -25,7 +25,7 @@ export function ShareCard({
       <View className="flex-row items-center gap-2.5">
         <LogoMark size={24} />
         <View className="flex-1">
-          <Text className="font-sans-semibold text-sm">Got Through #{shiftNo}</Text>
+          <Text className="font-sans-semibold text-sm">reviewgod #{shiftNo}</Text>
           <Text className="text-muted-foreground text-xs">{date}</Text>
         </View>
       </View>

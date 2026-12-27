@@ -91,7 +91,7 @@ export default function WelcomeScreen() {
           <View className="mb-14 min-h-11 flex-row items-center justify-between">
             <View className="flex-row items-center gap-2.5">
               <LogoMark size={26} />
-              <Text className="font-sans-semibold text-[15px]">Got Through</Text>
+              <Text className="font-sans-semibold text-[15px]">reviewgod</Text>
             </View>
             <Button variant="ghost" size="sm" onPress={finish}>
               <Text className="text-muted-foreground">Skip</Text>

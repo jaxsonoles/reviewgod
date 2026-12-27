@@ -1,4 +1,4 @@
-# Got Through: product spec
+# reviewgod: product spec
 
 A phone game for code review. You see a real merged change from an open-source Python project. Some were later reverted or hotfixed, some were fine. Tap the line you would block on, or approve. Then see what actually happened.
 

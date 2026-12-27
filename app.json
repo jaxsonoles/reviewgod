@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Got Through",
-    "slug": "got-through",
+    "name": "reviewgod",
+    "slug": "reviewgod",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "gotthrough",
+    "scheme": "reviewgod",
     "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"

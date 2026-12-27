@@ -575,7 +575,7 @@ describe('onCallShareText', () => {
   it('sums up the run and ends with the public link only when there is one', () => {
     const reviews = CASES.slice(0, 8).map((c, i) => makeReview({ caseId: c.id, verdict: i < 6 ? 'caught' : 'got-through' }));
     const run: OnCallRun = { id: 'run-1', startedAt: 1, order: reviews.map((r) => r.caseId) };
-    const plain = 'Got Through, on call\n6 of 8 handled well\nError budget left: 1 of 3';
+    const plain = 'reviewgod, on call\n6 of 8 handled well\nError budget left: 1 of 3';
     expect(onCallShareText(onCallState(run, reviews), '')).toBe(plain);
     const text = onCallShareText(onCallState(run, reviews), 'https://play.example');
     expect(text).toBe(`${plain}\nhttps://play.example`);

@@ -211,7 +211,7 @@ function checkUsable(state: PersistedGameState) {
   const days = new Set([today, ...reviews.map((r) => r.day), ...packs.map((p) => p.day), ...(shift ? [shift.day] : [])]);
   for (const day of days) {
     expect(day).toMatch(DAY);
-    expect(shareText(day, reviews, packs)).toStartWith('Got Through #');
+    expect(shareText(day, reviews, packs)).toStartWith('reviewgod #');
     const pack = packs.find((p) => p.day === day) ?? shift;
     expect(resolveShift(day, pack)).toHaveLength(DAILY_PACK_SIZE);
     expect(shiftIds(day, pack, shiftDone(reviews, day))).toHaveLength(DAILY_PACK_SIZE);

@@ -42,7 +42,7 @@ function sampleDistFiles(overrides: Record<string, string> = {}): Record<string,
 <body><a href="/practice">Practice</a><a href="https://example.com">External</a></body>
 </html>`,
     'practice.html': '<html><body>Practice</body></html>',
-    'manifest.json': '{"name":"Got Through"}',
+    'manifest.json': '{"name":"reviewgod"}',
     'icon-192.png': 'PNG',
     [ENTRY_REL]: 'console.log("app");',
     [CSS_REL]: 'body { margin: 0; }',

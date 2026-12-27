@@ -1,7 +1,7 @@
 import { plainTitle } from '@/components/common/title-text';
 import { getCase } from '@/lib/game/cases';
 
-const GAME = 'Got Through';
+const GAME = 'reviewgod';
 
 /** What each route in `app/` is called in browser tabs, bookmarks and the history. Folders in brackets are left out. */
 const TITLES: Record<string, string> = {

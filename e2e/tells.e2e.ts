@@ -45,7 +45,7 @@ for (const { of, item } of SAMPLE) {
     );
     const secrets = [item.id, item.original.sha.slice(0, 7), item.category && CATEGORY_LABELS[item.category], item.pr && `#${item.pr.number}`];
     for (const secret of secrets) if (secret) expect(`${screen}\n${spoken}`).not.toContain(secret);
-    await expect(page).toHaveTitle(`Review: ${plainTitle(item.title)} - Got Through`);
+    await expect(page).toHaveTitle(`Review: ${plainTitle(item.title)} - reviewgod`);
     await expect(button(page, 'Approve')).toBeEnabled();
   });
 }
@@ -139,7 +139,7 @@ test('the pages the server sends for a review are the same for every case but fo
     cases.map(async ({ id, title }) => {
       const html = await (await request.get(`/review/${id}`)).text();
       const sent = html.match(TITLE)?.[1].replace(/&[^;]+;/g, (sign) => signs[sign] ?? sign);
-      expect(sent).toBe(`Review: ${plainTitle(title)} - Got Through`);
+      expect(sent).toBe(`Review: ${plainTitle(title)} - reviewgod`);
       // Only the words: anything else about the tag must be the same too.
       return html.replace(/(<title[^>]*>)[^<]*/, '$1').replaceAll(id, 'the-case');
     })

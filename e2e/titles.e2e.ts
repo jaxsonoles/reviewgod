@@ -21,7 +21,7 @@ import {
 const { day, plan } = dayWith(['caught'], ([first]) => first.verdict === 'caught' && first.item.diagnosis !== null);
 test.use({ day });
 const { item, decision } = plan[0];
-const reviewTitle = `Review: ${plainTitle(item.title)} - Got Through`;
+const reviewTitle = `Review: ${plainTitle(item.title)} - reviewgod`;
 
 const TABS = [
   ['Queue', 'Queue'],
@@ -68,9 +68,9 @@ test('every address has its title in the page as it is sent, and keeps it', asyn
   ] as const) {
     const sent = (await (await page.goto(path))!.text()).match(/<title[^>]*>([^<]*)<\/title>/)![1];
     const plain = await page.evaluate((html) => new DOMParser().parseFromString(html, 'text/html').body.textContent, sent);
-    expect(plain, path).toBe(`${title} - Got Through`);
+    expect(plain, path).toBe(`${title} - reviewgod`);
     await expect(page.getByRole('heading', { level: 1, name: h1 ?? title, exact: true })).toBeVisible();
-    await expect(page, path).toHaveTitle(`${title} - Got Through`);
+    await expect(page, path).toHaveTitle(`${title} - reviewgod`);
     await expectSound(page, path);
   }
 });
@@ -81,7 +81,7 @@ test('the title, the landmarks and the current page follow the navigation', asyn
   const nav = page.getByRole('navigation', { name: 'Main', exact: true });
   for (const [name, title] of [...TABS.slice(1), TABS[0]]) {
     await goTo(page, name);
-    await expect(page).toHaveTitle(`${title} - Got Through`);
+    await expect(page).toHaveTitle(`${title} - reviewgod`);
     await expect(page.getByRole('navigation')).toHaveCount(1);
     await expect(nav.getByRole('link')).toHaveCount(4);
     await expect(nav.locator('[aria-current]')).toHaveCount(1);
@@ -113,7 +113,7 @@ test('a review keeps one title from start to end, which gives nothing away', asy
   // The queue was under the review all along.
   await page.goBack();
   await expect(heading(page, 'Queue', 1)).toBeVisible();
-  await expect(page).toHaveTitle('Queue - Got Through');
+  await expect(page).toHaveTitle('Queue - reviewgod');
   await expectSound(page, 'back in the queue');
 });
 
@@ -124,7 +124,7 @@ test('a review that does not exist is titled so', async ({ page, errors }) => {
   await seed(page, savedGame());
   await page.goto('/review/no-such-case');
   await expect(heading(page, 'No pull request here', 1)).toBeVisible();
-  await expect(page).toHaveTitle('No pull request here - Got Through');
+  await expect(page).toHaveTitle('No pull request here - reviewgod');
   await expectSound(page, 'no such case');
 });
 
@@ -248,10 +248,10 @@ test('a page that is loaded again leaves the first Tab to the skip link', async 
 test('a new player who skips the introduction lands on the title of the queue', async ({ page }) => {
   // The queue is at the address the page was loaded at, but the player was somewhere else in between.
   await page.goto('/');
-  await expect(page).toHaveTitle('Welcome - Got Through');
+  await expect(page).toHaveTitle('Welcome - reviewgod');
   await button(page, 'Skip').click();
   await expect(heading(page, 'Queue', 1)).toBeFocused();
-  await expect(page).toHaveTitle('Queue - Got Through');
+  await expect(page).toHaveTitle('Queue - reviewgod');
 });
 
 test('a window that gets narrow or wide has one navigation and keeps the screen as it was', async ({ page, isMobile }) => {
@@ -264,7 +264,7 @@ test('a window that gets narrow or wide has one navigation and keeps the screen 
   for (const width of [700, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     // The sidebar has the name of the game, the bar at the bottom does not.
-    await expect(page.getByText('Got Through', { exact: true })).toBeVisible({ visible: width > 900 });
+    await expect(page.getByText('reviewgod', { exact: true })).toBeVisible({ visible: width > 900 });
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(1);
     await expect(button(page, 'Difficulty: Easy')).toBeVisible();
     await expect(heading(page, 'Practice', 1)).not.toBeFocused();

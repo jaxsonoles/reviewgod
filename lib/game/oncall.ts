@@ -214,7 +214,7 @@ export function onCallState(
 /** What the player shares about a run: no titles, projects or answers. `url` goes last, if there is one. */
 export function onCallShareText(state: OnCallState, url: string = PUBLIC_URL): string {
   return [
-    'Got Through, on call',
+    'reviewgod, on call',
     `${state.good} of ${state.handled} handled well`,
     `Error budget left: ${state.budgetLeft} of ${ERROR_BUDGET}`,
     url,

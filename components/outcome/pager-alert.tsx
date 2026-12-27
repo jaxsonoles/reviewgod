@@ -20,7 +20,7 @@ export function PagerAlert({ repo, days, onDismiss }: { repo: string; days: numb
           {/* With large text these go on in a new line, and the button stays beside them. */}
           <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
             <LogoMark size={18} />
-            <Text className="font-sans-medium shrink text-xs">Got Through on-call</Text>
+            <Text className="font-sans-medium shrink text-xs">reviewgod on-call</Text>
             <Text className="text-muted-foreground text-xs">· now</Text>
             <View className="bg-bad-fill rounded px-1.5 py-0.5">
               <Text className="font-mono-semibold text-[10px] text-white">SEV 2</Text>
