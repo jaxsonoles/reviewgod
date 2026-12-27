@@ -439,7 +439,7 @@ describe('shareText', () => {
     expect(shareText('2026-12-27', wrongLine)).toContain('🟨🟨🟨🟨🟨\n0/5 · 100% uptime');
 
     const text = shareText('2026-12-27', reviews, [], '');
-    expect(text).toBe('Got Through #12\n🟩🟩🟥🟩🟩\n4/5 · 80% uptime');
+    expect(text).toBe('reviewgod #12\n🟩🟩🟥🟩🟩\n4/5 · 80% uptime');
     expect(text).not.toContain('secret-org');
     expect(text).not.toContain('c1');
   });
@@ -451,7 +451,7 @@ describe('shareText', () => {
       ...makeShiftReviews('2026-12-16', 'a', good),
       ...makeShiftReviews(day, 'b', ['caught', 'got-through', 'false-alarm', 'wrong-line', 'close']),
     ];
-    const text = 'Got Through #2\n🟩🟥🟥🟨🟩\n2/5 · 60% uptime\nStreak 2 days';
+    const text = 'reviewgod #2\n🟩🟥🟥🟨🟩\n2/5 · 60% uptime\nStreak 2 days';
     expect(shareText(day, before, [], '')).toBe(text);
     const later = [
       makeReview({ caseId: 'p-1', day, mode: 'practice', verdict: 'got-through', points: 0 }),
@@ -471,7 +471,7 @@ describe('shareText', () => {
 
   it('ends with the public link only when there is one', () => {
     const reviews = makeShiftReviews('2026-12-16', 'a', ['caught', 'caught', 'close', 'caught', 'clean-approve']);
-    const plain = 'Got Through #1\n🟩🟩🟩🟩🟩\n5/5 · 100% uptime';
+    const plain = 'reviewgod #1\n🟩🟩🟩🟩🟩\n5/5 · 100% uptime';
     expect(shareText('2026-12-16', reviews, [], '')).toBe(plain);
     expect(shareText('2026-12-16', reviews, [], 'https://play.example')).toBe(`${plain}\nhttps://play.example`);
   });
@@ -506,6 +506,6 @@ describe('shareText', () => {
   });
 
   it('handles empty reviews without NaN', () => {
-    expect(shareText('2026-12-16', [], [], '')).toBe('Got Through #1\n0/0');
+    expect(shareText('2026-12-16', [], [], '')).toBe('reviewgod #1\n0/0');
   });
 });

@@ -21,7 +21,7 @@ export function Sidebar() {
     <View className="bg-sidebar border-sidebar-border w-60 border-r px-3 pb-4 pt-5">
       <View className="mb-6 flex-row items-center gap-2.5 px-2">
         <LogoMark size={26} />
-        <Text className="font-sans-semibold text-[15px] tracking-tight">Got Through</Text>
+        <Text className="font-sans-semibold text-[15px] tracking-tight">reviewgod</Text>
       </View>
       <View role="navigation" aria-label="Main" className="gap-0.5">
         {NAV_ITEMS.map((item) => {

@@ -247,7 +247,7 @@ test('the report of a run can be shared without giving anything away', async ({ 
   await button(page, 'Share').click();
   await expect(button(page, 'Copied to clipboard')).toBeVisible();
   const [shared] = await page.evaluate(() => (window as unknown as { shared: string[] }).shared);
-  expect(shared.split('\n').slice(0, 3)).toEqual(['Got Through, on call', '0 of 3 handled well', 'Error budget left: 0 of 3']);
+  expect(shared.split('\n').slice(0, 3)).toEqual(['reviewgod, on call', '0 of 3 handled well', 'Error budget left: 0 of 3']);
   for (const item of order.slice(0, 3)) {
     expect(shared).not.toContain(item.title);
     expect(shared).not.toContain(item.repo);

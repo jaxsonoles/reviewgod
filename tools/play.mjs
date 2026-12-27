@@ -136,7 +136,7 @@ function main() {
       .filter(([name]) => !virtual.test(name))
       .flatMap(([, addresses]) => addresses)
       .filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.') && !a.address.startsWith('192.168.56.'));
-    console.log(`Got Through is running\n  Computer  http://localhost:${port}`);
+    console.log(`reviewgod is running\n  Computer  http://localhost:${port}`);
     for (const a of lan) console.log(`  Phone     http://${a.address}:${port}  (same Wi-Fi)`);
   });
 }

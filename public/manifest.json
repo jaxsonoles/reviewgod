@@ -1,6 +1,6 @@
 {
-  "name": "Got Through",
-  "short_name": "Got Through",
+  "name": "reviewgod",
+  "short_name": "reviewgod",
   "description": "A code review game. Read real merged changes from open-source Python projects, block the line that broke things or approve the ones that held.",
   "start_url": "/",
   "scope": "/",

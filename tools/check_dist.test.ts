@@ -18,7 +18,7 @@ const CSS = '_expo/static/css/global-def456.css';
 const FONT = 'assets/packages/@fonts/Mono_400.abc.ttf';
 const PAGES = ['index.html', 'practice.html', 'review/[id].html', 'review/some-case.html', '+not-found.html'];
 const INLINE = INLINE_SCRIPTS.map((s) => `<script type="module">${s}</script>`).join('');
-const page = (body: string) => `<html><head><title data-rh="true">${body} - Got Through</title><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
+const page = (body: string) => `<html><head><title data-rh="true">${body} - reviewgod</title><link rel="stylesheet" href="/${CSS}"/><link rel="manifest" href="/manifest.json"/>
 <link rel="apple-touch-icon" href="/icon.png"/><style>@font-face{src:url(/${FONT})}</style></head><body><a href="#content">Skip to content</a><nav aria-label="Main"></nav><main id="content">${body}</main>${INLINE}<script src="/${ENTRY}" defer></script></body></html>`;
 
 const dirs: string[] = [];
@@ -49,7 +49,7 @@ function fakeExport(changes: Record<string, string> = {}): string {
     ...Object.fromEntries(PAGES.map((p) => [p, page(p)])),
     '404.html': page('+not-found.html'), '_headers': HEADERS,
     'sw-register.js': "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');",
-    'manifest.json': JSON.stringify({ name: 'Got Through', icons: [{ src: '/icon.png' }] }),
+    'manifest.json': JSON.stringify({ name: 'reviewgod', icons: [{ src: '/icon.png' }] }),
     'icon.png': 'PNG', [ENTRY]: 'console.log("app");', [CSS]: 'body{margin:0}', [FONT]: 'TTF',
     ...changes,
   });
@@ -156,20 +156,20 @@ describe('the title and the landmarks of a page', () => {
     const title = /<title.*<\/title>/;
     expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, '')))).toThrow('practice.html has 0 titles');
     expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, '$&$&')))).toThrow('practice.html has 2 titles');
-    for (const bad of ['', ' ', 'Got Through', ' - Got Through', 'Practice']) {
+    for (const bad of ['', ' ', 'reviewgod', ' - reviewgod', 'Practice']) {
       expect(() => checkTitlesAndLandmarks(withPage(good.replace(title, `<title>${bad}</title>`)))).toThrow('does not say what the page is');
     }
   });
 
   it('must not give two pages the same title', () => {
     expect(() => checkTitlesAndLandmarks(withPage(page('review/some-case.html')))).toThrow(
-      'review/some-case.html and practice.html have the same title: review/some-case.html - Got Through'
+      'review/some-case.html and practice.html have the same title: review/some-case.html - reviewgod'
     );
   });
 
   it('must be the same on 404.html as on the page it is a copy of', () => {
     const dir = fakeExport({ '404.html': page('index.html') });
-    expect(() => checkTitlesAndLandmarks(dir)).toThrow('404.html has the title "index.html - Got Through" and +not-found.html has "+not-found.html - Got Through"');
+    expect(() => checkTitlesAndLandmarks(dir)).toThrow('404.html has the title "index.html - reviewgod" and +not-found.html has "+not-found.html - reviewgod"');
   });
 
   it('must include one main part, a link to it and a name for the navigation', () => {

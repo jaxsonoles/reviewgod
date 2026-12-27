@@ -105,7 +105,7 @@ test('a whole shift: catch one, let one through, block a clean one, then read th
   const { state } = await readSave(page);
   expect(shared).toBe(shareText(day, state.reviews, state.packs));
   expect(shared.split('\n').slice(0, 3)).toEqual([
-    `Got Through #${shiftNumber(day)}`,
+    `reviewgod #${shiftNumber(day)}`,
     plan.map((p) => SQUARE[p.verdict]).join(''),
     `${good}/5 · ${Math.round((1 - incidents / 5) * 100)}% uptime`,
   ]);

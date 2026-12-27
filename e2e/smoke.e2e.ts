@@ -14,7 +14,7 @@ function watchErrors(page: Page): string[] {
 test('a new player lands on the introduction and can skip to the queue', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
-  await expect(page).toHaveTitle('Welcome - Got Through');
+  await expect(page).toHaveTitle('Welcome - reviewgod');
   await expect(page.getByText('First day on the team')).toBeVisible();
 
   await page.getByRole('button', { name: 'Skip' }).click();
@@ -39,7 +39,7 @@ for (const [path, title] of Object.entries(SCREENS)) {
     const errors = watchErrors(page);
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
-    await expect(page).toHaveTitle(`${title} - Got Through`);
+    await expect(page).toHaveTitle(`${title} - reviewgod`);
     await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
     expect(errors).toEqual([]);
   });

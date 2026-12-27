@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Got Through
+# reviewgod
 
 A game about code review, played with real changes from open-source projects.
 

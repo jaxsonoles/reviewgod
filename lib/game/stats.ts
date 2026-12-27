@@ -407,7 +407,7 @@ export function shareText(
   const uptime = uptimeOf(shift);
   const score = `${shift.filter((r) => isGood(r.verdict)).length}/${shift.length}`;
   return [
-    `Got Through #${shiftNumber(day)}`,
+    `reviewgod #${shiftNumber(day)}`,
     shift.map((r) => square(r.verdict)).join(''),
     uptime === null ? score : `${score} · ${formatUptime(uptime)} uptime`,
     streak >= 2 ? `Streak ${streak} days` : '',

@@ -209,7 +209,7 @@ def _fetch(url: str, accept: str, use_cache: bool, trust: Callable[[bytes], bool
         else:
             return data
     req = urllib.request.Request(
-        url, headers={"Accept": accept, "User-Agent": "got-through-miner"}
+        url, headers={"Accept": accept, "User-Agent": "reviewgod-miner"}
     )
     if url.startswith(API):
         req.add_header("Authorization", f"Bearer {token()}")

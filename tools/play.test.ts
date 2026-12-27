@@ -317,7 +317,7 @@ describe('running the file', () => {
   }
 
   it('serves the folder it is given and says where', async () => {
-    expect((await run([dist], /Computer.*\n/)).out).toMatch(/Got Through is running\n {2}Computer {2}http:\/\/localhost:\d+/);
+    expect((await run([dist], /Computer.*\n/)).out).toMatch(/reviewgod is running\n {2}Computer {2}http:\/\/localhost:\d+/);
   });
 
   it('says how to make a build, and fails, when there is none', async () => {

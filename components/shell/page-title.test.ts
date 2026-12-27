@@ -12,18 +12,18 @@ const CASE = CASES.find((c) => c.title.split('`').length === 3)!;
 
 /** Every route in `app/`, as its file is called without the folders in brackets. A new route needs a line here. */
 const ROUTES: Record<string, string> = {
-  index: 'Queue - Got Through',
-  practice: 'Practice - Got Through',
-  postmortems: 'Post-mortems - Got Through',
-  you: 'Performance review - Got Through',
-  about: 'How cases are made - Got Through',
-  licenses: 'Licences - Got Through',
-  oncall: 'On call - Got Through',
-  report: 'Shift report - Got Through',
-  'review/[id]': `Review: ${CASE.title.replaceAll('`', '')} - Got Through`,
-  tutorial: 'Tutorial - Got Through',
-  welcome: 'Welcome - Got Through',
-  '+not-found': 'Page not found - Got Through',
+  index: 'Queue - reviewgod',
+  practice: 'Practice - reviewgod',
+  postmortems: 'Post-mortems - reviewgod',
+  you: 'Performance review - reviewgod',
+  about: 'How cases are made - reviewgod',
+  licenses: 'Licences - reviewgod',
+  oncall: 'On call - reviewgod',
+  report: 'Shift report - reviewgod',
+  'review/[id]': `Review: ${CASE.title.replaceAll('`', '')} - reviewgod`,
+  tutorial: 'Tutorial - reviewgod',
+  welcome: 'Welcome - reviewgod',
+  '+not-found': 'Page not found - reviewgod',
 };
 
 const routes = expectedPages(join(import.meta.dirname, '..', '..', 'app'), []).map((p) => p.replace(/\.html$/, ''));
@@ -36,19 +36,19 @@ describe('pageTitle', () => {
   });
 
   it('leaves out the folders in brackets that the router names', () => {
-    expect(pageTitle(['(tabs)'])).toBe('Queue - Got Through');
-    expect(pageTitle(['(tabs)', 'practice'])).toBe('Practice - Got Through');
+    expect(pageTitle(['(tabs)'])).toBe('Queue - reviewgod');
+    expect(pageTitle(['(tabs)', 'practice'])).toBe('Practice - reviewgod');
   });
 
   it('tells all reviews apart, by what the player sees before deciding and nothing else', () => {
     const titles = CASES.map((c) => pageTitle(['review', '[id]'], c.id));
     expect(new Set(titles).size).toBe(CASES.length);
-    expect(titles).toEqual(CASES.map((c) => `Review: ${c.title.replaceAll('`', '')} - Got Through`));
+    expect(titles).toEqual(CASES.map((c) => `Review: ${c.title.replaceAll('`', '')} - reviewgod`));
   });
 
   it('says so when there is no such pull request', () => {
     for (const id of [undefined, '', '[id]', 'no-such-case', '__proto__', 'constructor']) {
-      expect(pageTitle(['review', '[id]'], id)).toBe('No pull request here - Got Through');
+      expect(pageTitle(['review', '[id]'], id)).toBe('No pull request here - reviewgod');
     }
   });
 });

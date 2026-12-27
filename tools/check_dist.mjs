@@ -226,7 +226,7 @@ export function checkTitlesAndLandmarks(dist) {
     const html = readFileSync(join(dist, page), 'utf8').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
     const titles = [...html.matchAll(/<title\b[^>]*>([^<]*)<\/title>/g)].map((m) => m[1].trim());
     need(titles.length === 1, `${page} has ${titles.length} titles instead of one`);
-    need(/^\S.* - Got Through$/.test(titles[0]), `${page} has the title "${titles[0]}", which does not say what the page is`);
+    need(/^\S.* - reviewgod$/.test(titles[0]), `${page} has the title "${titles[0]}", which does not say what the page is`);
     if (page === '404.html') copied = titles[0];
     else {
       need(!seen.has(titles[0]), `${page} and ${seen.get(titles[0])} have the same title: ${titles[0]}`);
